@@ -4,6 +4,8 @@ target
 .github
 docs
 config.toml
+config.local.toml
+.env
 Makefile
 README.md
 **/*.md

@@ -1,0 +1,34 @@
+name: Deploy to local Docker Desktop
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-local
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, macOS]
+    env:
+      CONFIG_FILE: ${{ vars.CONFIG_FILE }}
+      COMPOSE: docker compose -f infra/docker-compose.yaml
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images (uses Docker Desktop's local cache)
+        run: $COMPOSE build api1 web
+
+      - name: Start database and cache
+        run: $COMPOSE up -d --wait postgres redis
+
+      - name: Rolling restart
+        run: |
+          $COMPOSE up -d --no-deps --wait api1
+          $COMPOSE up -d --no-deps --wait api2
+          $COMPOSE up -d --no-deps web
+
+      - name: Clean up old images
+        run: docker image prune -f
