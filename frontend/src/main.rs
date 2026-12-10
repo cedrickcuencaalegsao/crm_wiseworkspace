@@ -1,12 +1,15 @@
+mod assets;
 mod components;
 mod routes;
 mod views;
 
+use assets::{
+    DESIGN_CSS, FAVICON, INTER_BOLD, INTER_BOLD_ITALIC, INTER_MEDIUM, INTER_REGULAR,
+    INTER_SEMIBOLD,
+};
 use dioxus::prelude::*;
 use routes::Route;
 use shared::APP_NAME;
-
-const FAVICON: Asset = asset!("/assets/icons/owly.png");
 
 fn main() {
     launch(App);
@@ -20,11 +23,29 @@ fn api_url(path: &str) -> String {
     format!("{origin}{path}")
 }
 
+/// Only the @font-face rules stay in Rust: dx renames font files with a hash,
+/// and a static .css file can't know those names.
+fn font_faces() -> String {
+    format!(
+        r#"
+        @font-face {{ font-family: "Inter"; src: url("{INTER_REGULAR}") format("truetype");     font-weight: 400; font-style: normal; font-display: swap; }}
+        @font-face {{ font-family: "Inter"; src: url("{INTER_MEDIUM}") format("truetype");      font-weight: 500; font-style: normal; font-display: swap; }}
+        @font-face {{ font-family: "Inter"; src: url("{INTER_SEMIBOLD}") format("truetype");    font-weight: 600; font-style: normal; font-display: swap; }}
+        @font-face {{ font-family: "Inter"; src: url("{INTER_BOLD}") format("truetype");        font-weight: 700; font-style: normal; font-display: swap; }}
+        @font-face {{ font-family: "Inter"; src: url("{INTER_BOLD_ITALIC}") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }}
+        "#
+    )
+}
+
 #[component]
 fn App() -> Element {
+    let fonts = font_faces();
+
     rsx! {
         document::Title { "{APP_NAME}" }
         document::Link { rel: "icon", r#type: "image/png", href: FAVICON }
+        document::Style { "{fonts}" }
+        document::Stylesheet { href: DESIGN_CSS }
 
         Router::<Route> {}
     }

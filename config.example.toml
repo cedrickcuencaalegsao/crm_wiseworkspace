@@ -25,3 +25,6 @@ password = "CHANGE_ME"
 host = "redis"
 port = 6379
 password = "CHANGE_ME"
+
+[cloudflare]
+tunnel_token = "paste-your-tunnel-token-here"

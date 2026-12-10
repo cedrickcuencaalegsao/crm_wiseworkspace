@@ -1,0 +1,30 @@
+services:
+  tunnel-quick:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://web:80
+    depends_on: [web]
+    restart: unless-stopped
+    profiles: [quick]
+
+  tunnel-token:
+    image: busybox:stable
+    entrypoint: ["/bin/sh", "-c", ". /scripts/cfg.sh && cfg cloudflare tunnel_token > /token/token && test -s /token/token"]
+    secrets: [app_config]
+    volumes:
+      - ./scripts:/scripts:ro
+      - tunneltoken:/token
+    profiles: [named]
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run --token-file /token/token
+    volumes:
+      - tunneltoken:/token:ro
+    depends_on:
+      tunnel-token: { condition: service_completed_successfully }
+      web: { condition: service_started }
+    restart: unless-stopped
+    profiles: [named]
+
+volumes:
+  tunneltoken:
