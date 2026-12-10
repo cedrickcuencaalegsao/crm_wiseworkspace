@@ -1,9 +1,6 @@
 // ===================== app strings
 pub const APP_NAME: &'static str = "Wise Workspace";
 
-// ===================== icons and images.
-// pub const OWLY_IMAGE: we need to return a path here.
-
 // ===================== colors
 // --------------------- blue family
 pub const BLUE: &str = "#264DCD";

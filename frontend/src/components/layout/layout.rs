@@ -1,18 +1,27 @@
 use dioxus::prelude::*;
 use shared::APP_NAME;
 
+use crate::assets::{BRAND, OWLY};
+use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::routes::Route;
 
 /// Layout for login, forgot password, and any other page that doesn't need a session.
+/// Left: blue mascot panel. Right: white form panel.
 #[component]
 pub fn PublicLayout() -> Element {
     rsx! {
-        document::Stylesheet { href: asset!("/assets/auth.css") }
-
         main { class: "public-layout",
-            div { class: "auth-card",
-                div { class: "auth-brand", "{APP_NAME}" }
-                Outlet::<Route> {}
+            section { class: "auth-hero", "aria-hidden": "true",
+                div { class: "auth-hero-circle",
+                    img { class: "auth-hero-owl", src: OWLY, alt: "" }
+                }
+            }
+
+            section { class: "auth-panel",
+                div { class: "auth-content",
+                    img { class: "auth-logo", src: BRAND, alt: "{APP_NAME}" }
+                    Outlet::<Route> {}
+                }
             }
         }
     }
@@ -38,25 +47,48 @@ pub fn AuthenticatedLayout() -> Element {
 #[component]
 pub fn ErrorLayout() -> Element {
     rsx! {
-        document::Stylesheet { href: asset!("/assets/auth.css") }
         main { class: "error-layout", Outlet::<Route> {} }
     }
 }
 
+/// Friendly 404: Owly explains in a speech bubble that the page doesn't exist.
 #[component]
 pub fn NotFound(segments: Vec<String>) -> Element {
     let path = format!("/{}", segments.join("/"));
     let nav = navigator();
 
     rsx! {
-        div { class: "not-found",
-            h1 { "404" }
-            h2 { "Page not found" }
-            p { "Nothing exists at " code { "{path}" } "." }
+        div { class: "nf",
+            div { class: "nf-scene",
+                div { class: "nf-bubble", role: "status",
+                    p { class: "nf-bubble-title", "Hoo-hoo! I looked everywhere..." }
+                    p {
+                        "...but I couldn't find "
+                        code { "{path}" }
+                        ". It may have moved, or the link might have a typo."
+                    }
+                }
 
-            div { class: "not-found-actions",
-                Link { to: Route::AuthUI {}, "Go to login" }
-                button { onclick: move |_| nav.go_back(), "Go back" }
+                div { class: "nf-owl-wrap",
+                    span { class: "nf-code", "aria-hidden": "true", "404" }
+                    img {
+                        class: "nf-owl",
+                        src: OWLY,
+                        alt: "Owly, the Wise mascot",
+                    }
+                }
+            }
+
+            h1 { class: "nf-title", "Page not found" }
+
+            div { class: "nf-actions",
+                PrimaryButton {
+                    onclick: move |_| {
+                        nav.push(Route::AuthUI {});
+                    },
+                    "Take me home"
+                }
+                SecondaryButton { onclick: move |_| nav.go_back(), "Go back" }
             }
         }
     }
