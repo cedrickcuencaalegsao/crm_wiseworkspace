@@ -4,12 +4,18 @@ x-api: &api
   build:
     context: ..
     dockerfile: infra/docker/backend.Dockerfile
-  image: crm-api:dev
+  image: ${API_IMAGE:-crm-api:dev}
   secrets: [app_config]
   restart: unless-stopped
   depends_on:
     postgres: { condition: service_healthy }
     redis:    { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3000"]
+    interval: 3s
+    timeout: 2s
+    retries: 20
+    start_period: 5s
 
 # list of services that the app use.
 services:
@@ -63,7 +69,7 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/web.Dockerfile
-    image: crm-web:dev
+    image: ${WEB_IMAGE:-crm-web:dev}
     ports:
       - "8080:80"
     depends_on: [api1, api2]
