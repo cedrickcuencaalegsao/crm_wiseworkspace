@@ -60,7 +60,9 @@ impl Config {
         ];
         for (name, value, min_len) in secrets {
             if value.len() < min_len || value.starts_with("CHANGE_ME") {
-                return Err(format!("{name} must be a real random string ({min_len}+ chars)").into());
+                return Err(
+                    format!("{name} must be a real random string ({min_len}+ chars)").into(),
+                );
             }
         }
         Ok(cfg)

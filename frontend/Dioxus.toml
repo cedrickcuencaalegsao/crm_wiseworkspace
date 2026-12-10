@@ -2,3 +2,6 @@
 
 [web.app]
 title = "CRM"
+
+[[web.proxy]]
+backend = "http://localhost:3000/api"
