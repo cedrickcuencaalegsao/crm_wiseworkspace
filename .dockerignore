@@ -1,0 +1,10 @@
+target
+.git
+.idea
+.github
+docs
+config.toml
+Makefile
+README.md
+**/*.md
+LICENSE

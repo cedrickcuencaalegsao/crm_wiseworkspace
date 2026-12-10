@@ -1,0 +1,27 @@
+# Copy to config.toml and fill in real values:  cp config.example.toml config.toml
+# config.toml is gitignored. NEVER commit it.
+
+[app]
+name = "Wise CRM"
+env  = "development"
+
+[server]
+host = "0.0.0.0"
+port = 3000
+
+[auth]
+# Generate with:  openssl rand -hex 32   (must be at least 32 characters)
+jwt_secret = "CHANGE_ME"
+
+
+[database]
+host = "postgres"
+port = 5432
+name = "crm"
+user = "crm"
+password = "CHANGE_ME"
+
+[redis]
+host = "redis"
+port = 6379
+password = "CHANGE_ME"
