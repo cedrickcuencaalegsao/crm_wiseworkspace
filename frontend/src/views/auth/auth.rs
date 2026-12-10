@@ -3,6 +3,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use gloo_timers::future::TimeoutFuture;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use shared::APP_NAME;
 
 use crate::api_url;
@@ -29,6 +30,33 @@ fn is_valid_email(email: &str) -> bool {
         }
         None => false,
     }
+}
+
+const RESET_EMAIL_KEY: &str = "wise.reset_email";
+
+/// SHA-256 of the email (trimmed, lowercased) as hex, used in the URL instead of the email.
+fn email_hash(email: &str) -> String {
+    Sha256::digest(email.trim().to_lowercase().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn session_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok()?
+}
+
+/// Keep the real email in this tab only (cleared when the tab closes).
+fn remember_reset_email(email: &str) {
+    if let Some(s) = session_storage() {
+        let _ = s.set_item(RESET_EMAIL_KEY, email);
+    }
+}
+
+/// Get the stored email back, only if it matches the hash in the URL.
+fn reset_email_for(token: &str) -> Option<String> {
+    let email = session_storage()?.get_item(RESET_EMAIL_KEY).ok()??;
+    (email_hash(&email) == token).then_some(email)
 }
 
 // =====================================================================
@@ -187,7 +215,10 @@ pub fn ForgetPassword() -> Element {
         }
 
         if MOCK_AUTH_BACKEND {
-            nav.push(Route::ConfirmOTP { email: email_val });
+            remember_reset_email(&email_val);
+            nav.push(Route::ConfirmOTP {
+                token: email_hash(&email_val),
+            });
             return;
         }
 
@@ -206,7 +237,10 @@ pub fn ForgetPassword() -> Element {
                 // so this form can't be used to check which emails are registered.
                 Ok(r) if r.status().is_success() => {
                     loading.set(false);
-                    nav.push(Route::ConfirmOTP { email: email_val });
+                    remember_reset_email(&email_val);
+                    nav.push(Route::ConfirmOTP {
+                        token: email_hash(&email_val),
+                    });
                     return;
                 }
                 Ok(r) => error.set(Some(format!("Request failed ({}).", r.status()))),
@@ -260,7 +294,8 @@ pub fn ForgetPassword() -> Element {
 // Confirm OTP: six boxes, auto-advance, paste, backspace, resend cooldown
 // =====================================================================
 #[component]
-pub fn ConfirmOTP(email: String) -> Element {
+pub fn ConfirmOTP(token: String) -> Element {
+    let email = reset_email_for(&token).unwrap_or_default();
     let mut digits = use_signal(|| vec![String::new(); OTP_LEN]);
     let mut inputs = use_signal(|| vec![None::<Rc<MountedData>>; OTP_LEN]);
     let mut loading = use_signal(|| false);

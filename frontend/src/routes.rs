@@ -18,8 +18,8 @@ pub enum Route {
         #[route("/forgot-password")]
         ForgetPassword {},
 
-        #[route("/confirm-otp?:email")]
-        ConfirmOTP { email: String },
+        #[route("/confirm-otp?:token")]
+        ConfirmOTP { token: String },
     #[end_layout]
 
     // Catch-all 404. Keep this last.
