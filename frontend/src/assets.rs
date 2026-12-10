@@ -3,9 +3,9 @@ use dioxus::prelude::*;
 // ===================== stylesheet (the only CSS file, used by every component)
 pub const DESIGN_CSS: Asset = asset!("/assets/design.css");
 
-// ===================== icons and images
-pub const OWLY: Asset = asset!("/assets/icons/owly.png");
-pub const BRAND: Asset = asset!("/assets/images/Brand.png");
+// ===================== images
+pub const OWLY: Asset = asset!("/assets/images/owly.png");
+pub const COMPANY_LOGO: Asset = asset!("/assets/images/company_logo.png");
 pub const FAVICON: Asset = OWLY;
 
 // ===================== fonts (Inter 18pt = optical size for normal text)

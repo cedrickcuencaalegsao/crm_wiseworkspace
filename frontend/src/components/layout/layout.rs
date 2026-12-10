@@ -1,25 +1,51 @@
 use dioxus::prelude::*;
-use shared::APP_NAME;
 
-use crate::assets::{BRAND, OWLY};
+use crate::assets::{COMPANY_LOGO, OWLY};
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::routes::Route;
 
+/// What Owly says above the form on each public page.
+fn owly_greeting(route: &Route) -> &'static str {
+    match route {
+        Route::AuthUI {} => "Hoo! Welcome back. Sign in and let's get to work.",
+        Route::ForgetPassword {} => "No worries, it happens! I'll help you get back in.",
+        Route::ConfirmOTP { .. } => "I just sent a code to your inbox. Go check it!",
+        _ => "Hi there!",
+    }
+}
+
 /// Layout for login, forgot password, and any other page that doesn't need a session.
-/// Left: blue mascot panel. Right: white form panel.
+/// Left: blue panel with the company logo. Right: Owly greeting + the form.
 #[component]
 pub fn PublicLayout() -> Element {
+    let route = use_route::<Route>();
+    let greeting = owly_greeting(&route);
+
     rsx! {
         main { class: "public-layout",
-            section { class: "auth-hero", "aria-hidden": "true",
-                div { class: "auth-hero-circle",
-                    img { class: "auth-hero-owl", src: OWLY, alt: "" }
+            section { class: "auth-hero",
+                // Decorative wobbling shapes behind the logo
+                div { class: "auth-blob auth-blob-1", "aria-hidden": "true" }
+                div { class: "auth-blob auth-blob-2", "aria-hidden": "true" }
+                div { class: "auth-blob auth-blob-3", "aria-hidden": "true" }
+
+                img {
+                    class: "auth-hero-logo",
+                    src: COMPANY_LOGO,
+                    alt: "WISE Immigration and Study Services",
                 }
             }
 
             section { class: "auth-panel",
                 div { class: "auth-content",
-                    img { class: "auth-logo", src: BRAND, alt: "{APP_NAME}" }
+                    div { class: "auth-greeting",
+                        img {
+                            class: "auth-greeting-owl",
+                            src: OWLY,
+                            alt: "Owly, the Wise mascot",
+                        }
+                        p { class: "auth-greeting-bubble", role: "status", "{greeting}" }
+                    }
                     Outlet::<Route> {}
                 }
             }
