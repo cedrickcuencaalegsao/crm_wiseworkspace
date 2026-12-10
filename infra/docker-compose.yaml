@@ -1,4 +1,4 @@
-name: crm # name of the docker image you can see this on the server side or the docker desktop.
+name: crm-wise-workspace-com # name of the docker image you can see this on the server side or the docker desktop.
 
 x-api: &api
   build:

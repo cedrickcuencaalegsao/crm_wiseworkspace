@@ -1,14 +1,21 @@
-COMPOSE := docker compose -f infra/docker-compose.yaml
+COMPOSE := docker compose -f infra/docker-compose.yaml -f infra/docker-compose.tunnel.yaml
+
+# ---------- Cloudflare tunnel ----------
+# Named tunnel if [cloudflare] tunnel_token is set in config.toml, otherwise a free quick tunnel (random trycloudflare.com URL)
+TUNNEL_TOKEN   := $(shell awk '/^\[/{s=($$0=="[cloudflare]");next} s && $$1=="tunnel_token"{sub(/^[^=]*=[ \t]*"/,"");sub(/".*$$/,"");print;exit}' config.toml 2>/dev/null)
+TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
+ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help check-config run docker-rebuild down logs ps
+.PHONY: help check-config run docker-rebuild down logs ps tunnel-url
 
 help:
-	@echo "make run                 - rebuild changed images and start (fast)"
+	@echo "make run                 - rebuild changed images and start, with Cloudflare tunnel (fast)"
 	@echo "make docker-rebuild      - stop, rebuild from scratch with no cache, start (slow)"
-	@echo "make down                - stop and remove the containers"
+	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
 	@echo "make ps                  - show container status"
+	@echo "make tunnel-url          - show the public tunnel URL"
 	@echo "make run-local           - API + frontend on your Mac, DB/Redis in Docker"
 	@echo "make local-down          - stop the local DB/Redis containers"
 	@echo "make add-icon <name...>  - download Lucide icons, e.g. make add-icon eye eye-off"
@@ -17,25 +24,37 @@ check-config:
 	@test -f config.toml || (echo "config.toml is missing. Run: cp config.example.toml config.toml" && exit 1)
 
 run: check-config
-	$(COMPOSE) up --build -d --remove-orphans
+	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans
 	@echo "Running at http://localhost:8080"
+	@$(MAKE) --no-print-directory tunnel-url
 
 docker-rebuild: check-config
-	$(COMPOSE) down
-	$(COMPOSE) build --no-cache
-	$(COMPOSE) up -d --remove-orphans
+	$(COMPOSE) $(ALL_PROFILES) down
+	$(COMPOSE) --profile $(TUNNEL_PROFILE) build --no-cache
+	$(COMPOSE) --profile $(TUNNEL_PROFILE) up -d --remove-orphans
 	@echo "Running at http://localhost:8080"
+	@$(MAKE) --no-print-directory tunnel-url
+
+tunnel-url:
+ifeq ($(TUNNEL_PROFILE),quick)
+	@for i in $$(seq 1 30); do \
+	    url=$$($(COMPOSE) --profile quick logs tunnel-quick 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
+	    if [ -n "$$url" ]; then echo "Public at $$url"; exit 0; fi; sleep 1; \
+	done; echo "Tunnel URL not ready yet, run: make tunnel-url"
+else
+	@echo "Public at your Cloudflare named tunnel hostname"
+endif
 
 down:
-	$(COMPOSE) down
+	$(COMPOSE) $(ALL_PROFILES) down
 
 logs:
-	$(COMPOSE) logs -f
+	$(COMPOSE) $(ALL_PROFILES) logs -f
 
 ps:
-	$(COMPOSE) ps
+	$(COMPOSE) $(ALL_PROFILES) ps
 
-# ---------- local (no Docker for api/frontend) ----------
+# ---------- local (no Docker for api/frontend, no tunnel) ----------
 LOCAL_COMPOSE = CONFIG_FILE=../config.local.toml docker compose -p crm-local -f infra/docker-compose.yaml -f infra/docker-compose.local.yaml
 
 # Use Dioxus's dx, not Homebrew Deno's dx
