@@ -122,71 +122,71 @@ body {
 
 /* Left: blue panel with the company logo and wobbling shapes */
 .auth-hero {
-    position: relative;
-    background: var(--blue);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 48px;
-    overflow: hidden;
-    isolation: isolate;
+  position: relative;
+  background: var(--blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px;
+  overflow: hidden;
+  isolation: isolate;
 }
 .auth-hero-logo {
-    position: relative;
-    z-index: 1;
-    width: min(72%, 520px);
-    height: auto;
-    filter: drop-shadow(0 10px 30px rgba(15, 27, 61, 0.25));
+  position: relative;
+  z-index: 1;
+  width: min(72%, 520px);
+  height: auto;
+  filter: drop-shadow(0 10px 30px rgba(15, 27, 61, 0.25));
 }
 
 /* Curvy blobs: shape morphs + slow drift */
 .auth-blob {
-    position: absolute;
-    z-index: 0;
-    border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
-    filter: blur(2px);
-    animation:
-        blob-morph 12s ease-in-out infinite,
-        blob-drift 18s ease-in-out infinite;
+  position: absolute;
+  z-index: 0;
+  border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
+  filter: blur(2px);
+  animation:
+    blob-morph 12s ease-in-out infinite,
+    blob-drift 18s ease-in-out infinite;
 }
 .auth-blob-1 {
-    width: 520px;
-    height: 520px;
-    top: -140px;
-    left: -160px;
-    background: var(--blue-light);
-    opacity: .55;
+  width: 520px;
+  height: 520px;
+  top: -140px;
+  left: -160px;
+  background: var(--blue-light);
+  opacity: 0.55;
 }
 .auth-blob-2 {
-    width: 420px;
-    height: 420px;
-    bottom: -120px;
-    right: -120px;
-    background: var(--blue-dark);
-    opacity: .7;
-    animation-duration: 14s, 22s;
-    animation-direction: alternate-reverse, alternate;
+  width: 420px;
+  height: 420px;
+  bottom: -120px;
+  right: -120px;
+  background: var(--blue-dark);
+  opacity: 0.7;
+  animation-duration: 14s, 22s;
+  animation-direction: alternate-reverse, alternate;
 }
 .auth-blob-3 {
-    width: 300px;
-    height: 300px;
-    top: 55%;
-    left: 8%;
-    background: rgba(255, 255, 255, 0.10);
-    animation-duration: 10s, 16s;
-    animation-delay: -4s, -6s;
+  width: 300px;
+  height: 300px;
+  top: 55%;
+  left: 8%;
+  background: rgba(255, 255, 255, 0.1);
+  animation-duration: 10s, 16s;
+  animation-delay: -4s, -6s;
 }
 
 @keyframes blob-morph {
-    0%, 100% { border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%; }
-    25%      { border-radius: 70% 30% 46% 54% / 30% 29% 71% 70%; }
-    50%      { border-radius: 50% 50% 34% 66% / 56% 68% 32% 44%; }
-    75%      { border-radius: 33% 67% 58% 42% / 63% 35% 65% 37%; }
+  0%, 100% { border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%; }
+  25%      { border-radius: 70% 30% 46% 54% / 30% 29% 71% 70%; }
+  50%      { border-radius: 50% 50% 34% 66% / 56% 68% 32% 44%; }
+  75%      { border-radius: 33% 67% 58% 42% / 63% 35% 65% 37%; }
 }
 @keyframes blob-drift {
-    0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-    33%      { transform: translate(40px, 30px) rotate(25deg) scale(1.06); }
-    66%      { transform: translate(-30px, 20px) rotate(-15deg) scale(.95); }
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  33%      { transform: translate(40px, 30px) rotate(25deg) scale(1.06); }
+  66%      { transform: translate(-30px, 20px) rotate(-15deg) scale(0.95); }
 }
 
 /* Right: white form panel */
@@ -202,7 +202,7 @@ body {
   max-width: 360px;
 }
 
-/* Owly greeting above the form */
+/* Owly above the form: his speech bubble carries greetings, errors and good news */
 .auth-greeting {
   display: flex;
   align-items: center;
@@ -217,15 +217,22 @@ body {
   animation: nf-float 3.2s ease-in-out infinite;
 }
 .auth-greeting-bubble {
+  /* Default (info) colors; the tone classes below only swap these three */
+  --bubble-bg: #eef2ff;
+  --bubble-fg: var(--navy);
+  --bubble-border: #eef2ff;
   position: relative;
+  min-width: 0;
   margin: 0;
   padding: 10px 14px;
-  background: #eef2ff;
-  color: var(--navy);
+  background: var(--bubble-bg);
+  color: var(--bubble-fg);
+  border: 1px solid var(--bubble-border);
   border-radius: 14px;
   font-size: 0.85rem;
   font-weight: 500;
   line-height: 1.4;
+  overflow-wrap: anywhere;
   animation: nf-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.15s both;
 }
 /* Tail pointing left, toward Owly */
@@ -236,9 +243,22 @@ body {
   top: 50%;
   width: 12px;
   height: 12px;
-  background: #eef2ff;
+  background: var(--bubble-bg);
+  border-left: 1px solid var(--bubble-border);
+  border-bottom: 1px solid var(--bubble-border);
   transform: translateY(-50%) rotate(45deg);
   border-radius: 2px;
+}
+/* Tones: red for errors, green for good news */
+.auth-greeting-bubble.owly-error {
+  --bubble-bg: #fef2f2;
+  --bubble-fg: #b42318;
+  --bubble-border: #fecdca;
+}
+.auth-greeting-bubble.owly-success {
+  --bubble-bg: #ecfdf3;
+  --bubble-fg: #067647;
+  --bubble-border: #abefc6;
 }
 .auth-content h1 {
   margin: 0 0 12px;
@@ -253,7 +273,6 @@ body {
   font-size: 0.9rem;
   line-height: 1.5;
 }
-
 /* Form */
 .auth-content form {
   display: flex;
@@ -359,27 +378,6 @@ body {
   border-width: 1px;
 }
 
-/* Messages */
-.auth-error {
-  background: #fdecec;
-  color: #b42318;
-  padding: 10px 12px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-}
-.auth-success {
-  color: #14783a;
-  font-size: 0.9rem;
-  line-height: 1.5;
-}
-
-.auth-info {
-  background: #eef2ff;
-  color: var(--blue);
-  padding: 10px 12px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-}
 .auth-subtitle strong {
   color: var(--navy);
   font-weight: 600;
@@ -557,7 +555,6 @@ body {
   gap: 12px;
   justify-content: center;
 }
-
 /* =====================================================================
    Animations
    ===================================================================== */
@@ -584,14 +581,16 @@ body {
   .nf-owl,
   .nf-bubble,
   .auth-greeting-owl,
-  .auth-greeting-bubble {
+  .auth-greeting-bubble,
+  .auth-blob {
     animation: none;
   }
 }
+
 /* =====================================================================
    Responsive
    ===================================================================== */
-/* Tablets and phones: hide the mascot on auth pages, form only */
+/* Tablets and phones: hide the hero on auth pages, form only */
 @media (max-width: 900px) {
   .public-layout {
     grid-template-columns: 1fr;
@@ -626,46 +625,46 @@ body {
 
 /* ---------- Textarea + optional label ---------- */
 .auth-content textarea {
-    width: 100%;
-    min-height: 84px;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font: inherit;
-    font-size: 0.875rem;
-    color: var(--navy);
-    box-sizing: border-box;
-    resize: vertical;
-    transition: border-color .15s ease, box-shadow .15s ease;
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--navy);
+  box-sizing: border-box;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.auth-content textarea::placeholder { color: #9CA3AF; }
+.auth-content textarea::placeholder { color: #9ca3af; }
 .auth-content textarea:focus {
-    outline: none;
-    border-color: var(--blue);
-    box-shadow: 0 0 0 3px rgba(38, 77, 205, 0.15);
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(38, 77, 205, 0.15);
 }
 .auth-optional { color: var(--muted); font-weight: 400; }
 
 /* ---------- Password rules checklist ---------- */
 .pw-rules {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px 12px;
-    font-size: 0.75rem;
-    color: var(--muted);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
-.pw-rule { display: flex; align-items: center; gap: 6px; transition: color .15s ease; }
+.pw-rule { display: flex; align-items: center; gap: 6px; transition: color 0.15s ease; }
 .pw-rule::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--border);
-    flex-shrink: 0;
-    transition: background .15s ease;
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background 0.15s ease;
 }
-.pw-rule.ok { color: #14783A; }
-.pw-rule.ok::before { background: #14783A; }
+.pw-rule.ok { color: #14783a; }
+.pw-rule.ok::before { background: #14783a; }

@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::assets::{COMPANY_LOGO, OWLY};
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
+use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::routes::Route;
 
 /// What Owly says above the form on each public page.
@@ -17,11 +18,20 @@ fn owly_greeting(route: &Route) -> &'static str {
 }
 
 /// Layout for login, forgot password, and any other page that doesn't need a session.
-/// Left: blue panel with the company logo. Right: Owly greeting + the form.
+/// Left: blue panel with the company logo. Right: Owly's speech bubble + the form.
+/// Pages talk to the user through Owly (`use_owly()`): errors in red, good news in green.
 #[component]
 pub fn PublicLayout() -> Element {
     let route = use_route::<Route>();
     let greeting = owly_greeting(&route);
+
+    // Shared with every page below. Whatever Owly said on the previous page is dropped
+    // when the route changes, so he goes back to that page's greeting.
+    let owly = use_owly_provider();
+    use_effect(use_reactive!(|route| {
+        let _ = &route;
+        owly.clear();
+    }));
 
     rsx! {
         main { class: "public-layout",
@@ -40,14 +50,7 @@ pub fn PublicLayout() -> Element {
 
             section { class: "auth-panel",
                 div { class: "auth-content",
-                    div { class: "auth-greeting",
-                        img {
-                            class: "auth-greeting-owl",
-                            src: OWLY,
-                            alt: "Owly, the Wise mascot",
-                        }
-                        p { class: "auth-greeting-bubble", role: "status", "{greeting}" }
-                    }
+                    OwlyChat { greeting }
                     Outlet::<Route> {}
                 }
             }
