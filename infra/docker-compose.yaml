@@ -1,2 +1,78 @@
+name: crm # name of the docker image you can see this on the server side or the docker desktop.
+
+x-api: &api
+  build:
+    context: ..
+    dockerfile: infra/docker/backend.Dockerfile
+  image: crm-api:dev
+  secrets: [app_config]
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis:    { condition: service_healthy }
+
+# list of services that the app use.
 services:
-  
+  # database configuration
+  postgres:
+    image: postgres:18
+    entrypoint: ["/bin/sh", "/scripts/postgres-entrypoint.sh"]
+    secrets: [app_config]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./scripts:/scripts:ro
+    healthcheck:
+      test: ["CMD-SHELL", ". /scripts/cfg.sh && pg_isready -h 127.0.0.1 -U \"$$(cfg database user)\" -d \"$$(cfg database name)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # cache configuration
+  redis:
+    image: redis:8-trixie
+    entrypoint: ["/bin/sh", "/scripts/redis-entrypoint.sh"]
+    secrets: [app_config]
+    volumes:
+      - redisdata:/data
+      - ./scripts:/scripts:ro
+    healthcheck:
+      test: ["CMD-SHELL", ". /scripts/cfg.sh && redis-cli --no-auth-warning -a \"$$(cfg redis password)\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api1:
+    <<: *api
+    environment:
+      APP_CONFIG: /run/secrets/app_config
+      INSTANCE_NAME: api1
+      RUST_LOG: info
+      LOG_FORMAT: pretty
+
+  api2:
+    <<: *api
+    environment:
+      APP_CONFIG: /run/secrets/app_config
+      INSTANCE_NAME: api2
+      RUST_LOG: info
+      LOG_FORMAT: pretty
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+    image: crm-web:dev
+    ports:
+      - "8080:80"
+    depends_on: [api1, api2]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+
+secrets:
+  app_config:
+    file: ${CONFIG_FILE:-../config.toml}
