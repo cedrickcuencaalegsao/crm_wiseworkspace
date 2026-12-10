@@ -623,3 +623,49 @@ body {
     transform: translateX(-50%) rotate(45deg);
   }
 }
+
+/* ---------- Textarea + optional label ---------- */
+.auth-content textarea {
+    width: 100%;
+    min-height: 84px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 0.875rem;
+    color: var(--navy);
+    box-sizing: border-box;
+    resize: vertical;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+.auth-content textarea::placeholder { color: #9CA3AF; }
+.auth-content textarea:focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(38, 77, 205, 0.15);
+}
+.auth-optional { color: var(--muted); font-weight: 400; }
+
+/* ---------- Password rules checklist ---------- */
+.pw-rules {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+.pw-rule { display: flex; align-items: center; gap: 6px; transition: color .15s ease; }
+.pw-rule::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border);
+    flex-shrink: 0;
+    transition: background .15s ease;
+}
+.pw-rule.ok { color: #14783A; }
+.pw-rule.ok::before { background: #14783A; }

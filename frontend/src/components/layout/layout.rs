@@ -8,8 +8,10 @@ use crate::routes::Route;
 fn owly_greeting(route: &Route) -> &'static str {
     match route {
         Route::AuthUI {} => "Hoo! Welcome back. Sign in and let's get to work.",
+        Route::RequestAccess {} => "New here? Tell me about yourself and I'll pass it to the admins.",
         Route::ForgetPassword {} => "No worries, it happens! I'll help you get back in.",
         Route::ConfirmOTP { .. } => "I just sent a code to your inbox. Go check it!",
+        Route::ResetPassword { .. } => "Almost there! Pick a strong new password.",
         _ => "Hi there!",
     }
 }

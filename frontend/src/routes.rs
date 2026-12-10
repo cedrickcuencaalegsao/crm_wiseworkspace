@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 
 use crate::components::layout::{ErrorLayout, NotFound, PublicLayout};
-use crate::views::auth::{AuthUI, ConfirmOTP, ForgetPassword};
+use crate::views::auth::{AuthUI, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword};
 
 #[derive(Routable, PartialEq, Clone, Debug)]
 #[rustfmt::skip]
@@ -15,11 +15,17 @@ pub enum Route {
         #[route("/")]
         AuthUI {},
 
+        #[route("/request-access")]
+        RequestAccess {},
+
         #[route("/forgot-password")]
         ForgetPassword {},
 
         #[route("/confirm-otp?:token")]
         ConfirmOTP { token: String },
+
+        #[route("/reset-password?:token")]
+        ResetPassword { token: String },
     #[end_layout]
 
     // Catch-all 404. Keep this last.
