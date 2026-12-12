@@ -1,1 +1,2 @@
-mod portal;
+pub mod portal;
+pub use portal::*;

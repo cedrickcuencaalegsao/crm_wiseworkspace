@@ -11,7 +11,10 @@ use crate::routes::Route;
 /// What Owly says above the form on each public page.
 fn owly_greeting(route: &Route) -> &'static str {
     match route {
+        Route::Landing {} => "Hoo! Welcome to Wise Workspace.",
+        Route::ClientAuth {} => "Hoo! Welcome. Sign in to follow your application.",
         Route::AuthUI {} => "Hoo! Welcome back. Sign in and let's get to work.",
+        Route::AdminAuth {} => "Hoo! Welcome back. Sign in to manage the workspace.",
         Route::RequestAccess {} => {
             "New here? Tell me about yourself and I'll pass it to the admins."
         }
@@ -76,11 +79,24 @@ pub fn PublicLayout() -> Element {
     }
 }
 
-/// Layout for the client-facing portal.
+/// Layout for the signed-in client portal.
+/// Navy bar so the white company logo stays visible, then the page.
 #[component]
 pub fn PortalLayout() -> Element {
     rsx! {
-        main { class: "portal-layout", Outlet::<Route> {} }
+        div { class: "portal-layout",
+            header { class: "portal-bar",
+                img {
+                    class: "portal-bar-logo",
+                    src: COMPANY_LOGO,
+                    alt: "WISE Immigration and Study Services",
+                }
+                span { class: "portal-bar-label", "Client portal" }
+            }
+            main { class: "portal-main",
+                Outlet::<Route> {}
+            }
+        }
     }
 }
 
