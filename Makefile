@@ -10,13 +10,13 @@ ALL_PROFILES   := --profile quick --profile named
 .PHONY: help check-config run docker-rebuild down logs ps tunnel-url
 
 help:
-	@echo "make run                 - rebuild changed images and start, with Cloudflare tunnel (fast)"
+	@echo "make run                 - full Docker stack + Cloudflare tunnel (WASM rebuild on frontend changes)"
 	@echo "make docker-rebuild      - stop, rebuild from scratch with no cache, start (slow)"
-	@echo "make down                - stop and remove the containers (tunnel included)"
+	@echo "make down                - stop containers (keeps images and build cache)"
 	@echo "make logs                - follow logs from all services"
 	@echo "make ps                  - show container status"
 	@echo "make tunnel-url          - show the public tunnel URL"
-	@echo "make run-local           - API + frontend on your Mac, DB/Redis in Docker"
+	@echo "make run-local           - fast UI loop: API + dx serve on Mac, DB/Redis in Docker"
 	@echo "make local-down          - stop the local DB/Redis containers"
 	@echo "make add-icon <name...>  - download Lucide icons, e.g. make add-icon eye eye-off"
 
@@ -45,8 +45,11 @@ else
 	@echo "Public at your Cloudflare named tunnel hostname"
 endif
 
+# Stop containers only. Keep images and BuildKit cache (including the /dxtools
+# mount) so the next `make run` reuses cargo-chef layers and dx's downloaded tools.
+# Use `make docker-rebuild` for a from-scratch build.
 down:
-	$(COMPOSE) $(ALL_PROFILES) down
+	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans
 
 logs:
 	$(COMPOSE) $(ALL_PROFILES) logs -f

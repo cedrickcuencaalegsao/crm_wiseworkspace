@@ -1,29 +1,226 @@
 /* =====================================================================
-   Wise Workspace design system: the one stylesheet for every component
+   WISE WORKSPACE DESIGN SYSTEM
+   The one global stylesheet. Plain CSS, hand written, no frameworks.
+
+   STRUCTURE (read top to bottom; later sections build on earlier ones)
+     1  Tokens .......... every colour, space, radius, shadow, font size,
+                          duration and z-index lives here as a --variable
+     2  Reset / base .... body, icons, shared primitives (lists, border-box)
+     3  Layout .......... app shell, public/auth shell, error shell, grids
+     4  Utilities ....... small single-purpose helpers (.d-flex, .mt-3 ...)
+     5  Components ...... buttons, links, forms, icon buttons, nav/sidebar,
+                          topbar, owly bubble, stat card, line chart,
+                          scroll area (the thin scrollbar)
+     6  Pages ........... rules that exist for one page only (auth, 404)
+     7  Motion + responsive
+          7.1 keyframes and entrance animations
+          7.2 responsive overrides (breakpoints)
+          7.3 prefers-reduced-motion (must stay last)
+
+   NAMING CONVENTIONS
+     .component            block:      .stat-card, .line-chart, .nav-link
+     .component-part       element:    .stat-title, .line-chart-legend
+     .is-state             state:      .is-active, .is-open, .is-dragging
+     .component-variant    variant:    .btn-primary, .nav-badge-error
+     .d-* .mt-* .text-*    utilities (section 4): one job, may use !important
+     --token-name          design token (section 1). Never write a raw colour,
+                           radius, shadow or spacing value inside a rule when a
+                           token exists; add a token first if one is missing.
+     Component-private variables (--stat-accent, --series-color,
+     --bubble-bg, --line-delay, --ring-delay, --sb-thumb) are set on the
+     component or inline from Rust.
+
+   BREAKPOINTS (CSS cannot put variables in @media, so keep these in sync)
+     1200px  stat grid goes to 2 columns
+     1000px  chart grid goes to 1 column
+      900px  rail hides, sidebar becomes a drawer, auth hero hides
+      640px  stat grid becomes a swipe deck, 404 page stacks
+             (keep in sync with DECK_MAX_WIDTH in stat_card.rs)
+      520px  topbar trims secondary buttons and subtitle
+
+   RULES OF THE HOUSE
+     * Do not rename a class that Rust references (grep src/ first).
+     * Put new rules in the section where they belong, not at the end.
+     * Every new animation needs a prefers-reduced-motion entry in 7.3.
    ===================================================================== */
 
-/* ---------- Tokens (keep in sync with shared::BLUE etc.) ---------- */
+/* =====================================================================
+   1  TOKENS
+   ===================================================================== */
 :root {
+  /* ---- 1.1 Brand palette (keep in sync with shared::BLUE etc.) ---- */
   --blue: #264dcd; /* shared::BLUE */
   --blue-light: #5177f2; /* shared::LIGHT_BLUE */
   --blue-dark: #2049cf; /* shared::DARK_BLUE */
   --white: #ffffff; /* shared::WHITE */
   --black: #000000; /* shared::BLACK */
-
   --navy: #0f1b3d;
+  --navy-deep: #1c2a5e;
+
+  /* ---- 1.2 Neutrals and tints ---- */
   --muted: #6b7280;
   --border: #d0d5dd;
+  --border-soft: #e4e7ec;
+  --surface-subtle: #f9fafb;
+  --surface-hover: #f2f4f7;
+  --text-placeholder: #9ca3af;
+  --text-secondary: #4b5563;
+  --blue-50: #eef2ff;
+  --blue-100: #dbe3fb;
+  --purple: #7c3aed;
+  --purple-50: #f5f0ff;
+  --orange: #ea7a12;
+  --orange-50: #fff5eb;
+  --teal: #0d9488;
+  --teal-50: #ecfbf8;
+  /* Softer shades used for sparklines / on dark surfaces */
+  --blue-400: #6f8ff5;
+  --purple-400: #a98bf5;
+  --orange-400: #f6aa5f;
+  --teal-400: #4fc4b6;
+  --blue-300: #9db5ff;
+
+  /* Feedback colours */
+  --ok: #14783a;
+  --stat-up: #15803d;
+  --stat-down: #dc2626;
+  --up-on-dark: #4ade80;
+  --down-on-dark: #f87171;
+  --tone-info-bg: var(--blue-50);
+  --tone-info-border: var(--blue-50);
+  --tone-error-bg: #fef2f2;
+  --tone-error-fg: #b42318;
+  --tone-error-border: #fecdca;
+  --tone-success-bg: #ecfdf3;
+  --tone-success-fg: #067647;
+  --tone-success-border: #abefc6;
+  --tone-warning-bg: #fffaeb;
+  --tone-warning-fg: #b54708;
+  --tone-warning-border: #fedf89;
+
+  /* White overlays used on the navy surfaces */
+  --white-a06: rgba(255, 255, 255, 0.06);
+  --white-a08: rgba(255, 255, 255, 0.08);
+  --white-a10: rgba(255, 255, 255, 0.1);
+  --white-a14: rgba(255, 255, 255, 0.14);
+  --white-a20: rgba(255, 255, 255, 0.2);
+  --white-a25: rgba(255, 255, 255, 0.25);
+
+  /* ---- 1.3 Spacing scale (4px base; half steps for the odd cases) ---- */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-1h: 6px;
+  --space-2: 8px;
+  --space-2h: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* ---- 1.4 Radii ---- */
+  --radius-2xs: 2px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 20px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  /* ---- 1.5 Shadows and focus rings ---- */
+  --shadow-xs: 0 1px 2px rgba(15, 27, 61, 0.05);
+  --shadow-sm: 0 6px 16px rgba(15, 27, 61, 0.08);
+  --shadow-md: 0 8px 24px rgba(15, 27, 61, 0.14);
+  --shadow-lg: 0 10px 24px rgba(15, 27, 61, 0.18);
+  --shadow-focus: 0 0 0 3px rgba(38, 77, 205, 0.15); /* input focus halo */
+  --ring-lg: 3px solid var(--blue-light); /* outline for buttons, links, cards */
+  --ring-sm: 2px solid var(--blue-light); /* outline for small icon buttons */
+  --ring-offset: 2px;
+
+  /* ---- 1.6 Typography ---- */
   --font: "Inter", system-ui, sans-serif;
+  --fs-2xs: 0.6875rem;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-base: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+  --fs-3xl: 1.75rem;
+  --fs-4xl: 2.25rem;
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* ---- 1.7 Motion ---- */
+  --ease: ease;
+  --ease-pop: cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 0.15s;
+  --dur-base: 0.2s;
+  --dur-slow: 0.3s;
+
+  /* ---- 1.8 Layers ---- */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-tooltip: 2;
+  --z-scrim: 40;
+  --z-drawer: 50;
+
+  /* ---- 1.9 Component tokens ---- */
+  /* App shell and sidebar */
+  --sidebar-text: #d4dbf2;
+  --sidebar-text-soon: rgba(195, 203, 230, 0.5);
+  --sidebar-hover: var(--white-a08);
+  --shell-bg: #e6e9f0;
+  --panel-bg: #f1f3f8;
+  --nav-subicon: #aab4d8;
+  --scrim-bg: rgba(7, 15, 51, 0.55);
+  --on-dark-muted: #c3cbe6;
+  --badge-updated: #22c55e;
+  --badge-error: #ef4444;
+  --badge-read: #8b95b8;
+
+  /* Stat cards */
+  --stat-card-bg: #ffffff;
+  --stat-card-border: var(--border-soft);
+  --stat-active-bg: var(--navy-deep);
+
+  /* Charts (the --chart-* names are used from Rust inline styles) */
+  --chart-blue: var(--blue);
+  --chart-purple: var(--purple);
+  --chart-orange: var(--orange);
+  --chart-teal: var(--teal);
+  --chart-navy: var(--navy-deep);
+  --chart-grid: var(--border-soft);
+  --chart-axis: #98a2b3;
+
+  /* Scrollbars (see 5.16). Change --scrollbar-size to make every bar thinner or thicker. */
+  --scrollbar-size: 6px;
+  --scrollbar-thumb: rgba(15, 27, 61, 0.22);
+  --scrollbar-thumb-hover: rgba(15, 27, 61, 0.4);
+  --scrollbar-thumb-on-dark: var(--white-a25);
+  --scrollbar-thumb-on-dark-hover: rgba(255, 255, 255, 0.45);
 }
 
-/* ---------- Base ---------- */
+/* =====================================================================
+     2  RESET / BASE
+     Deliberately small: only what the app already relied on. No global
+     box-sizing reset, so existing layouts keep their exact sizes.
+     ===================================================================== */
 body {
   margin: 0;
   font-family: var(--font);
   color: var(--navy);
 }
 
-/* ---------- Icons ---------- */
+/* Lucide icons: the size comes from the inline --icon-size set by Icon {} */
 .icon {
   display: inline-flex;
   line-height: 0;
@@ -33,25 +230,623 @@ body {
   height: var(--icon-size);
 }
 
-/* ---------- Buttons ---------- */
+/* Border-box islands: these components size with border-box inside */
+.shell,
+.shell *,
+.shell *::before,
+.shell *::after,
+.stat-card,
+.stat-card *,
+.stat-card *::before,
+.stat-card *::after,
+.line-chart,
+.line-chart *,
+.line-chart *::before,
+.line-chart *::after,
+.error-layout,
+.nav-badge,
+.auth-content input,
+.auth-content textarea {
+  box-sizing: border-box;
+}
+
+/* Bare lists: no bullets, no indent */
+.nav-list,
+.nav-children,
+.line-chart-legend,
+.pw-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Keyboard focus rings (one place, so every control looks the same) */
+.btn:focus-visible,
+.hyperlink:focus-visible,
+.otp-resend:focus-visible,
+.stat-card:focus-visible {
+  outline: var(--ring-lg);
+  outline-offset: var(--ring-offset);
+}
+.hyperlink:focus-visible,
+.otp-resend:focus-visible,
+.card-link:focus-visible {
+  border-radius: var(--radius-xs);
+}
+.stat-menu:focus-visible,
+.card-link:focus-visible,
+.data-table-wrap:focus-visible {
+  outline: var(--ring-sm);
+  outline-offset: var(--ring-offset);
+}
+.rail-btn:focus-visible,
+.round-btn:focus-visible,
+.nav-link:focus-visible,
+.shell-drawer-close:focus-visible,
+.stat-deck-dot:focus-visible,
+.stat-menu:focus-visible {
+  outline: var(--ring-sm);
+  outline-offset: var(--ring-offset);
+}
+/* Text fields show a halo instead of an outline */
+.auth-content input:focus,
+.auth-content textarea:focus,
+.shell-search input:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: var(--shadow-focus);
+}
+
+/* =====================================================================
+     3  LAYOUT
+     Page skeletons and grids. Responsive overrides are in 7.2.
+     ===================================================================== */
+
+/* ---------- 3.1 App shell (signed in): module rail + navy frame ---------- */
+.shell {
+  display: flex;
+  gap: var(--space-2);
+  height: 100vh;
+  padding: var(--space-2);
+  background: var(--shell-bg);
+}
+
+/* Far-left rail (buttons: see 5.4) */
+.shell-rail {
+  display: flex;
+  flex: 0 0 42px;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: 2px;
+}
+
+/* Navy frame holding the sidebar and the main panel */
+.shell-frame {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-3xl);
+  background: var(--navy-deep);
+}
+
+/* Sidebar (links: see 5.5) */
+.shell-sidebar {
+  display: flex;
+  flex: 0 0 220px;
+  flex-direction: column;
+  gap: var(--space-2h);
+  width: 220px;
+  min-width: 0;
+  min-height: 0;
+}
+.shell-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 96px;
+  padding: var(--space-4);
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--white-a06);
+  border: 1px solid var(--white-a08);
+}
+.shell-brand-logo {
+  display: block;
+  width: 70%;
+  min-width: 0;
+  height: auto;
+  margin: auto;
+  object-fit: contain;
+}
+/* Scrolls up and down: rendered as a ScrollArea (5.16) */
+.shell-nav {
+  flex: 1;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+/* Main panel: topbar + scrolling content */
+.shell-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-2xl);
+  background: var(--panel-bg);
+}
+.shell-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+/* Scrolls the page: rendered as a ScrollArea (5.16) */
+.shell-content {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-2) var(--space-5) var(--space-5);
+}
+/* Click-away layer behind the drawer; only shown on small screens (7.2) */
+.shell-scrim {
+  display: none;
+}
+
+/* ---------- 3.2 Public / auth shell: split screen ---------- */
+.public-layout {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+/* Left: blue brand panel (blobs and logo: see 6.1) */
+.auth-hero {
+  position: relative;
+  background: var(--blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-8);
+  overflow: hidden;
+  isolation: isolate;
+}
+/* Right: white form panel */
+.auth-panel {
+  background: var(--white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-8) var(--space-7);
+}
+.auth-content {
+  width: 100%;
+  max-width: 360px;
+}
+
+/* ---------- 3.3 Error shell (404 and friends) ---------- */
+.error-layout {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background:
+    radial-gradient(circle at 15% 20%, #e8eeff 0, transparent 40%),
+    radial-gradient(circle at 85% 85%, #dde6ff 0, transparent 40%), #f8faff;
+  overflow: hidden;
+}
+
+/* ---------- 3.4 Page grids and headings ---------- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.page-title {
+  margin: 0 0 var(--space-1h);
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
+}
+.page-sub {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* =====================================================================
+   4  UTILITIES
+   Small single-purpose helpers, built from the tokens. They use
+   !important on purpose (like Bootstrap) so they win over component
+   rules. Prefer a component class; reach for these for one-off spacing
+   and alignment. Spacing steps: 0=0, 1=4px, 2=8px, 3=12px, 4=16px,
+   5=20px, 6=24px.
+   ===================================================================== */
+
+/* Display */
+.d-none {
+  display: none !important;
+}
+.d-block {
+  display: block !important;
+}
+.d-inline-flex {
+  display: inline-flex !important;
+}
+.d-flex {
+  display: flex !important;
+}
+.d-grid {
+  display: grid !important;
+}
+
+/* Flexbox */
+.flex-row {
+  flex-direction: row !important;
+}
+.flex-column {
+  flex-direction: column !important;
+}
+.flex-wrap {
+  flex-wrap: wrap !important;
+}
+.flex-nowrap {
+  flex-wrap: nowrap !important;
+}
+.flex-grow-1 {
+  flex-grow: 1 !important;
+}
+.flex-shrink-0 {
+  flex-shrink: 0 !important;
+}
+.align-items-start {
+  align-items: flex-start !important;
+}
+.align-items-center {
+  align-items: center !important;
+}
+.align-items-end {
+  align-items: flex-end !important;
+}
+.justify-content-start {
+  justify-content: flex-start !important;
+}
+.justify-content-center {
+  justify-content: center !important;
+}
+.justify-content-end {
+  justify-content: flex-end !important;
+}
+.justify-content-between {
+  justify-content: space-between !important;
+}
+
+/* Gap */
+.gap-0 {
+  gap: var(--space-0) !important;
+}
+.gap-1 {
+  gap: var(--space-1) !important;
+}
+.gap-2 {
+  gap: var(--space-2) !important;
+}
+.gap-3 {
+  gap: var(--space-3) !important;
+}
+.gap-4 {
+  gap: var(--space-4) !important;
+}
+.gap-5 {
+  gap: var(--space-5) !important;
+}
+.gap-6 {
+  gap: var(--space-6) !important;
+}
+
+/* Margin */
+.m-0 {
+  margin: var(--space-0) !important;
+}
+.m-1 {
+  margin: var(--space-1) !important;
+}
+.m-2 {
+  margin: var(--space-2) !important;
+}
+.m-3 {
+  margin: var(--space-3) !important;
+}
+.m-4 {
+  margin: var(--space-4) !important;
+}
+.m-5 {
+  margin: var(--space-5) !important;
+}
+.m-6 {
+  margin: var(--space-6) !important;
+}
+.mt-0 {
+  margin-top: var(--space-0) !important;
+}
+.mt-1 {
+  margin-top: var(--space-1) !important;
+}
+.mt-2 {
+  margin-top: var(--space-2) !important;
+}
+.mt-3 {
+  margin-top: var(--space-3) !important;
+}
+.mt-4 {
+  margin-top: var(--space-4) !important;
+}
+.mt-5 {
+  margin-top: var(--space-5) !important;
+}
+.mt-6 {
+  margin-top: var(--space-6) !important;
+}
+.mb-0 {
+  margin-bottom: var(--space-0) !important;
+}
+.mb-1 {
+  margin-bottom: var(--space-1) !important;
+}
+.mb-2 {
+  margin-bottom: var(--space-2) !important;
+}
+.mb-3 {
+  margin-bottom: var(--space-3) !important;
+}
+.mb-4 {
+  margin-bottom: var(--space-4) !important;
+}
+.mb-5 {
+  margin-bottom: var(--space-5) !important;
+}
+.mb-6 {
+  margin-bottom: var(--space-6) !important;
+}
+.mx-auto {
+  margin-right: auto !important;
+  margin-left: auto !important;
+}
+.ms-auto {
+  margin-left: auto !important;
+}
+.me-auto {
+  margin-right: auto !important;
+}
+
+/* Padding */
+.p-0 {
+  padding: var(--space-0) !important;
+}
+.p-1 {
+  padding: var(--space-1) !important;
+}
+.p-2 {
+  padding: var(--space-2) !important;
+}
+.p-3 {
+  padding: var(--space-3) !important;
+}
+.p-4 {
+  padding: var(--space-4) !important;
+}
+.p-5 {
+  padding: var(--space-5) !important;
+}
+.p-6 {
+  padding: var(--space-6) !important;
+}
+.px-1 {
+  padding-right: var(--space-1) !important;
+  padding-left: var(--space-1) !important;
+}
+.px-2 {
+  padding-right: var(--space-2) !important;
+  padding-left: var(--space-2) !important;
+}
+.px-3 {
+  padding-right: var(--space-3) !important;
+  padding-left: var(--space-3) !important;
+}
+.px-4 {
+  padding-right: var(--space-4) !important;
+  padding-left: var(--space-4) !important;
+}
+.py-1 {
+  padding-top: var(--space-1) !important;
+  padding-bottom: var(--space-1) !important;
+}
+.py-2 {
+  padding-top: var(--space-2) !important;
+  padding-bottom: var(--space-2) !important;
+}
+.py-3 {
+  padding-top: var(--space-3) !important;
+  padding-bottom: var(--space-3) !important;
+}
+.py-4 {
+  padding-top: var(--space-4) !important;
+  padding-bottom: var(--space-4) !important;
+}
+
+/* Text */
+.text-start {
+  text-align: left !important;
+}
+.text-center {
+  text-align: center !important;
+}
+.text-end {
+  text-align: right !important;
+}
+.text-nowrap {
+  white-space: nowrap !important;
+}
+.text-truncate {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.text-muted {
+  color: var(--muted) !important;
+}
+.text-navy {
+  color: var(--navy) !important;
+}
+.text-primary {
+  color: var(--blue) !important;
+}
+.text-white {
+  color: var(--white) !important;
+}
+.fw-normal {
+  font-weight: var(--fw-normal) !important;
+}
+.fw-medium {
+  font-weight: var(--fw-medium) !important;
+}
+.fw-semibold {
+  font-weight: var(--fw-semibold) !important;
+}
+.fw-bold {
+  font-weight: var(--fw-bold) !important;
+}
+.fst-italic {
+  font-style: italic !important;
+}
+.fs-xs {
+  font-size: var(--fs-xs) !important;
+}
+.fs-sm {
+  font-size: var(--fs-sm) !important;
+}
+.fs-md {
+  font-size: var(--fs-md) !important;
+}
+.fs-base {
+  font-size: var(--fs-base) !important;
+}
+.fs-lg {
+  font-size: var(--fs-lg) !important;
+}
+
+/* Background, border, radius, shadow */
+.bg-white {
+  background-color: var(--white) !important;
+}
+.bg-primary {
+  background-color: var(--blue) !important;
+}
+.border {
+  border: 1px solid var(--border) !important;
+}
+.border-0 {
+  border: 0 !important;
+}
+.rounded-0 {
+  border-radius: 0 !important;
+}
+.rounded-sm {
+  border-radius: var(--radius-sm) !important;
+}
+.rounded {
+  border-radius: var(--radius-md) !important;
+}
+.rounded-lg {
+  border-radius: var(--radius-xl) !important;
+}
+.rounded-pill {
+  border-radius: var(--radius-pill) !important;
+}
+.rounded-circle {
+  border-radius: var(--radius-circle) !important;
+}
+.shadow-xs {
+  box-shadow: var(--shadow-xs) !important;
+}
+.shadow-sm {
+  box-shadow: var(--shadow-sm) !important;
+}
+.shadow {
+  box-shadow: var(--shadow-md) !important;
+}
+
+/* Sizing, overflow, position */
+.w-100 {
+  width: 100% !important;
+}
+.h-100 {
+  height: 100% !important;
+}
+.min-w-0 {
+  min-width: 0 !important;
+}
+.overflow-hidden {
+  overflow: hidden !important;
+}
+.overflow-auto {
+  overflow: auto !important;
+}
+.position-relative {
+  position: relative !important;
+}
+.cursor-pointer {
+  cursor: pointer !important;
+}
+
+/* Hidden visually but still read by screen readers.
+   .line-chart-sr (the chart's data table) shares the same rule. */
+.visually-hidden,
+.line-chart-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* =====================================================================
+   5  COMPONENTS
+   ===================================================================== */
+
+/* ---------- 5.1 Buttons (.btn + variant) ---------- */
 .btn {
   font-family: var(--font);
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-semibold);
   padding: 14px 28px;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    transform 0.05s ease;
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform 0.05s var(--ease);
 }
 .btn:active:not(:disabled) {
   transform: scale(0.98);
-}
-.btn:focus-visible {
-  outline: 3px solid var(--blue-light);
-  outline-offset: 2px;
 }
 .btn:disabled {
   opacity: 0.5;
@@ -62,7 +857,7 @@ body {
   background: var(--blue);
   color: var(--white);
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
 }
 .btn-primary:hover:not(:disabled) {
   background: var(--blue-light);
@@ -75,7 +870,7 @@ body {
   background: transparent;
   color: var(--blue);
   border: 2px solid var(--blue);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .btn-secondary:hover:not(:disabled) {
   color: var(--blue-light);
@@ -86,16 +881,16 @@ body {
   border-color: var(--blue-dark);
 }
 
-/* ---------- Hyperlink ---------- */
+/* ---------- 5.2 Hyperlink ---------- */
 .hyperlink {
   font-family: var(--font);
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-bold);
   font-style: italic;
   color: var(--blue);
   text-decoration: none;
   cursor: pointer;
-  transition: color 0.15s ease;
+  transition: color var(--dur-fast) var(--ease);
 }
 .hyperlink:hover {
   color: var(--blue-light);
@@ -103,51 +898,1604 @@ body {
 .hyperlink:active {
   color: var(--blue-dark);
 }
-.hyperlink:focus-visible {
-  outline: 3px solid var(--blue-light);
-  outline-offset: 2px;
-  border-radius: 4px;
+
+/* ---------- 5.3 Form controls (auth forms; scoped to .auth-content) ---------- */
+.auth-content label {
+  font-size: 0.8rem;
+  font-weight: var(--fw-semibold);
+}
+.auth-content input,
+.auth-content textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--fs-md);
+  color: var(--navy);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.auth-content input {
+  height: 40px;
+  padding: 0 var(--space-3);
+}
+.auth-content textarea {
+  min-height: 84px;
+  padding: var(--space-2h) var(--space-3);
+  resize: vertical;
+}
+.auth-content input::placeholder,
+.auth-content textarea::placeholder {
+  color: var(--text-placeholder);
+}
+.auth-content input:disabled {
+  background: var(--surface-subtle);
+}
+/* focus halo: see section 2 */
+
+.auth-content form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1h);
+}
+.auth-optional {
+  color: var(--muted);
+  font-weight: var(--fw-normal);
 }
 
-/* =====================================================================
-   Public layout (login, forgot password): split screen
-   ===================================================================== */
-.public-layout {
-  min-height: 100vh;
+/* Password field with the show/hide button inside */
+.password-field {
+  position: relative;
+}
+.password-field input {
+  padding-right: 44px;
+}
+.toggle-password {
+  position: absolute;
+  right: var(--space-1h);
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.toggle-password:hover {
+  color: var(--navy);
+}
+.toggle-password:focus-visible {
+  outline: var(--ring-sm);
+}
+
+/* One-time code boxes */
+.otp-inputs {
+  display: flex;
+  gap: var(--space-2);
+}
+.auth-content .otp-box {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0;
+  text-align: center;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  caret-color: var(--blue);
+}
+.otp-resend-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  margin-top: var(--space-5);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.otp-resend {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: var(--fw-bold);
+  font-style: italic;
+  color: var(--blue);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+.otp-resend:hover:not(:disabled) {
+  color: var(--blue-light);
+}
+.otp-resend:disabled {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: var(--fw-medium);
+  cursor: default;
+}
+
+/* Password rules checklist */
+.pw-rules {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: var(--space-1h) var(--space-3);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.pw-rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  transition: color var(--dur-fast) var(--ease);
+}
+.pw-rule::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background var(--dur-fast) var(--ease);
+}
+.pw-rule.ok {
+  color: var(--ok);
+}
+.pw-rule.ok::before {
+  background: var(--ok);
+}
+
+/* ---------- 5.4 Icon buttons: module rail + topbar round buttons ---------- */
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: var(--white);
+  color: var(--navy);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.rail-btn:hover {
+  background: var(--blue-100);
+  color: var(--blue);
+}
+.rail-btn.is-active {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.round-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-circle);
+  background: var(--white);
+  color: var(--navy);
   font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+.round-btn:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.round-btn-avatar {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--white);
+}
+.round-btn-avatar:hover {
+  background: var(--blue-dark);
+  color: var(--white);
+}
+/* Hamburger: hidden on desktop, shown by 7.2. Must stay after .round-btn. */
+.shell-menu-btn {
+  display: none;
+}
+.shell-drawer-close:hover {
+  background: var(--white-a10);
+}
+
+/* ---------- 5.5 Sidebar navigation ---------- */
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2h);
+  width: 100%;
+  padding: var(--space-2) var(--space-2h);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--sidebar-text);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.nav-link:hover {
+  background: var(--sidebar-hover);
+  color: var(--white);
+}
+.nav-link.is-active,
+.nav-link.is-active:hover {
+  background: var(--blue);
+  color: var(--white);
+}
+.nav-link.is-branch-active {
+  color: var(--white);
+}
+.nav-link.is-soon,
+.nav-link.is-soon:hover {
+  background: transparent;
+  color: var(--sidebar-text-soon);
+  cursor: not-allowed;
+}
+
+/* Top-level icon tile */
+.nav-icon {
+  display: inline-flex;
+  flex: 0 0 26px;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-md);
+  background: var(--white-a10);
+}
+.nav-link.is-branch-active .nav-icon {
+  background: var(--blue);
+}
+.nav-link.is-active .nav-icon {
+  background: var(--white-a20);
+}
+.nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-chevron {
+  display: inline-flex;
+  transition: transform var(--dur-base) var(--ease);
+}
+.nav-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* Submenu: indented, with a guide line (tight spacing so long labels fit) */
+.nav-children {
+  margin: 2px 0 var(--space-1) 18px;
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--white-a14);
+}
+.nav-children[hidden] {
+  display: none;
+}
+.nav-children .nav-link {
+  gap: var(--space-1h);
+  padding: var(--space-1h) var(--space-2);
+  font-size: var(--fs-sm);
+}
+/* Small plain icon before each submenu label (no tile) */
+.nav-subicon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--nav-subicon);
+  transition: color var(--dur-fast) var(--ease);
+}
+.nav-children .nav-link:hover .nav-subicon,
+.nav-children .nav-link.is-active .nav-subicon {
+  color: var(--white);
+}
+.nav-children .nav-link.is-soon .nav-subicon {
+  color: var(--sidebar-text-soon);
+}
+
+/* Status badge at the right of a row:
+   updated = solid green, error = solid red, read = hollow gray ring */
+.nav-badge {
+  display: inline-block;
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-circle);
+}
+.nav-badge-updated {
+  background: var(--badge-updated);
+}
+.nav-badge-error {
+  background: var(--badge-error);
+}
+.nav-badge-read {
+  background: transparent;
+  border-color: var(--badge-read);
+}
+.nav-children .nav-link.is-soon .nav-badge {
+  opacity: 0.8;
+}
+/* On the active blue pill: white ring so the dots stay readable */
+.nav-link.is-active .nav-badge-updated,
+.nav-link.is-active .nav-badge-error {
+  box-shadow: 0 0 0 1.5px var(--white);
+}
+.nav-link.is-active .nav-badge-read {
+  border-color: var(--white);
+}
+
+/* ---------- 5.6 Topbar: greeting + actions (and the unused search box) ---------- */
+.shell-greeting {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.shell-greeting-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.01em;
+  color: var(--navy);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shell-greeting-name {
+  color: var(--blue);
+}
+.shell-greeting-sub {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.shell-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+/* Search box: not used by any Rust view today (the greeting replaced it); kept for later */
+.shell-search {
+  position: relative;
+  display: block;
+  flex: 0 1 50%;
+  min-width: 0;
+}
+.shell-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  display: inline-flex;
+  color: var(--muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.shell-search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 var(--space-4) 0 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--navy);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.shell-search input::placeholder {
+  color: var(--muted);
+}
+
+/* ---------- 5.7 Owly speech bubble (auth pages) ---------- */
+.auth-greeting {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 36px;
+}
+.auth-greeting-owl {
+  width: 64px;
+  height: auto;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 10px rgba(38, 77, 205, 0.18));
+}
+.auth-greeting-bubble {
+  /* Default (info) colors; the tone classes below only swap these three */
+  --bubble-bg: var(--tone-info-bg);
+  --bubble-fg: var(--navy);
+  --bubble-border: var(--tone-info-border);
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2h) 14px;
+  background: var(--bubble-bg);
+  color: var(--bubble-fg);
+  border: 1px solid var(--bubble-border);
+  border-radius: var(--radius-2xl);
+  font-size: 0.85rem;
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+/* Tail pointing left, toward Owly */
+.auth-greeting-bubble::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  background: var(--bubble-bg);
+  border-left: 1px solid var(--bubble-border);
+  border-bottom: 1px solid var(--bubble-border);
+  transform: translateY(-50%) rotate(45deg);
+  border-radius: var(--radius-2xs);
+}
+.auth-greeting-bubble.owly-error {
+  --bubble-bg: var(--tone-error-bg);
+  --bubble-fg: var(--tone-error-fg);
+  --bubble-border: var(--tone-error-border);
+}
+.auth-greeting-bubble.owly-success {
+  --bubble-bg: var(--tone-success-bg);
+  --bubble-fg: var(--tone-success-fg);
+  --bubble-border: var(--tone-success-border);
+}
+
+/* ---------- 5.8 Stat card (icon tile, title, value, trend, area sparkline) ---------- */
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 128px;
+  padding: var(--space-4);
+  border: 1px solid var(--stat-card-border);
+  border-radius: var(--radius-xl);
+  background: var(--stat-card-bg);
+  box-shadow: var(--shadow-xs);
+  color: var(--navy);
+  cursor: grab;
+  transition:
+    background-color var(--dur-slow) var(--ease),
+    border-color var(--dur-slow) var(--ease),
+    color var(--dur-slow) var(--ease),
+    box-shadow var(--dur-base) var(--ease),
+    transform var(--dur-base) var(--ease),
+    opacity var(--dur-base) var(--ease);
+}
+.stat-card:hover {
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-2px);
+}
+/* focus ring: see section 2 */
+.stat-card.is-active:focus-visible {
+  outline-color: var(--navy-deep);
+}
+
+/* Top row: icon tile + options button */
+.stat-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+  background: var(--stat-accent-soft, var(--blue-50));
+  color: var(--stat-accent, var(--blue));
+  transition:
+    background-color var(--dur-slow) var(--ease),
+    color var(--dur-slow) var(--ease);
+}
+.stat-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.stat-menu:hover {
+  background: var(--surface-hover);
   color: var(--navy);
 }
 
-/* Left: blue panel with the company logo and wobbling shapes */
-.auth-hero {
-  position: relative;
-  background: var(--blue);
+/* Bottom row: text on the left, sparkline on the right */
+.stat-body {
   display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.stat-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.stat-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.stat-value {
+  margin: 2px 0 0;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.stat-trend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1h) 0 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.stat-trend-value {
+  font-weight: var(--fw-semibold);
+}
+.stat-trend.is-up .stat-trend-value,
+.stat-trend.is-up .icon {
+  color: var(--stat-up);
+}
+.stat-trend.is-down .stat-trend-value,
+.stat-trend.is-down .icon {
+  color: var(--stat-down);
+}
+.stat-trend-period {
+  color: var(--muted);
+}
+/* Text colours fade when the card turns active */
+.stat-title,
+.stat-trend-period,
+.stat-trend-value,
+.stat-trend .icon {
+  transition: color var(--dur-slow) var(--ease);
+}
+
+/* Area sparkline */
+.stat-chart {
+  flex: 0 0 auto;
+  width: clamp(72px, 38%, 120px);
+}
+.stat-chart-svg {
+  display: block;
+  width: 100%;
+  height: 50px;
+  overflow: visible;
+}
+.stat-spark {
+  fill: none;
+  stroke: var(--stat-chart, var(--blue-400));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transition: stroke var(--dur-slow) var(--ease);
+}
+.stat-area-stop-top {
+  stop-color: var(--stat-chart, var(--blue-400));
+  stop-opacity: 0.35;
+}
+.stat-area-stop-bottom {
+  stop-color: var(--stat-chart, var(--blue-400));
+  stop-opacity: 0;
+}
+
+/* Accents: set the icon tile + sparkline colours (see tokens 1.2) */
+.stat-accent-blue {
+  --stat-accent: var(--blue);
+  --stat-accent-soft: var(--blue-50);
+  --stat-chart: var(--blue-400);
+}
+.stat-accent-purple {
+  --stat-accent: var(--purple);
+  --stat-accent-soft: var(--purple-50);
+  --stat-chart: var(--purple-400);
+}
+.stat-accent-orange {
+  --stat-accent: var(--orange);
+  --stat-accent-soft: var(--orange-50);
+  --stat-chart: var(--orange-400);
+}
+.stat-accent-teal {
+  --stat-accent: var(--teal);
+  --stat-accent-soft: var(--teal-50);
+  --stat-chart: var(--teal-400);
+}
+
+/* Active (dark navy) card */
+.stat-card.is-active {
+  border-color: var(--stat-active-bg);
+  background: var(--stat-active-bg);
+  color: var(--white);
+}
+.stat-card.is-active .stat-icon {
+  background: var(--white-a10);
+}
+.stat-card.is-active.stat-accent-blue .stat-icon {
+  color: var(--orange-400);
+}
+.stat-card.is-active .stat-title,
+.stat-card.is-active .stat-trend-period,
+.stat-card.is-active .stat-menu {
+  color: var(--on-dark-muted);
+}
+.stat-card.is-active .stat-menu:hover {
+  background: var(--white-a10);
+  color: var(--white);
+}
+.stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.stat-card.is-active .stat-trend.is-up .icon {
+  color: var(--up-on-dark);
+}
+.stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.stat-card.is-active .stat-trend.is-down .icon {
+  color: var(--down-on-dark);
+}
+.stat-card.is-active .stat-spark {
+  stroke: var(--blue-300);
+}
+.stat-card.is-active .stat-area-stop-top,
+.stat-card.is-active .stat-area-stop-bottom {
+  stop-color: var(--blue-300);
+}
+.stat-card.is-active .stat-area-stop-top {
+  stop-opacity: 0.45;
+}
+
+/* Drag and drop */
+.stat-card.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+  transform: scale(0.98);
+  box-shadow: var(--shadow-lg);
+}
+.stat-card.is-dragging:hover {
+  transform: scale(0.98);
+}
+.stat-grid:has(.stat-card.is-dragging) .stat-card {
+  cursor: grabbing;
+}
+/* The card a dragged card would be dropped on */
+.stat-card.is-drop-target {
+  outline: 2px dashed var(--blue-light);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(81, 119, 242, 0.14);
+}
+.stat-card.is-drop-target.is-active {
+  outline-color: var(--navy-deep);
+  box-shadow: 0 0 0 6px rgba(28, 42, 94, 0.14);
+}
+
+/* Phone deck dots: one per card, under the deck. Hidden here and shown at 640px
+   and below, where the cards become a swipe deck (the deck rules are in 7.2). */
+.stat-deck-dots {
+  display: none;
+  justify-content: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.stat-deck-dot {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 48px;
-  overflow: hidden;
-  isolation: isolate;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
 }
+/* The button is the tap area; the dot itself is drawn inside it */
+.stat-deck-dot::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  transition:
+    width var(--dur-base) var(--ease),
+    background-color var(--dur-base) var(--ease);
+}
+.stat-deck-dot.is-active::before {
+  width: 20px;
+  background: var(--stat-active-bg);
+}
+
+/* ---------- 5.9 Line chart (card, dashed grid, smooth lines, legend, tooltip) ---------- */
+/* Look follows the shadcn / rust-ui "Line Chart"; pure CSS + inline SVG. */
+.line-chart {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--stat-card-border);
+  border-radius: var(--radius-xl);
+  background: var(--stat-card-bg);
+  box-shadow: var(--shadow-xs);
+  color: var(--navy);
+}
+
+.line-chart-head,
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.line-chart-head-text,
+.card-head-text {
+  min-width: 0;
+}
+.line-chart-title,
+.card-title {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+}
+.line-chart-desc,
+.card-desc {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.line-chart-tag,
+.card-tag {
+  flex: 0 0 auto;
+  padding: 3px var(--space-2);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* Plot: y labels | plot area, x labels under the plot */
+.line-chart-body {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: 240px 28px;
+  padding-top: var(--space-2);
+}
+.line-chart-yaxis {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1;
+}
+.line-chart-ylabel {
+  position: absolute;
+  right: var(--space-2h);
+  transform: translateY(-50%);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--chart-axis);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.line-chart-plot {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.line-chart-xaxis {
+  position: relative;
+  grid-column: 2;
+  grid-row: 2;
+}
+.line-chart-xlabel {
+  position: absolute;
+  top: var(--space-2h);
+  transform: translateX(-50%);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--chart-axis);
+  white-space: nowrap;
+}
+
+/* Dashed horizontal grid; the bottom line is the solid axis */
+.line-chart-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.line-chart-gridline {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: 1px dashed var(--chart-grid);
+}
+.line-chart-gridline.is-axis {
+  border-top: 1px solid var(--chart-grid);
+}
+
+/* Lines (colour comes from --series-color, set inline by Rust) */
+.line-chart-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.line-chart-line {
+  fill: none;
+  stroke: var(--series-color, var(--chart-blue));
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Hover: guide line, dots, tooltip */
+.line-chart-overlay {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.line-chart-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--chart-axis);
+  transform: translateX(-0.5px);
+  pointer-events: none;
+}
+.line-chart-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--white);
+  border-radius: var(--radius-circle);
+  background: var(--series-color, var(--chart-blue));
+  box-shadow: 0 1px 3px rgba(15, 27, 61, 0.25);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.line-chart-tooltip {
+  position: absolute;
+  top: var(--space-1);
+  z-index: var(--z-tooltip);
+  min-width: 150px;
+  padding: var(--space-2h) var(--space-3);
+  border: 1px solid var(--stat-card-border);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  box-shadow: var(--shadow-md);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+  transform: translateX(14px);
+}
+.line-chart-tooltip.is-flip {
+  transform: translateX(calc(-100% - 14px));
+}
+.line-chart-tooltip-title {
+  margin: 0 0 var(--space-1h);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+.line-chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px 0;
+  line-height: 1.3;
+}
+.line-chart-tooltip-name {
+  flex: 1 1 auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.line-chart-tooltip-value {
+  margin-left: var(--space-3);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Legend */
+.line-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2) 18px;
+}
+.line-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  color: var(--navy);
+}
+.line-chart-swatch {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-2xs);
+  background: var(--series-color, var(--chart-blue));
+}
+
+/* Footer */
+.line-chart-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: auto;
+}
+.line-chart-footer-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+}
+.line-chart-footer-note {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--muted);
+}
+/* .line-chart-sr (screen-reader data table): see section 4, .visually-hidden */
+
+/* ---------- 5.9a Area chart (gradient fill under each series; rust-ui area look) ---------- */
+/* Shares .line-chart card chrome (head / tag / legend / footer / tooltip). */
+/* Fill colour = same --series-color as the stroke (set inline from Rust). */
+.area-chart-area {
+  fill: var(--series-color, var(--chart-blue));
+  fill-opacity: 0.22;
+  stroke: none;
+  pointer-events: none;
+}
+
+/* ---------- 5.9a2 Bar chart (grouped rects; rust-ui bar look) ---------- */
+/* Shares .line-chart card chrome (head / tag / legend / footer / tooltip). */
+.bar-chart-bar {
+  fill: var(--series-color, var(--chart-blue));
+  stroke: none;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  pointer-events: none;
+}
+
+/* ---------- 5.9b Radial chart (concentric percent arcs; rust-ui radialBar look) ---------- */
+/* Shares .line-chart card chrome (head / tag / footer). Plot is pure SVG arcs. */
+.radial-chart-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(140px, 0.9fr);
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 260px;
+  padding-top: var(--space-2);
+}
+.radial-chart-plot {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  max-width: 280px;
+  margin-inline: auto;
+}
+.radial-chart-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.radial-chart-track {
+  stroke: var(--chart-grid);
+  opacity: 0.9;
+}
+.radial-chart-arc {
+  stroke: var(--series-color, var(--chart-blue));
+}
+.radial-chart-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+.radial-chart-center-value {
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy);
+}
+.radial-chart-center-label {
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.2;
+  color: var(--muted);
+}
+.radial-chart-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.radial-chart-legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--navy);
+}
+.radial-chart-legend-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radial-chart-legend-value {
+  flex: 0 0 auto;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .radial-chart-body {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .radial-chart-legend {
+    width: 100%;
+    max-width: 280px;
+  }
+}
+
+/* ---------- 5.9c Funnel chart (centred bars that narrow stage by stage) ---------- */
+/* Shares .line-chart card chrome (head / tag / footer). Plain HTML bars.
+   Each .funnel-chart-stage is display: contents, so every stage lines up on the
+   body grid: name | bar | count | percent. The step rate ("81% contacted") sits
+   on its own row above the bar, in the bar column. */
+.funnel-chart-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: fit-content(38%) minmax(0, 1fr) auto auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 260px;
+  padding-top: var(--space-2);
+}
+.funnel-chart-stage {
+  display: contents;
+}
+.funnel-chart-step {
+  grid-column: 2;
+  padding: var(--space-1h) 0;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.funnel-chart-name {
+  grid-column: 1;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.funnel-chart-track {
+  grid-column: 2;
+  display: flex;
+  justify-content: center;
+  height: 28px;
+}
+/* Colour comes from --series-color, the width is set inline by Rust */
+.funnel-chart-bar {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--series-color, var(--chart-purple));
+}
+.funnel-chart-count,
+.funnel-chart-percent {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.funnel-chart-count {
+  grid-column: 3;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.funnel-chart-percent {
+  grid-column: 4;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+/* ---------- 5.10 Card (panel with a header: title, description, tag, link) ---------- */
+/* The header parts share the line chart header rules from 5.9
+   (.card-head, .card-head-text, .card-title, .card-desc, .card-tag), so a card
+   header and a chart header always look the same. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--stat-card-border);
+  border-radius: var(--radius-xl);
+  background: var(--stat-card-bg);
+  box-shadow: var(--shadow-xs);
+  color: var(--navy);
+}
+.card-head-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+/* Small text button in a card header, e.g. "View all" */
+.card-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--blue);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+.card-link:hover {
+  color: var(--blue-light);
+}
+.card-link:active {
+  color: var(--blue-dark);
+}
+
+/* Level filter chips in System Logs card header */
+.log-filters {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.log-filter {
+  padding: 2px 8px;
+  border: 1px solid var(--stat-card-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+.log-filter:hover {
+  color: var(--navy);
+  border-color: var(--blue-100);
+}
+.log-filter.is-active {
+  border-color: var(--blue);
+  background: var(--blue-100);
+  color: var(--blue);
+}
+.log-filter:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.data-table-empty {
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- 5.11 Avatar (round initials; the name is always written next to it) ---------- */
+.avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--avatar-border, var(--border-soft));
+  border-radius: var(--radius-circle);
+  background: var(--avatar-bg, var(--surface-hover));
+  color: var(--navy);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.avatar-lg {
+  width: 40px;
+  height: 40px;
+  font-size: var(--fs-sm);
+}
+.avatar-blue {
+  --avatar-bg: var(--blue-50);
+  --avatar-border: var(--blue-100);
+}
+.avatar-purple {
+  --avatar-bg: var(--purple-50);
+  --avatar-border: var(--purple-400);
+}
+.avatar-orange {
+  --avatar-bg: var(--orange-50);
+  --avatar-border: var(--orange-400);
+}
+.avatar-teal {
+  --avatar-bg: var(--teal-50);
+  --avatar-border: var(--teal-400);
+}
+
+/* ---------- 5.12 Badge (status pill) and dot (series color marker) ---------- */
+/* Plain .badge is the neutral look. Add a variant for a state:
+     .badge-success, .badge-warning, .badge-danger, .badge-info */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+  padding: 2px var(--space-2h);
+  border: 1px solid var(--badge-border, var(--border-soft));
+  border-radius: var(--radius-pill);
+  background: var(--badge-bg, var(--surface-hover));
+  color: var(--badge-fg, var(--text-secondary));
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.badge::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: currentColor;
+}
+.badge-success {
+  --badge-bg: var(--tone-success-bg);
+  --badge-fg: var(--tone-success-fg);
+  --badge-border: var(--tone-success-border);
+}
+.badge-warning {
+  --badge-bg: var(--tone-warning-bg);
+  --badge-fg: var(--tone-warning-fg);
+  --badge-border: var(--tone-warning-border);
+}
+.badge-danger {
+  --badge-bg: var(--tone-error-bg);
+  --badge-fg: var(--tone-error-fg);
+  --badge-border: var(--tone-error-border);
+}
+.badge-info {
+  --badge-bg: var(--tone-info-bg);
+  --badge-fg: var(--blue);
+  --badge-border: var(--blue-100);
+}
+/* Round color marker. Set the color inline: style="--series-color: var(--chart-blue)" */
+.dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-circle);
+  background: var(--series-color, var(--muted));
+}
+
+/* ---------- 5.13 Data table (wrap + table; the wrap scrolls sideways when narrow) ---------- */
+/* Markup: .data-table-wrap > table.data-table > thead / tbody.
+     The wrap is a horizontal ScrollArea (5.16), which does the scrolling.
+     Right-align a number column with .data-table-num on its th and td. */
+.data-table-wrap {
+  min-width: 0;
+  margin: 0 calc(var(--space-3) * -1);
+}
+.data-table {
+  width: 100%;
+  min-width: var(--data-table-min, 600px);
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  color: var(--navy);
+}
+.data-table th,
+.data-table td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+.data-table thead th {
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.data-table tbody th {
+  font-weight: var(--fw-medium);
+}
+.data-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.data-table tbody tr:hover > * {
+  background: var(--surface-subtle);
+}
+.data-table .data-table-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.data-table-person {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+.data-table-dept {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---------- 5.14 Progress (thin bar; set the fill width inline) ---------- */
+/* Markup: span.progress > span.progress-bar style="width: 60%".
+     Change the color with --progress-color. */
+.progress {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+}
+.progress-bar {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--progress-color, var(--blue));
+  transform-origin: left center;
+}
+
+/* ---------- 5.15 Rank list (rank, avatar, name, amount, bar) ---------- */
+.rank-list {
+  container: rank-list / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rank-item {
+  display: grid;
+  grid-template-columns: 20px 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.rank-num {
+  text-align: center;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.rank-item:first-child .rank-num {
+  color: var(--navy);
+}
+.rank-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rank-name {
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rank-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.rank-value {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rank-bar {
+  grid-column: 3 / -1;
+}
+
+/* ---------- 5.16 Scroll area (thin scrollbar: vertical, horizontal or both) ---------- */
+/* Markup: the ScrollArea {} component (src/components/scroll_area) writes
+     .scroll-area + one axis class, plus .scroll-area-dark on navy surfaces.
+     The page's own scrollbar (html: auth, 404, portal) shares the same look. */
+html,
+.scroll-area {
+  --sb-thumb: var(--scrollbar-thumb);
+  --sb-thumb-hover: var(--scrollbar-thumb-hover);
+}
+.scroll-area {
+  min-width: 0;
+  min-height: 0;
+}
+.scroll-area-y {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.scroll-area-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.scroll-area-both {
+  overflow: auto;
+}
+.scroll-area-dark {
+  --sb-thumb: var(--scrollbar-thumb-on-dark);
+  --sb-thumb-hover: var(--scrollbar-thumb-on-dark-hover);
+}
+
+/* Chrome, Edge, Safari. `width` sizes the vertical bar, `height` the horizontal one. */
+html::-webkit-scrollbar,
+.scroll-area::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+html::-webkit-scrollbar-track,
+.scroll-area::-webkit-scrollbar-track,
+html::-webkit-scrollbar-corner,
+.scroll-area::-webkit-scrollbar-corner {
+  background: transparent;
+}
+html::-webkit-scrollbar-thumb,
+.scroll-area::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-pill);
+  background: var(--sb-thumb);
+}
+html::-webkit-scrollbar-thumb:hover,
+.scroll-area::-webkit-scrollbar-thumb:hover {
+  background: var(--sb-thumb-hover);
+}
+
+/* Firefox has no ::-webkit-scrollbar, so it gets the standard properties. They are
+   kept out of the other browsers on purpose: once these are set, Chrome ignores
+   the ::-webkit-scrollbar rules above and falls back to its wider "thin" bar. */
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  .scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sb-thumb) transparent;
+  }
+}
+
+/* =====================================================================
+   6  PAGES
+   Rules that exist for one page only. If a second page needs one, move
+   it up into Components.
+   ===================================================================== */
+
+/* ---------- 6.1 Auth pages (login, forgot password, request access, OTP) ---------- */
 .auth-hero-logo {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   width: min(72%, 520px);
   height: auto;
   filter: drop-shadow(0 10px 30px rgba(15, 27, 61, 0.25));
 }
 
-/* Curvy blobs: shape morphs + slow drift */
+/* Curvy blobs behind the logo (motion: see 7.1) */
 .auth-blob {
   position: absolute;
-  z-index: 0;
+  z-index: var(--z-base);
   border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
   filter: blur(2px);
-  animation:
-    blob-morph 12s ease-in-out infinite,
-    blob-drift 18s ease-in-out infinite;
 }
 .auth-blob-1 {
   width: 520px;
@@ -164,107 +2512,20 @@ body {
   right: -120px;
   background: var(--blue-dark);
   opacity: 0.7;
-  animation-duration: 14s, 22s;
-  animation-direction: alternate-reverse, alternate;
 }
 .auth-blob-3 {
   width: 300px;
   height: 300px;
   top: 55%;
   left: 8%;
-  background: rgba(255, 255, 255, 0.1);
-  animation-duration: 10s, 16s;
-  animation-delay: -4s, -6s;
+  background: var(--white-a10);
 }
 
-@keyframes blob-morph {
-  0%, 100% { border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%; }
-  25%      { border-radius: 70% 30% 46% 54% / 30% 29% 71% 70%; }
-  50%      { border-radius: 50% 50% 34% 66% / 56% 68% 32% 44%; }
-  75%      { border-radius: 33% 67% 58% 42% / 63% 35% 65% 37%; }
-}
-@keyframes blob-drift {
-  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-  33%      { transform: translate(40px, 30px) rotate(25deg) scale(1.06); }
-  66%      { transform: translate(-30px, 20px) rotate(-15deg) scale(0.95); }
-}
-
-/* Right: white form panel */
-.auth-panel {
-  background: var(--white);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 32px;
-}
-.auth-content {
-  width: 100%;
-  max-width: 360px;
-}
-
-/* Owly above the form: his speech bubble carries greetings, errors and good news */
-.auth-greeting {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 36px;
-}
-.auth-greeting-owl {
-  width: 64px;
-  height: auto;
-  flex-shrink: 0;
-  filter: drop-shadow(0 6px 10px rgba(38, 77, 205, 0.18));
-  animation: nf-float 3.2s ease-in-out infinite;
-}
-.auth-greeting-bubble {
-  /* Default (info) colors; the tone classes below only swap these three */
-  --bubble-bg: #eef2ff;
-  --bubble-fg: var(--navy);
-  --bubble-border: #eef2ff;
-  position: relative;
-  min-width: 0;
-  margin: 0;
-  padding: 10px 14px;
-  background: var(--bubble-bg);
-  color: var(--bubble-fg);
-  border: 1px solid var(--bubble-border);
-  border-radius: 14px;
-  font-size: 0.85rem;
-  font-weight: 500;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  animation: nf-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.15s both;
-}
-/* Tail pointing left, toward Owly */
-.auth-greeting-bubble::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  background: var(--bubble-bg);
-  border-left: 1px solid var(--bubble-border);
-  border-bottom: 1px solid var(--bubble-border);
-  transform: translateY(-50%) rotate(45deg);
-  border-radius: 2px;
-}
-/* Tones: red for errors, green for good news */
-.auth-greeting-bubble.owly-error {
-  --bubble-bg: #fef2f2;
-  --bubble-fg: #b42318;
-  --bubble-border: #fecdca;
-}
-.auth-greeting-bubble.owly-success {
-  --bubble-bg: #ecfdf3;
-  --bubble-fg: #067647;
-  --bubble-border: #abefc6;
-}
 .auth-content h1 {
-  margin: 0 0 12px;
-  font-size: 2.25rem;
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-4xl);
   line-height: 1.15;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: -0.02em;
 }
 .auth-subtitle {
@@ -273,75 +2534,10 @@ body {
   font-size: 0.9rem;
   line-height: 1.5;
 }
-/* Form */
-.auth-content form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.auth-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.auth-content label {
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.auth-content input {
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 0.875rem;
+.auth-subtitle strong {
   color: var(--navy);
-  box-sizing: border-box;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.auth-content input::placeholder {
-  color: #9ca3af;
-}
-.auth-content input:focus {
-  outline: none;
-  border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(38, 77, 205, 0.15);
-}
-.auth-content input:disabled {
-  background: #f9fafb;
-}
-
-.password-field {
-  position: relative;
-}
-.password-field input {
-  padding-right: 44px;
-}
-
-.toggle-password {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  background: none;
-  border: none;
-  border-radius: 4px;
-  color: #4b5563;
-  cursor: pointer;
-}
-.toggle-password:hover {
-  color: var(--navy);
-}
-.toggle-password:focus-visible {
-  outline: 2px solid var(--blue-light);
+  font-weight: var(--fw-semibold);
+  word-break: break-all;
 }
 
 /* Smaller versions of the shared Hyperlink / buttons on the auth pages */
@@ -351,114 +2547,38 @@ body {
 }
 .auth-content .auth-action {
   width: 100%;
-  margin-top: 12px;
-  padding: 12px;
+  margin-top: var(--space-3);
+  padding: var(--space-3);
   font-size: 0.85rem;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .auth-link-row {
-  margin-top: 16px;
+  margin-top: var(--space-4);
   font-size: 0.85rem;
 }
 .auth-content .auth-link-row .hyperlink {
   font-size: 0.85rem;
 }
-
 .auth-request-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 20px;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
   font-size: 0.8rem;
   color: var(--muted);
 }
 .auth-content .auth-request {
-  padding: 6px 12px;
+  padding: var(--space-1h) var(--space-3);
   font-size: 0.7rem;
   border-width: 1px;
 }
 
-.auth-subtitle strong {
-  color: var(--navy);
-  font-weight: 600;
-  word-break: break-all;
-}
-
-/* ---------- OTP code boxes ---------- */
-.otp-inputs {
-  display: flex;
-  gap: 8px;
-}
-
-.auth-content .otp-box {
-  flex: 1;
-  min-width: 0;
-  height: 52px;
-  padding: 0;
-  text-align: center;
-  font-size: 1.25rem;
-  font-weight: 600;
-  caret-color: var(--blue);
-}
-
-.otp-resend-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 20px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.otp-resend {
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  font-weight: 700;
-  font-style: italic;
-  color: var(--blue);
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-.otp-resend:hover:not(:disabled) {
-  color: var(--blue-light);
-}
-.otp-resend:disabled {
-  color: var(--muted);
-  font-style: normal;
-  font-weight: 500;
-  cursor: default;
-}
-.otp-resend:focus-visible {
-  outline: 3px solid var(--blue-light);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-/* =====================================================================
-   Error layout / friendly 404 with Owly
-   ===================================================================== */
-.error-layout {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  box-sizing: border-box;
-  font-family: var(--font);
-  color: var(--navy);
-  background:
-    radial-gradient(circle at 15% 20%, #e8eeff 0, transparent 40%),
-    radial-gradient(circle at 85% 85%, #dde6ff 0, transparent 40%), #f8faff;
-  overflow: hidden;
-}
-
+/* ---------- 6.2 Error / 404 page: Owly and a speech bubble ---------- */
 .nf {
   width: 100%;
   max-width: 760px;
   text-align: center;
 }
-
 /* Owly on the left, bubble on the right */
 .nf-scene {
   display: flex;
@@ -474,7 +2594,6 @@ body {
   display: grid;
   place-items: center;
 }
-
 /* Big faded 404 behind Owly */
 .nf-code {
   position: absolute;
@@ -482,31 +2601,27 @@ body {
   display: grid;
   place-items: center;
   font-size: 8.5rem;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: -0.04em;
   color: rgba(38, 77, 205, 0.09);
   user-select: none;
-  z-index: 0;
+  z-index: var(--z-base);
 }
 .nf-owl {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   width: 100%;
   height: auto;
   filter: drop-shadow(0 16px 24px rgba(38, 77, 205, 0.18));
-  animation: nf-float 3.2s ease-in-out infinite;
 }
-
-/* Speech bubble */
 .nf-bubble {
   position: relative;
   max-width: 340px;
-  padding: 20px 24px;
+  padding: var(--space-5) var(--space-6);
   background: var(--white);
-  border-radius: 20px;
+  border-radius: var(--radius-3xl);
   box-shadow: 0 12px 32px rgba(38, 77, 205, 0.12);
   text-align: left;
-  animation: nf-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.2s both;
 }
 /* Tail pointing left, toward Owly */
 .nf-bubble::before {
@@ -524,40 +2639,69 @@ body {
 .nf-bubble p {
   position: relative; /* stay above the tail */
   margin: 0;
-  color: #4b5563;
+  color: var(--text-secondary);
   font-size: 0.95rem;
   line-height: 1.55;
 }
 .nf-bubble .nf-bubble-title {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1h);
   color: var(--navy);
   font-size: 1.1rem;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 .nf-bubble code {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: #eef2ff;
+  padding: 2px var(--space-1h);
+  border-radius: var(--radius-sm);
+  background: var(--blue-50);
   color: var(--blue);
   font-size: 0.85em;
   word-break: break-all;
 }
-
 .nf-title {
-  margin: 36px 0 20px;
-  font-size: 1.75rem;
-  font-weight: 700;
+  margin: 36px 0 var(--space-5);
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-bold);
   letter-spacing: -0.02em;
 }
 .nf-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-3);
   justify-content: center;
 }
+
 /* =====================================================================
-   Animations
+   7  MOTION + RESPONSIVE
    ===================================================================== */
+
+/* ---------- 7.1 Keyframes and entrance animations ---------- */
+@keyframes blob-morph {
+  0%,
+  100% {
+    border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
+  }
+  25% {
+    border-radius: 70% 30% 46% 54% / 30% 29% 71% 70%;
+  }
+  50% {
+    border-radius: 50% 50% 34% 66% / 56% 68% 32% 44%;
+  }
+  75% {
+    border-radius: 33% 67% 58% 42% / 63% 35% 65% 37%;
+  }
+}
+@keyframes blob-drift {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  33% {
+    transform: translate(40px, 30px) rotate(25deg) scale(1.06);
+  }
+  66% {
+    transform: translate(-30px, 20px) rotate(-15deg) scale(0.95);
+  }
+}
 @keyframes nf-float {
   0%,
   100% {
@@ -577,20 +2721,318 @@ body {
     transform: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .nf-owl,
-  .nf-bubble,
-  .auth-greeting-owl,
-  .auth-greeting-bubble,
-  .auth-blob {
-    animation: none;
+@keyframes shell-fade-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shell-slide-right {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shell-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shell-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shell-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes stat-spark-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes stat-area-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes chart-grid-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes line-chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes area-chart-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes bar-chart-grow {
+  from {
+    transform: scaleY(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+/* The quick opacity ramp hides the round line cap, which would otherwise show as
+   a dot at 12 o'clock while a ring waits for its delay. */
+@keyframes radial-chart-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes radial-chart-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes progress-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 
-/* =====================================================================
-   Responsive
-   ===================================================================== */
-/* Tablets and phones: hide the hero on auth pages, form only */
+/* Auth hero blobs: shape morph + slow drift */
+.auth-blob {
+  animation:
+    blob-morph 12s ease-in-out infinite,
+    blob-drift 18s ease-in-out infinite;
+}
+.auth-blob-2 {
+  animation-duration: 14s, 22s;
+  animation-direction: alternate-reverse, alternate;
+}
+.auth-blob-3 {
+  animation-duration: 10s, 16s;
+  animation-delay:
+    -4s,
+    -6s;
+}
+
+/* Owly floats; his speech bubbles pop in */
+.auth-greeting-owl,
+.nf-owl {
+  animation: nf-float 3.2s ease-in-out infinite;
+}
+.auth-greeting-bubble {
+  animation: nf-pop 0.45s var(--ease-pop) 0.15s both;
+}
+.nf-bubble {
+  animation: nf-pop 0.45s var(--ease-pop) 0.2s both;
+}
+
+/* App shell: frame settles in, rail buttons pop one by one */
+.shell-frame {
+  animation: shell-fade-scale 0.45s var(--ease-settle) both;
+}
+.rail-btn {
+  animation: shell-pop 0.35s var(--ease-pop) both;
+}
+.rail-btn:nth-child(1) {
+  animation-delay: 0.05s;
+}
+.rail-btn:nth-child(2) {
+  animation-delay: 0.1s;
+}
+.rail-btn:nth-child(3) {
+  animation-delay: 0.15s;
+}
+.rail-btn:nth-child(4) {
+  animation-delay: 0.2s;
+}
+.rail-btn:nth-child(5) {
+  animation-delay: 0.25s;
+}
+.rail-btn:nth-child(6) {
+  animation-delay: 0.3s;
+}
+
+/* Logo, then nav items slide in from the left */
+.shell-brand {
+  animation: shell-slide-right 0.45s ease-out 0.15s both;
+}
+.nav-list > .nav-item {
+  animation: shell-slide-right 0.4s ease-out both;
+}
+.nav-list > .nav-item:nth-child(1) {
+  animation-delay: 0.22s;
+}
+.nav-list > .nav-item:nth-child(2) {
+  animation-delay: 0.27s;
+}
+.nav-list > .nav-item:nth-child(3) {
+  animation-delay: 0.32s;
+}
+.nav-list > .nav-item:nth-child(4) {
+  animation-delay: 0.37s;
+}
+.nav-list > .nav-item:nth-child(5) {
+  animation-delay: 0.42s;
+}
+.nav-list > .nav-item:nth-child(6) {
+  animation-delay: 0.47s;
+}
+.nav-list > .nav-item:nth-child(n + 7) {
+  animation-delay: 0.52s;
+}
+
+/* Top bar drops in, round buttons pop */
+.shell-topbar {
+  animation: shell-slide-down 0.4s ease-out 0.2s both;
+}
+.shell-actions .round-btn {
+  animation: shell-pop 0.35s var(--ease-pop) both;
+}
+.shell-actions .round-btn:nth-child(1) {
+  animation-delay: 0.35s;
+}
+.shell-actions .round-btn:nth-child(2) {
+  animation-delay: 0.4s;
+}
+.shell-actions .round-btn:nth-child(3) {
+  animation-delay: 0.45s;
+}
+.shell-actions .round-btn:nth-child(4) {
+  animation-delay: 0.5s;
+}
+
+/* Page content fades up (runs again on every page) */
+.shell-content > * {
+  animation: shell-fade-up 0.45s ease-out 0.3s both;
+}
+
+/* Stat card sparkline draws in, then its area fades in */
+.stat-spark {
+  stroke-dasharray: 1;
+  animation: stat-spark-draw 1.1s ease-out 0.35s both;
+}
+.stat-area {
+  animation: stat-area-in 0.8s ease-out 0.6s both;
+}
+
+/* Dashboard charts: section fades up, lines draw in from the left */
+.chart-grid {
+  animation: chart-grid-in 0.45s ease-out both;
+}
+.line-chart-line {
+  stroke-dasharray: 1;
+  animation: line-chart-draw 1.2s ease-out var(--line-delay, 0.2s) both;
+}
+.area-chart-area {
+  animation: area-chart-fade 0.9s ease-out var(--line-delay, 0.2s) both;
+}
+.bar-chart-bar {
+  animation: bar-chart-grow 0.7s var(--ease-settle, ease-out) var(--bar-delay, 0.15s) both;
+}
+/* Radial chart: rings sweep in clockwise, outer ring first (--ring-delay is set
+   inline by Rust); the center total and each legend row fade up alongside. */
+.radial-chart-arc {
+  stroke-dasharray: 1;
+  animation: radial-chart-draw 0.9s var(--ease-settle) var(--ring-delay, 0.15s) both;
+}
+.radial-chart-center {
+  animation: radial-chart-in 0.5s ease-out 0.35s both;
+}
+.radial-chart-legend-item {
+  animation: radial-chart-in 0.4s ease-out var(--ring-delay, 0.15s) both;
+}
+/* Funnel chart: bars grow out from the middle, top bar first (--bar-delay is set
+   inline by Rust); the step rate and the numbers of each stage fade up alongside. */
+.funnel-chart-bar {
+  animation: progress-grow 0.7s var(--ease-settle) var(--bar-delay, 0.15s) both;
+}
+.funnel-chart-step,
+.funnel-chart-count,
+.funnel-chart-percent {
+  animation: radial-chart-in 0.4s ease-out var(--bar-delay, 0.15s) both;
+}
+.detail-grid {
+  animation: chart-grid-in 0.45s ease-out 0.12s both;
+}
+.progress-bar {
+  animation: progress-grow 0.8s var(--ease-settle) 0.4s both;
+}
+
+/* ---------- 7.2 Responsive overrides (desktop first, largest to smallest) ---------- */
+@media (max-width: 1200px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1000px) {
+  .chart-grid,
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Tablets and phones: auth hero hides; rail hides and the sidebar becomes a drawer */
 @media (max-width: 900px) {
   .public-layout {
     grid-template-columns: 1fr;
@@ -598,13 +3040,129 @@ body {
   .auth-hero {
     display: none;
   }
+
+  .shell {
+    padding: 0;
+  }
+  .shell-rail {
+    display: none;
+  }
+  .shell-frame {
+    padding: 0;
+    border-radius: 0;
+  }
+  .shell-main {
+    border-radius: 0;
+  }
+  .shell-menu-btn {
+    display: inline-flex;
+  }
+  .shell-search {
+    flex: 1 1 auto;
+  }
+
+  .shell-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-drawer);
+    width: min(280px, 85vw);
+    padding: var(--space-3);
+    background: var(--navy-deep);
+    transform: translateX(-105%);
+    transition: transform 0.25s var(--ease);
+  }
+  .shell.is-drawer-open .shell-sidebar {
+    transform: translateX(0);
+  }
+  .shell-drawer-close {
+    display: inline-flex;
+  }
+
+  .shell-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-scrim);
+    display: block;
+    border: none;
+    background: var(--scrim-bg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s var(--ease);
+  }
+  .shell.is-drawer-open .shell-scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
-/* Phones: 404 bubble on top, Owly below, tail points down */
+/* Phones: stat cards become a swipe deck; 404 bubble on top, Owly below, tail points down */
 @media (max-width: 640px) {
+  /* Stat card deck. All cards sit in the same grid cell. --deck-pos (set inline
+     from Rust, 0 = the active card in front) pushes each card down a little and
+     shrinks it, so two cards peek out below the front one like a pile. A swipe
+     changes the active card (dashboard.rs), which changes every --deck-pos, and
+     the normal .stat-card transition moves the cards to their new places. */
+  .stat-grid {
+    --deck-peek: var(--space-2h); /* how far each card shows below the one above */
+    --deck-park: calc(-100% - var(--space-7)); /* just past the left screen edge */
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: calc(var(--deck-peek) * 2); /* room for the two peeking cards */
+    isolation: isolate; /* the card z-indexes stay inside the deck */
+    touch-action: pan-y; /* sideways moves are ours; the page keeps its up/down scroll */
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .stat-grid .stat-card,
+  .stat-grid .stat-card:hover {
+    grid-area: 1 / 1;
+    z-index: calc(10 - var(--deck-pos, 0));
+    transform-origin: center bottom;
+    transform: translateX(0) translateY(calc(var(--deck-pos, 0) * var(--deck-peek)))
+      rotate(0deg) scale(calc(1 - var(--deck-pos, 0) * 0.05));
+  }
+  /* Only the front card can be touched */
+  .stat-grid .stat-card:not(.is-deck-front) {
+    pointer-events: none;
+  }
+  /* Cards deeper than the two peeking ones */
+  .stat-grid .stat-card.is-deck-hidden {
+    opacity: 0;
+  }
+  /* The card before the front one waits off screen on the left, above the pile.
+     A card swiped away flies to this spot; a swipe to the right brings it back.
+     Must come after the :hover rule above (a touched card can stay :hover). */
+  .stat-grid .stat-card.is-deck-last {
+    z-index: 11;
+    opacity: 0;
+    transform: translateX(var(--deck-park)) translateY(0) rotate(-6deg) scale(1);
+  }
+
+  /* During a swipe the moving card follows the finger: --deck-drag (px) and
+     --deck-tilt (deg, at most 6 like the parked card) are set inline on the grid. */
+  .stat-grid.is-swiping .stat-card {
+    cursor: grabbing;
+  }
+  .stat-grid.is-swiping-left .stat-card.is-deck-front {
+    transform: translateX(var(--deck-drag, 0px)) translateY(0) rotate(var(--deck-tilt, 0deg))
+      scale(1);
+    transition: none;
+  }
+  .stat-grid.is-swiping-right .stat-card.is-deck-last {
+    opacity: 1;
+    transform: translateX(calc(var(--deck-park) + var(--deck-drag, 0px))) translateY(0)
+      rotate(-6deg) scale(1);
+    transition: none;
+  }
+
+  .stat-deck-dots {
+    display: flex;
+  }
+
   .nf-scene {
     flex-direction: column;
-    gap: 24px;
+    gap: var(--space-6);
   }
   .nf-owl-wrap {
     width: 190px;
@@ -623,48 +3181,111 @@ body {
   }
 }
 
-/* ---------- Textarea + optional label ---------- */
-.auth-content textarea {
-  width: 100%;
-  min-height: 84px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 0.875rem;
-  color: var(--navy);
-  box-sizing: border-box;
-  resize: vertical;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+@media (max-width: 520px) {
+  .shell-actions .round-btn:nth-child(2),
+  .shell-actions .round-btn:nth-child(3) {
+    display: none;
+  }
+  .shell-greeting-sub {
+    display: none;
+  }
 }
-.auth-content textarea::placeholder { color: #9ca3af; }
-.auth-content textarea:focus {
-  outline: none;
-  border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(38, 77, 205, 0.15);
-}
-.auth-optional { color: var(--muted); font-weight: 400; }
 
-/* ---------- Password rules checklist ---------- */
-.pw-rules {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 12px;
-  font-size: 0.75rem;
-  color: var(--muted);
+/* Chart cards respond to their own width, not the window's */
+@container (max-width: 480px) {
+  /* Narrow card: show every second month label so they do not overlap */
+  .line-chart-xlabel:nth-child(even) {
+    display: none;
+  }
 }
-.pw-rule { display: flex; align-items: center; gap: 6px; transition: color 0.15s ease; }
-.pw-rule::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--border);
-  flex-shrink: 0;
-  transition: background 0.15s ease;
+@container (max-width: 360px) {
+  /* NOTE: a container cannot match itself, so this first rule never applies
+     today (kept as it was). The body rule below does apply. */
+  .line-chart {
+    padding: var(--space-4);
+  }
+  .line-chart-body {
+    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-rows: 200px 28px;
+  }
+  .funnel-chart-body {
+    column-gap: var(--space-2);
+  }
 }
-.pw-rule.ok { color: #14783a; }
-.pw-rule.ok::before { background: #14783a; }
+/* Rank list responds to its own width: when the card is narrow, the amount and
+   the bar drop under the name instead of squeezing it */
+@container rank-list (max-width: 260px) {
+  .rank-item {
+    grid-template-columns: 20px 40px minmax(0, 1fr);
+  }
+  .rank-value {
+    grid-column: 3;
+    text-align: left;
+  }
+}
+
+/* ---------- 7.3 Reduced motion (keep last: it must beat everything above) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .nf-owl,
+  .nf-bubble,
+  .auth-greeting-owl,
+  .auth-greeting-bubble,
+  .auth-blob,
+  .shell-frame,
+  .rail-btn,
+  .shell-brand,
+  .nav-list > .nav-item,
+  .shell-topbar,
+  .shell-actions .round-btn,
+  .shell-content > *,
+  .stat-spark,
+  .stat-area,
+  .chart-grid,
+  .detail-grid,
+  .progress-bar,
+  .line-chart-line,
+  .area-chart-area,
+  .bar-chart-bar,
+  .radial-chart-arc,
+  .radial-chart-center,
+  .radial-chart-legend-item,
+  .funnel-chart-bar,
+  .funnel-chart-step,
+  .funnel-chart-count,
+  .funnel-chart-percent {
+    animation: none;
+  }
+  .line-chart-line,
+  .radial-chart-arc {
+    stroke-dasharray: none;
+  }
+
+  .rail-btn,
+  .nav-link,
+  .nav-chevron,
+  .nav-subicon,
+  .round-btn,
+  .shell-search input,
+  .shell-sidebar,
+  .shell-scrim,
+  .stat-card,
+  .stat-menu,
+  .stat-icon,
+  .stat-title,
+  .stat-trend-period,
+  .stat-trend-value,
+  .stat-trend .icon,
+  .stat-spark,
+  .stat-deck-dot::before,
+  .card-link {
+    transition: none;
+  }
+  /* The phone deck keeps its transforms: they are its layout, not motion, and its
+     rules in 7.2 are more specific than this one. With the transitions off above,
+     a swiped deck jumps to the next card instead of sliding. */
+  .stat-card:hover,
+  .stat-card.is-dragging,
+  .stat-card.is-dragging:hover {
+    transform: none;
+  }
+}

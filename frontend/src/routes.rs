@@ -4,8 +4,9 @@
 
 use dioxus::prelude::*;
 
-use crate::components::layout::{ErrorLayout, NotFound, PublicLayout};
+use crate::components::layout::{AuthenticatedLayout, ErrorLayout, NotFound, PublicLayout};
 use crate::views::auth::{AuthUI, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword};
+use crate::views::staff::dashboard::Dashboard;
 
 #[derive(Routable, PartialEq, Clone, Debug)]
 #[rustfmt::skip]
@@ -26,6 +27,12 @@ pub enum Route {
 
         #[route("/reset-password?:token")]
         ResetPassword { token: String },
+    #[end_layout]
+
+        // Signed-in app shell (rail + sidebar + topbar). Staff pages go inside this layout.
+    #[layout(AuthenticatedLayout)]
+        #[route("/dashboard")]
+        Dashboard {},
     #[end_layout]
 
     // Catch-all 404. Keep this last.

@@ -125,6 +125,12 @@ pub fn AuthUI() -> Element {
         }
 
         owly.clear();
+
+        if MOCK_AUTH_BACKEND {
+            nav.replace(Route::Dashboard {});
+            return;
+        }
+
         loading.set(true);
 
         spawn(async move {
@@ -136,8 +142,10 @@ pub fn AuthUI() -> Element {
 
             match res {
                 Ok(r) if r.status().is_success() => {
-                    // TODO: store the session/token, then redirect once the route exists:
-                    // navigator().push(Route::Dashboard {});
+                    // TODO: store the session/token once the backend returns one.
+                    loading.set(false);
+                    nav.replace(Route::Dashboard {});
+                    return;
                 }
                 Ok(r) if r.status() == 401 => {
                     owly.error("Invalid email or password.");

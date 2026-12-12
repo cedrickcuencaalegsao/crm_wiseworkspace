@@ -14,9 +14,22 @@ jobs:
     runs-on: [self-hosted, macOS]
     env:
       CONFIG_FILE: ${{ vars.CONFIG_FILE }}
-      COMPOSE: docker compose -f infra/docker-compose.yaml
+      COMPOSE: docker compose -f infra/docker-compose.yaml -f infra/docker-compose.tunnel.yaml
     steps:
       - uses: actions/checkout@v4
+
+      # config.toml is not committed, so it has to come from an absolute path on this Mac
+      - name: Check config file
+        run: |
+          CONFIG_FILE="${CONFIG_FILE:-$HOME/Desktop/project@wise/crm_wiseworkspace/config.toml}"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "::error::Config file not found at '$CONFIG_FILE'. Set the CONFIG_FILE repository variable to the absolute path of config.toml."
+            exit 1
+          fi
+          echo "CONFIG_FILE=$CONFIG_FILE" >> "$GITHUB_ENV"
+
+      - name: Check Docker
+        run: docker info --format 'Docker {{.ServerVersion}}'
 
       - name: Build images (uses Docker Desktop's local cache)
         run: $COMPOSE build api1 web
@@ -29,6 +42,14 @@ jobs:
           $COMPOSE up -d --no-deps --wait api1
           $COMPOSE up -d --no-deps --wait api2
           $COMPOSE up -d --no-deps web
+
+      # Same rule as the Makefile: named tunnel if [cloudflare] tunnel_token is set, otherwise a quick tunnel
+      - name: Start Cloudflare tunnel
+        run: |
+          TOKEN=$(awk '/^\[/{s=($0=="[cloudflare]");next} s && $1=="tunnel_token"{sub(/^[^=]*=[ \t]*"/,"");sub(/".*$/,"");print;exit}' "$CONFIG_FILE")
+          PROFILE=$([ -n "$TOKEN" ] && echo named || echo quick)
+          $COMPOSE --profile "$PROFILE" up -d
+          echo "Tunnel profile: $PROFILE"
 
       - name: Clean up old images
         run: docker image prune -f
