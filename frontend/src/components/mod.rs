@@ -21,3 +21,4 @@ pub mod scroll_area;
 pub mod stat_card;
 pub mod system_logs;
 pub mod top_agents;
+pub mod topbar;

@@ -267,28 +267,30 @@ pub fn AreaChart(
     let paths: Vec<(String, String, String, String)> = series
         .iter()
         .enumerate()
-        .map(|(si, s): (usize, &ChartSeries)| -> (String, String, String, String) {
-            let points: Vec<Point> = s
-                .data
-                .iter()
-                .take(n)
-                .enumerate()
-                .map(|(i, v): (usize, &f64)| -> Point {
-                    Point {
-                        x: x_fraction(i, n) * BOX,
-                        y: scale.y_fraction(*v) * BOX,
-                    }
-                })
-                .collect();
-            let line: String = smooth_path(&points);
-            let area: String = area_path(&points, &line);
-            let style: String = format!(
-                "--series-color: {}; --line-delay: {:.2}s",
-                s.color,
-                0.15 + 0.12 * si as f64
-            );
-            (format!("{si}"), area, line, style)
-        })
+        .map(
+            |(si, s): (usize, &ChartSeries)| -> (String, String, String, String) {
+                let points: Vec<Point> = s
+                    .data
+                    .iter()
+                    .take(n)
+                    .enumerate()
+                    .map(|(i, v): (usize, &f64)| -> Point {
+                        Point {
+                            x: x_fraction(i, n) * BOX,
+                            y: scale.y_fraction(*v) * BOX,
+                        }
+                    })
+                    .collect();
+                let line: String = smooth_path(&points);
+                let area: String = area_path(&points, &line);
+                let style: String = format!(
+                    "--series-color: {}; --line-delay: {:.2}s",
+                    s.color,
+                    0.15 + 0.12 * si as f64
+                );
+                (format!("{si}"), area, line, style)
+            },
+        )
         .collect();
 
     // ---- accessible summary ----

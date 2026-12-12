@@ -154,9 +154,7 @@ pub fn RadialChart(
         "{title}: {}",
         rings
             .iter()
-            .map(|r: &RingGeom| -> String {
-                format!("{} {}", r.name, format_percent(r.percent))
-            })
+            .map(|r: &RingGeom| -> String { format!("{} {}", r.name, format_percent(r.percent)) })
             .collect::<Vec<String>>()
             .join(", ")
     );

@@ -5,6 +5,7 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
+use crate::components::topbar::Topbar;
 use crate::routes::Route;
 
 /// What Owly says above the form on each public page.
@@ -18,6 +19,19 @@ fn owly_greeting(route: &Route) -> &'static str {
         Route::ConfirmOTP { .. } => "I just sent a code to your inbox. Go check it!",
         Route::ResetPassword { .. } => "Almost there! Pick a strong new password.",
         _ => "Hi there!",
+    }
+}
+
+/// Subtitle under the signed-in topbar greeting; changes with the active dashboard.
+#[allow(dead_code)]
+fn shell_greeting_sub(route: &Route) -> &'static str {
+    match route {
+        Route::Dashboard {} => "Company overview for today.",
+        Route::SalesDashboard {} => "Sales performance for today.",
+        Route::MarketingDashboard {} => "Marketing performance for today.",
+        Route::DocumentationDashboard {} => "Documentation performance for today.",
+        Route::SystemDashboard {} => "System performance for today.",
+        _ => "Here's what's happening in Wise Workspace today.",
     }
 }
 
@@ -126,21 +140,6 @@ struct RailItem {
     icon: &'static str,
 }
 
-/// Placeholder until the session gives us the real user's initials.
-const USER_INITIALS: &str = "CA";
-/// Placeholder until the session gives us the real user's first name.
-const USER_FIRST_NAME: &str = "Cedrick";
-
-/// "Good morning/afternoon/evening" from the browser's local time.
-fn time_greeting() -> &'static str {
-    let hour: u32 = js_sys::Date::new_0().get_hours();
-    match hour {
-        0..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
-    }
-}
-
 static RAIL: &[RailItem] = &[
     RailItem {
         label: "CRM",
@@ -194,7 +193,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-sales",
                 label: "Sales",
                 icon: Some(icons::TRENDING_UP),
-                route: None,
+                route: Some(Route::SalesDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Read),
                 children: &[],
@@ -203,7 +202,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-marketing",
                 label: "Marketing",
                 icon: Some(icons::MEGAPHONE),
-                route: None,
+                route: Some(Route::MarketingDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Updated),
                 children: &[],
@@ -212,7 +211,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-documentation",
                 label: "Documentation",
                 icon: Some(icons::FILE_TEXT),
-                route: None,
+                route: Some(Route::DocumentationDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Read),
                 children: &[],
@@ -221,7 +220,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-system",
                 label: "System performance",
                 icon: Some(icons::ACTIVITY),
-                route: None,
+                route: Some(Route::SystemDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Error),
                 children: &[],
@@ -479,6 +478,7 @@ fn NavRow(
 #[component]
 pub fn AuthenticatedLayout() -> Element {
     let route = use_route::<Route>();
+    // let greeting_sub = shell_greeting_sub(&route);
 
     let mut drawer_open = use_signal(|| false);
     let mut open_groups = use_signal(|| {
@@ -558,57 +558,10 @@ pub fn AuthenticatedLayout() -> Element {
 
                 // ---------- main panel ----------
                 div { class: "shell-main",
-                    header { class: "shell-topbar",
-                        button {
-                            r#type: "button",
-                            class: "round-btn shell-menu-btn",
-                            "aria-label": "Open menu",
-                            "aria-controls": "app-sidebar",
-                            "aria-expanded": "{drawer_open()}",
-                            onclick: move |_: MouseEvent| drawer_open.set(true),
-                            Icon { svg: icons::MENU, size: 18 }
-                        }
 
-                        div { class: "shell-greeting",
-                            h2 { class: "shell-greeting-title",
-                                "{time_greeting()}, "
-                                span { class: "shell-greeting-name", "{USER_FIRST_NAME}" }
-                            }
-                            p { class: "shell-greeting-sub",
-                                "Here's what's happening in Wise Workspace today."
-                            }
-                        }
-
-                        div { class: "shell-actions",
-                            button {
-                                r#type: "button",
-                                class: "round-btn",
-                                title: "Notifications",
-                                "aria-label": "Notifications",
-                                Icon { svg: icons::BELL, size: 18 }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "round-btn",
-                                title: "Messages",
-                                "aria-label": "Messages",
-                                Icon { svg: icons::MESSAGE_SQUARE, size: 18 }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "round-btn",
-                                title: "Help",
-                                "aria-label": "Help",
-                                Icon { svg: icons::CIRCLE_HELP, size: 18 }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "round-btn round-btn-avatar",
-                                title: "Your account",
-                                "aria-label": "Your account",
-                                "{USER_INITIALS}"
-                            }
-                        }
+                    Topbar {
+                        drawer_open: drawer_open(),
+                        on_menu: move |_: ()| drawer_open.set(true),
                     }
 
                     // role "main" keeps the landmark a <main> would give.
@@ -674,7 +627,7 @@ pub fn NotFound(segments: Vec<String>) -> Element {
             div { class: "nf-actions",
                 PrimaryButton {
                     onclick: move |_| {
-                        nav.push(Route::AuthUI {});
+                        nav.push(Route::Dashboard {});
                     },
                     "Take me home"
                 }

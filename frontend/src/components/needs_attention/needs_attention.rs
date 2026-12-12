@@ -86,12 +86,14 @@ pub fn NeedsAttention(
     on_view_all: Option<EventHandler<()>>,
 ) -> Element {
     let mut ranked: Vec<AttentionItem> = items;
-    ranked.sort_by(|a: &AttentionItem, b: &AttentionItem| -> std::cmp::Ordering {
-        a.priority
-            .sort_key()
-            .cmp(&b.priority.sort_key())
-            .then(b.days_in_stage.cmp(&a.days_in_stage))
-    });
+    ranked.sort_by(
+        |a: &AttentionItem, b: &AttentionItem| -> std::cmp::Ordering {
+            a.priority
+                .sort_key()
+                .cmp(&b.priority.sort_key())
+                .then(b.days_in_stage.cmp(&a.days_in_stage))
+        },
+    );
 
     rsx! {
         section { class: "card", "aria-labelledby": "needs-attention-title",

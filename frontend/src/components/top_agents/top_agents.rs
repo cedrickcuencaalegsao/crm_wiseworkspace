@@ -35,7 +35,10 @@ pub fn TopAgents(
             .partial_cmp(&a.revenue)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    let top: f64 = ranked.first().map(|a: &AgentRevenue| -> f64 { a.revenue }).unwrap_or(0.0);
+    let top: f64 = ranked
+        .first()
+        .map(|a: &AgentRevenue| -> f64 { a.revenue })
+        .unwrap_or(0.0);
 
     rsx! {
         section { class: "card", "aria-labelledby": "top-agents-title",

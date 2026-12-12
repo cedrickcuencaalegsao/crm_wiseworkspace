@@ -33,9 +33,7 @@ pub const DECK_VISIBLE: usize = 3;
 /// False when the width cannot be read.
 pub fn is_deck_layout() -> bool {
     web_sys::window()
-        .and_then(|window: web_sys::Window| -> Option<f64> {
-            window.inner_width().ok()?.as_f64()
-        })
+        .and_then(|window: web_sys::Window| -> Option<f64> { window.inner_width().ok()?.as_f64() })
         .map(|width: f64| -> bool { width <= DECK_MAX_WIDTH })
         .unwrap_or(false)
 }
@@ -269,8 +267,9 @@ pub fn StatCard(
         data.len(),
         values.join(", ")
     );
-    let card_label: String =
-        format!("{title}. Press Enter or Space to select. Hold Alt and press the arrow keys to move.");
+    let card_label: String = format!(
+        "{title}. Press Enter or Space to select. Hold Alt and press the arrow keys to move."
+    );
 
     let points: Vec<Point> = spark_points(&data);
     let line: String = smooth_path(&points);
