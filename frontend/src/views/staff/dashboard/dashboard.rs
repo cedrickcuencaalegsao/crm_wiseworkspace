@@ -2023,7 +2023,11 @@ pub fn Dashboard() -> Element {
     };
 
     rsx! {
-        section { class: "page",
+        section { class: "page page--overview",
+            div { class: "page-header",
+                h1 { class: "page-title", "Overview" }
+                p { class: "page-sub", "Company-wide snapshot across departments and operations." }
+            }
             // PLACEHOLDER DATA: example numbers only, until the dashboard API exists.
             div {
                 class: "{grid_class}",

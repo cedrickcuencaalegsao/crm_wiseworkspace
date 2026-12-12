@@ -21,6 +21,15 @@ fn owly_greeting(route: &Route) -> &'static str {
     }
 }
 
+/// Subtitle under the signed-in topbar greeting; changes with the active dashboard.
+fn shell_greeting_sub(route: &Route) -> &'static str {
+    match route {
+        Route::Dashboard {} => "Company overview for today.",
+        Route::SalesDashboard {} => "Sales performance for today.",
+        _ => "Here's what's happening in Wise Workspace today.",
+    }
+}
+
 /// Layout for login, forgot password, and any other page that doesn't need a session.
 /// Left: blue panel with the company logo. Right: Owly's speech bubble + the form.
 /// Pages talk to the user through Owly (`use_owly()`): errors in red, good news in green.
@@ -194,7 +203,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-sales",
                 label: "Sales",
                 icon: Some(icons::TRENDING_UP),
-                route: None,
+                route: Some(Route::SalesDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Read),
                 children: &[],
@@ -479,6 +488,7 @@ fn NavRow(
 #[component]
 pub fn AuthenticatedLayout() -> Element {
     let route = use_route::<Route>();
+    let greeting_sub = shell_greeting_sub(&route);
 
     let mut drawer_open = use_signal(|| false);
     let mut open_groups = use_signal(|| {
@@ -574,9 +584,7 @@ pub fn AuthenticatedLayout() -> Element {
                                 "{time_greeting()}, "
                                 span { class: "shell-greeting-name", "{USER_FIRST_NAME}" }
                             }
-                            p { class: "shell-greeting-sub",
-                                "Here's what's happening in Wise Workspace today."
-                            }
+                            p { class: "shell-greeting-sub", "{greeting_sub}" }
                         }
 
                         div { class: "shell-actions",
@@ -674,7 +682,7 @@ pub fn NotFound(segments: Vec<String>) -> Element {
             div { class: "nf-actions",
                 PrimaryButton {
                     onclick: move |_| {
-                        nav.push(Route::AuthUI {});
+                        nav.push(Route::Dashboard {});
                     },
                     "Take me home"
                 }
