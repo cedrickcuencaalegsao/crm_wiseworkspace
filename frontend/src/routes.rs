@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use crate::components::layout::{AuthenticatedLayout, ErrorLayout, NotFound, PublicLayout};
 use crate::views::auth::{AuthUI, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword};
 use crate::views::staff::dashboard::Dashboard;
+use crate::views::staff::dashboards::documentation::DocumentationDashboard;
 use crate::views::staff::dashboards::marketing::marketing::MarketingDashboard;
 use crate::views::staff::dashboards::marketing::sales::SalesDashboard;
 
@@ -41,6 +42,9 @@ pub enum Route {
 
         #[route("/dashboard/marketing")]
         MarketingDashboard {},
+
+        #[route("/dashboard/documentation")]
+        DocumentationDashboard {},
     #[end_layout]
 
     // Catch-all 404. Keep this last.

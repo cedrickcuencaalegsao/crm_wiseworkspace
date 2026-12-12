@@ -28,6 +28,7 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         Route::Dashboard {} => "Company overview for today.",
         Route::SalesDashboard {} => "Sales performance for today.",
         Route::MarketingDashboard {} => "Marketing performance for today.",
+        Route::DocumentationDashboard {} => "Documentation performance for today.",
         _ => "Here's what's happening in Wise Workspace today.",
     }
 }
@@ -208,7 +209,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-documentation",
                 label: "Documentation",
                 icon: Some(icons::FILE_TEXT),
-                route: None,
+                route: Some(Route::DocumentationDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Read),
                 children: &[],
