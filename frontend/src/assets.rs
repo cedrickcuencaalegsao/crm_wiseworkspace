@@ -6,6 +6,7 @@ pub const DESIGN_CSS: Asset = asset!("/assets/design.css");
 // ===================== images
 pub const OWLY: Asset = asset!("/assets/images/owly.png");
 pub const COMPANY_LOGO: Asset = asset!("/assets/images/company_logo.png");
+#[allow(dead_code)]
 pub const COMPANY_LOGO_BLUE: Asset = asset!("/assets/images/company_logo_blue.png");
 pub const FAVICON: Asset = OWLY;
 

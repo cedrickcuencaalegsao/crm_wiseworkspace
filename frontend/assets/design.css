@@ -465,7 +465,8 @@ body {
 }
 .page--sales .stat-grid,
 .page--marketing .stat-grid,
-.page--documentation .stat-grid {
+.page--documentation .stat-grid,
+.page--system .stat-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .chart-grid {
@@ -3287,6 +3288,7 @@ html::-webkit-scrollbar-thumb:hover,
   .page--sales .stat-grid,
   .page--marketing .stat-grid,
   .page--documentation .stat-grid,
+  .page--system .stat-grid,
   .stat-grid {
     --deck-peek: var(
       --space-2h

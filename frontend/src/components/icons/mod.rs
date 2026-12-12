@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use dioxus::prelude::*;
 
 /// Renders a Lucide SVG inline so it follows CSS `color`.
@@ -45,3 +46,7 @@ pub const BADGE_CHECK: &str = include_str!("../../../assets/icons/badge-check.sv
 pub const MEGAPHONE: &str = include_str!("../../../assets/icons/megaphone.svg");
 pub const ACTIVITY: &str = include_str!("../../../assets/icons/activity.svg");
 pub const SLIDERS_HORIZONTAL: &str = include_str!("../../../assets/icons/sliders-horizontal.svg");
+pub const GAUGE: &str = include_str!("../../../assets/icons/gauge.svg");
+pub const TIMER: &str = include_str!("../../../assets/icons/timer.svg");
+pub const CIRCLE_ALERT: &str = include_str!("../../../assets/icons/circle-alert.svg");
+pub const REFRESH_CW: &str = include_str!("../../../assets/icons/refresh-cw.svg");

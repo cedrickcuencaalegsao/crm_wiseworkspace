@@ -10,6 +10,7 @@ use crate::views::staff::dashboard::Dashboard;
 use crate::views::staff::dashboards::documentation::DocumentationDashboard;
 use crate::views::staff::dashboards::marketing::marketing::MarketingDashboard;
 use crate::views::staff::dashboards::marketing::sales::SalesDashboard;
+use crate::views::staff::dashboards::system::SystemDashboard;
 
 #[derive(Routable, PartialEq, Clone, Debug)]
 #[rustfmt::skip]
@@ -45,6 +46,9 @@ pub enum Route {
 
         #[route("/dashboard/documentation")]
         DocumentationDashboard {},
+
+        #[route("/dashboard/system")]
+        SystemDashboard {},
     #[end_layout]
 
     // Catch-all 404. Keep this last.

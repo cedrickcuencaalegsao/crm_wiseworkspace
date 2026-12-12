@@ -23,12 +23,14 @@ fn owly_greeting(route: &Route) -> &'static str {
 }
 
 /// Subtitle under the signed-in topbar greeting; changes with the active dashboard.
+#[allow(dead_code)]
 fn shell_greeting_sub(route: &Route) -> &'static str {
     match route {
         Route::Dashboard {} => "Company overview for today.",
         Route::SalesDashboard {} => "Sales performance for today.",
         Route::MarketingDashboard {} => "Marketing performance for today.",
         Route::DocumentationDashboard {} => "Documentation performance for today.",
+        Route::SystemDashboard {} => "System performance for today.",
         _ => "Here's what's happening in Wise Workspace today.",
     }
 }
@@ -218,7 +220,7 @@ static NAV: &[NavItem] = &[
                 id: "dash-system",
                 label: "System performance",
                 icon: Some(icons::ACTIVITY),
-                route: None,
+                route: Some(Route::SystemDashboard {}),
                 open_by_default: false,
                 badge: Some(NavBadge::Error),
                 children: &[],
@@ -476,7 +478,7 @@ fn NavRow(
 #[component]
 pub fn AuthenticatedLayout() -> Element {
     let route = use_route::<Route>();
-    let greeting_sub = shell_greeting_sub(&route);
+    // let greeting_sub = shell_greeting_sub(&route);
 
     let mut drawer_open = use_signal(|| false);
     let mut open_groups = use_signal(|| {
