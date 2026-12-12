@@ -3282,6 +3282,11 @@ html::-webkit-scrollbar-thumb:hover,
      shrinks it, so two cards peek out below the front one like a pile. A swipe
      changes the active card (dashboard.rs), which changes every --deck-pos, and
      the normal .stat-card transition moves the cards to their new places. */
+  /* The department pages set four columns with a more specific selector.
+     Repeat it here so the phone deck still uses one column. */
+  .page--sales .stat-grid,
+  .page--marketing .stat-grid,
+  .page--documentation .stat-grid,
   .stat-grid {
     --deck-peek: var(
       --space-2h
