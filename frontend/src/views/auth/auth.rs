@@ -10,6 +10,7 @@ use crate::api_url;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::hyperlink::Hyperlink;
 use crate::components::icons::{self, Icon};
+use crate::components::owly::use_owly;
 use crate::routes::Route;
 
 const OTP_LEN: usize = 6;
@@ -19,6 +20,10 @@ const MIN_PASSWORD_LEN: usize = 8;
 /// TEMP: skip the auth API until the backend has these endpoints.
 /// Set to false once they exist.
 const MOCK_AUTH_BACKEND: bool = true;
+
+/// What Owly says once the new password is saved.
+const PASSWORD_UPDATED_MESSAGE: &str =
+    "Password updated! You can now sign in with your new password.";
 
 const RESET_EMAIL_KEY: &str = "wise.reset_email";
 const RESET_CODE_KEY: &str = "wise.reset_code";
@@ -83,6 +88,11 @@ fn clear_reset_session() {
     }
 }
 
+/// What Owly says after a request-access form goes through.
+fn request_sent_message(name: &str, email: &str) -> String {
+    format!("Thanks, {name}! An administrator will review your request and email {email} once it's approved.")
+}
+
 // =====================================================================
 // Login
 // =====================================================================
@@ -93,7 +103,7 @@ pub fn AuthUI() -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let owly = use_owly();
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -105,16 +115,22 @@ pub fn AuthUI() -> Element {
         let password_val = password();
 
         if email_val.is_empty() || password_val.is_empty() {
-            error.set(Some("Please enter your email and password.".into()));
+            owly.error("Please enter your email and password.");
             return;
         }
 
         if !is_valid_email(&email_val) {
-            error.set(Some("Please enter a valid email address.".into()));
+            owly.error("Please enter a valid email address.");
             return;
         }
 
-        error.set(None);
+        owly.clear();
+
+        if MOCK_AUTH_BACKEND {
+            nav.replace(Route::Dashboard {});
+            return;
+        }
+
         loading.set(true);
 
         spawn(async move {
@@ -126,14 +142,16 @@ pub fn AuthUI() -> Element {
 
             match res {
                 Ok(r) if r.status().is_success() => {
-                    // TODO: store the session/token, then redirect once the route exists:
-                    // navigator().push(Route::Dashboard {});
+                    // TODO: store the session/token once the backend returns one.
+                    loading.set(false);
+                    nav.replace(Route::Dashboard {});
+                    return;
                 }
                 Ok(r) if r.status() == 401 => {
-                    error.set(Some("Invalid email or password.".into()));
+                    owly.error("Invalid email or password.");
                 }
-                Ok(r) => error.set(Some(format!("Login failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
+                Ok(r) => owly.error(format!("Login failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
             }
 
             loading.set(false);
@@ -148,12 +166,8 @@ pub fn AuthUI() -> Element {
         }
         p { class: "auth-subtitle", "Sign in with your work email to pick up where you left off." }
 
-        // novalidate: turn off the browser's own popups, our error box handles it
+        // novalidate: turn off the browser's own popups, Owly handles the messages
         form { novalidate: true, onsubmit: on_submit,
-            if let Some(msg) = error() {
-                div { class: "auth-error", role: "alert", "{msg}" }
-            }
-
             div { class: "auth-field",
                 label { r#for: "email", "Email" }
                 input {
@@ -222,12 +236,13 @@ pub fn AuthUI() -> Element {
 // =====================================================================
 #[component]
 pub fn RequestAccess() -> Element {
+    let nav = navigator();
     let mut name = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut team = use_signal(String::new);
     let mut reason = use_signal(String::new);
     let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let owly = use_owly();
     let mut sent = use_signal(|| false);
 
     let on_submit = move |evt: FormEvent| {
@@ -242,18 +257,19 @@ pub fn RequestAccess() -> Element {
         let reason_val = reason().trim().to_string();
 
         if name_val.is_empty() || email_val.is_empty() {
-            error.set(Some("Please enter your name and work email.".into()));
+            owly.error("Please enter your name and work email.");
             return;
         }
 
         if !is_valid_email(&email_val) {
-            error.set(Some("Please enter a valid email address.".into()));
+            owly.error("Please enter a valid email address.");
             return;
         }
 
-        error.set(None);
+        owly.clear();
 
         if MOCK_AUTH_BACKEND {
+            owly.success(request_sent_message(&name_val, &email_val));
             sent.set(true);
             return;
         }
@@ -273,28 +289,31 @@ pub fn RequestAccess() -> Element {
                 .await;
 
             match res {
-                Ok(r) if r.status().is_success() => sent.set(true),
-                Ok(r) if r.status().as_u16() == 409 => error.set(Some(
-                    "There's already an account or a pending request for this email.".into(),
-                )),
-                Ok(r) => error.set(Some(format!("Request failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
+                Ok(r) if r.status().is_success() => {
+                    owly.success(request_sent_message(&name_val, &email_val));
+                    sent.set(true);
+                }
+                Ok(r) if r.status().as_u16() == 409 => {
+                    owly.error("There's already an account or a pending request for this email.")
+                }
+                Ok(r) => owly.error(format!("Request failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
             }
 
             loading.set(false);
         });
     };
 
+    // The confirmation itself is Owly's job (green bubble); the panel only offers the way out.
     if sent() {
         return rsx! {
             h1 { "Request sent" }
-            p { class: "auth-success",
-                "Thanks, {name}! An administrator will review your request and email "
-                strong { "{email}" }
-                " once it's approved."
-            }
-            div { class: "auth-link-row",
-                Hyperlink { to: Route::AuthUI {}, "Back to login" }
+            PrimaryButton {
+                class: "auth-action",
+                onclick: move |_| {
+                    nav.push(Route::AuthUI {});
+                },
+                "Back to login"
             }
         };
     }
@@ -306,10 +325,6 @@ pub fn RequestAccess() -> Element {
         }
 
         form { novalidate: true, onsubmit: on_submit,
-            if let Some(msg) = error() {
-                div { class: "auth-error", role: "alert", "{msg}" }
-            }
-
             div { class: "auth-field",
                 label { r#for: "name", "Full name" }
                 input {
@@ -391,7 +406,7 @@ pub fn ForgetPassword() -> Element {
     let nav = navigator();
     let mut email = use_signal(String::new);
     let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let owly = use_owly();
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -401,12 +416,12 @@ pub fn ForgetPassword() -> Element {
 
         let email_val = email().trim().to_string();
         if email_val.is_empty() {
-            error.set(Some("Please enter your email.".into()));
+            owly.error("Please enter your email.");
             return;
         }
 
         if !is_valid_email(&email_val) {
-            error.set(Some("Please enter a valid email address.".into()));
+            owly.error("Please enter a valid email address.");
             return;
         }
 
@@ -416,7 +431,7 @@ pub fn ForgetPassword() -> Element {
             return;
         }
 
-        error.set(None);
+        owly.clear();
         loading.set(true);
 
         spawn(async move {
@@ -435,8 +450,8 @@ pub fn ForgetPassword() -> Element {
                     nav.push(Route::ConfirmOTP { token: email_hash(&email_val) });
                     return;
                 }
-                Ok(r) => error.set(Some(format!("Request failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
+                Ok(r) => owly.error(format!("Request failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
             }
 
             loading.set(false);
@@ -450,10 +465,6 @@ pub fn ForgetPassword() -> Element {
         }
 
         form { novalidate: true, onsubmit: on_submit,
-            if let Some(msg) = error() {
-                div { class: "auth-error", role: "alert", "{msg}" }
-            }
-
             div { class: "auth-field",
                 label { r#for: "email", "Email" }
                 input {
@@ -493,8 +504,7 @@ pub fn ConfirmOTP(token: String) -> Element {
     let mut inputs = use_signal(|| vec![None::<Rc<MountedData>>; OTP_LEN]);
     let mut loading = use_signal(|| false);
     let mut resending = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let mut notice = use_signal(|| None::<String>);
+    let owly = use_owly();
     let mut cooldown = use_signal(|| RESEND_SECONDS);
 
     // Count the resend cooldown down once a second while the page is open.
@@ -526,12 +536,11 @@ pub fn ConfirmOTP(token: String) -> Element {
 
         let code: String = digits.read().concat();
         if code.len() < OTP_LEN {
-            error.set(Some("Please enter the 6-digit code.".into()));
+            owly.error("Please enter the 6-digit code.");
             return;
         }
 
-        error.set(None);
-        notice.set(None);
+        owly.clear();
         let next_token = submit_token.clone();
 
         if MOCK_AUTH_BACKEND {
@@ -558,17 +567,15 @@ pub fn ConfirmOTP(token: String) -> Element {
                     return;
                 }
                 Ok(r) if matches!(r.status().as_u16(), 400 | 401 | 422) => {
-                    error.set(Some("That code is incorrect or has expired.".into()));
+                    owly.error("That code is incorrect or has expired.");
                     digits.set(vec![String::new(); OTP_LEN]);
                     focus(0);
                 }
                 Ok(r) if r.status().as_u16() == 429 => {
-                    error.set(Some(
-                        "Too many attempts. Please wait a moment and try again.".into(),
-                    ));
+                    owly.error("Too many attempts. Please wait a moment and try again.");
                 }
-                Ok(r) => error.set(Some(format!("Verification failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
+                Ok(r) => owly.error(format!("Verification failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
             }
 
             loading.set(false);
@@ -581,11 +588,10 @@ pub fn ConfirmOTP(token: String) -> Element {
             return;
         }
 
-        error.set(None);
-        notice.set(None);
+        owly.clear();
 
         if MOCK_AUTH_BACKEND {
-            notice.set(Some("We sent you a new code (mock).".into()));
+            owly.say("We sent you a new code (mock).");
             cooldown.set(RESEND_SECONDS);
             return;
         }
@@ -602,11 +608,11 @@ pub fn ConfirmOTP(token: String) -> Element {
 
             match res {
                 Ok(r) if r.status().is_success() => {
-                    notice.set(Some("We sent you a new code.".into()));
+                    owly.say("We sent you a new code.");
                     cooldown.set(RESEND_SECONDS);
                 }
-                Ok(r) => error.set(Some(format!("Couldn't resend the code ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
+                Ok(r) => owly.error(format!("Couldn't resend the code ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
             }
 
             resending.set(false);
@@ -639,13 +645,6 @@ pub fn ConfirmOTP(token: String) -> Element {
         }
 
         form { novalidate: true, onsubmit: on_submit,
-            if let Some(msg) = error() {
-                div { class: "auth-error", role: "alert", "{msg}" }
-            }
-            if let Some(msg) = notice() {
-                div { class: "auth-info", role: "status", "{msg}" }
-            }
-
             div { class: "auth-field",
                 label { r#for: "otp-0", "Verification code" }
                 div {
@@ -666,7 +665,7 @@ pub fn ConfirmOTP(token: String) -> Element {
                             disabled: loading(),
                             onmounted: move |e: MountedEvent| inputs.write()[i] = Some(e.data()),
                             oninput: move |e: FormEvent| {
-                                error.set(None);
+                                owly.clear_error();
                                 let typed: Vec<char> = e
                                     .value()
                                     .chars()
@@ -773,7 +772,7 @@ pub fn ResetPassword(token: String) -> Element {
     let mut confirm = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let owly = use_owly();
     let mut done = use_signal(|| false);
 
     // Live password rules
@@ -791,22 +790,23 @@ pub fn ResetPassword(token: String) -> Element {
 
         let password_val = password();
         if password_val.is_empty() || confirm().is_empty() {
-            error.set(Some("Please enter and confirm your new password.".into()));
+            owly.error("Please enter and confirm your new password.");
             return;
         }
         if !(has_len && has_letter && has_number) {
-            error.set(Some("Your password doesn't meet all the rules yet.".into()));
+            owly.error("Your password doesn't meet all the rules yet.");
             return;
         }
         if password_val != confirm() {
-            error.set(Some("The passwords don't match.".into()));
+            owly.error("The passwords don't match.");
             return;
         }
 
-        error.set(None);
+        owly.clear();
 
         if MOCK_AUTH_BACKEND {
             clear_reset_session();
+            owly.success(PASSWORD_UPDATED_MESSAGE);
             done.set(true);
             return;
         }
@@ -829,15 +829,14 @@ pub fn ResetPassword(token: String) -> Element {
             match res {
                 Ok(r) if r.status().is_success() => {
                     clear_reset_session();
+                    owly.success(PASSWORD_UPDATED_MESSAGE);
                     done.set(true);
                 }
                 Ok(r) if matches!(r.status().as_u16(), 400 | 401 | 410 | 422) => {
-                    error.set(Some(
-                        "This reset session has expired. Please request a new code.".into(),
-                    ));
+                    owly.error("This reset session has expired. Please request a new code.");
                 }
-                Ok(r) => error.set(Some(format!("Reset failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
+                Ok(r) => owly.error(format!("Reset failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
             }
 
             loading.set(false);
@@ -847,7 +846,6 @@ pub fn ResetPassword(token: String) -> Element {
     if done() {
         return rsx! {
             h1 { "Password updated" }
-            p { class: "auth-success", "You can now sign in with your new password." }
             PrimaryButton {
                 class: "auth-action",
                 onclick: move |_| {
@@ -876,10 +874,6 @@ pub fn ResetPassword(token: String) -> Element {
         p { class: "auth-subtitle", "Choose a new password you haven't used before." }
 
         form { novalidate: true, onsubmit: on_submit,
-            if let Some(msg) = error() {
-                div { class: "auth-error", role: "alert", "{msg}" }
-            }
-
             div { class: "auth-field",
                 label { r#for: "new-password", "New password" }
                 div { class: "password-field",

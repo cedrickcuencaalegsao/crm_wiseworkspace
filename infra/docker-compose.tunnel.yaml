@@ -1,6 +1,7 @@
 services:
   tunnel-quick:
     image: cloudflare/cloudflared:latest
+    pull_policy: missing
     command: tunnel --no-autoupdate --url http://web:80
     depends_on: [web]
     restart: unless-stopped
@@ -17,6 +18,7 @@ services:
 
   tunnel:
     image: cloudflare/cloudflared:latest
+    pull_policy: missing
     command: tunnel --no-autoupdate run --token-file /token/token
     volumes:
       - tunneltoken:/token:ro

@@ -118,7 +118,7 @@ openssl rand -hex 32
 
 ### Auth pages without a backend
 
-The auth endpoints (`request-access`, `forgot-password`, `verify-otp`, `reset-password`) aren't built yet.
+The auth endpoints (`login`, `request-access`, `forgot-password`, `verify-otp`, `reset-password`) aren't built yet.
 `MOCK_AUTH_BACKEND` at the top of `frontend/src/views/auth/auth.rs` is `true` for now, so you can click
 through every auth page without the API. Set it to `false` once the endpoints exist.
 

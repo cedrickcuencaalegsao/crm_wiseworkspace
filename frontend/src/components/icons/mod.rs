@@ -21,3 +21,26 @@ pub fn Icon(
 // ---- Icons added by `make add-icon` (don't edit below by hand) ----
 pub const EYE: &str = include_str!("../../../assets/icons/eye.svg");
 pub const EYE_OFF: &str = include_str!("../../../assets/icons/eye-off.svg");
+pub const LAYOUT_DASHBOARD: &str = include_str!("../../../assets/icons/layout-dashboard.svg");
+pub const INBOX: &str = include_str!("../../../assets/icons/inbox.svg");
+pub const USERS: &str = include_str!("../../../assets/icons/users.svg");
+pub const CALENDAR: &str = include_str!("../../../assets/icons/calendar.svg");
+pub const FILE_TEXT: &str = include_str!("../../../assets/icons/file-text.svg");
+pub const CHART_COLUMN: &str = include_str!("../../../assets/icons/chart-column.svg");
+pub const SETTINGS: &str = include_str!("../../../assets/icons/settings.svg");
+pub const CHEVRON_DOWN: &str = include_str!("../../../assets/icons/chevron-down.svg");
+pub const SEARCH: &str = include_str!("../../../assets/icons/search.svg");
+pub const BELL: &str = include_str!("../../../assets/icons/bell.svg");
+pub const MESSAGE_SQUARE: &str = include_str!("../../../assets/icons/message-square.svg");
+pub const CIRCLE_HELP: &str = include_str!("../../../assets/icons/circle-help.svg");
+pub const MENU: &str = include_str!("../../../assets/icons/menu.svg");
+pub const X: &str = include_str!("../../../assets/icons/x.svg");
+pub const BRIEFCASE: &str = include_str!("../../../assets/icons/briefcase.svg");
+pub const BUILDING_2: &str = include_str!("../../../assets/icons/building-2.svg");
+pub const FOLDER: &str = include_str!("../../../assets/icons/folder.svg");
+pub const ELLIPSIS_VERTICAL: &str = include_str!("../../../assets/icons/ellipsis-vertical.svg");
+pub const TRENDING_UP: &str = include_str!("../../../assets/icons/trending-up.svg");
+pub const TRENDING_DOWN: &str = include_str!("../../../assets/icons/trending-down.svg");
+pub const BADGE_CHECK: &str = include_str!("../../../assets/icons/badge-check.svg");
+pub const MEGAPHONE: &str = include_str!("../../../assets/icons/megaphone.svg");
+pub const ACTIVITY: &str = include_str!("../../../assets/icons/activity.svg");
