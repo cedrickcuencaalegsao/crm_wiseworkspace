@@ -5,6 +5,7 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
+use crate::components::topbar::Topbar;
 use crate::routes::Route;
 
 /// What Owly says above the form on each public page.
@@ -133,21 +134,6 @@ struct NavItem {
 struct RailItem {
     label: &'static str,
     icon: &'static str,
-}
-
-/// Placeholder until the session gives us the real user's initials.
-const USER_INITIALS: &str = "CA";
-/// Placeholder until the session gives us the real user's first name.
-const USER_FIRST_NAME: &str = "Cedrick";
-
-/// "Good morning/afternoon/evening" from the browser's local time.
-fn time_greeting() -> &'static str {
-    let hour: u32 = js_sys::Date::new_0().get_hours();
-    match hour {
-        0..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
-    }
 }
 
 static RAIL: &[RailItem] = &[
@@ -568,55 +554,10 @@ pub fn AuthenticatedLayout() -> Element {
 
                 // ---------- main panel ----------
                 div { class: "shell-main",
-                    header { class: "shell-topbar",
-                        button {
-                            r#type: "button",
-                            class: "round-btn shell-menu-btn",
-                            "aria-label": "Open menu",
-                            "aria-controls": "app-sidebar",
-                            "aria-expanded": "{drawer_open()}",
-                            onclick: move |_: MouseEvent| drawer_open.set(true),
-                            Icon { svg: icons::MENU, size: 18 }
-                        }
 
-                        div { class: "shell-greeting",
-                            h2 { class: "shell-greeting-title",
-                                "{time_greeting()}, "
-                                span { class: "shell-greeting-name", "{USER_FIRST_NAME}" }
-                            }
-                            p { class: "shell-greeting-sub", "{greeting_sub}" }
-                        }
-
-                        div { class: "shell-actions",
-                            button {
-                                r#type: "button",
-                                class: "round-btn",
-                                title: "Notifications",
-                                "aria-label": "Notifications",
-                                Icon { svg: icons::BELL, size: 18 }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "round-btn",
-                                title: "Messages",
-                                "aria-label": "Messages",
-                                Icon { svg: icons::MESSAGE_SQUARE, size: 18 }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "round-btn",
-                                title: "Help",
-                                "aria-label": "Help",
-                                Icon { svg: icons::CIRCLE_HELP, size: 18 }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "round-btn round-btn-avatar",
-                                title: "Your account",
-                                "aria-label": "Your account",
-                                "{USER_INITIALS}"
-                            }
-                        }
+                    Topbar {
+                        drawer_open: drawer_open(),
+                        on_menu: move |_: ()| drawer_open.set(true),
                     }
 
                     // role "main" keeps the landmark a <main> would give.

@@ -29,9 +29,11 @@ pub fn LeadConversions(
     tag: Option<String>,
 ) -> Element {
     let mut ranked: Vec<AgentConversions> = agents;
-    ranked.sort_by(|a: &AgentConversions, b: &AgentConversions| -> std::cmp::Ordering {
-        b.converted_count.cmp(&a.converted_count)
-    });
+    ranked.sort_by(
+        |a: &AgentConversions, b: &AgentConversions| -> std::cmp::Ordering {
+            b.converted_count.cmp(&a.converted_count)
+        },
+    );
     let top: u32 = ranked
         .first()
         .map(|a: &AgentConversions| -> u32 { a.converted_count })

@@ -29,9 +29,11 @@ pub fn ApprovalsByOfficer(
     tag: Option<String>,
 ) -> Element {
     let mut ranked: Vec<OfficerApprovals> = officers;
-    ranked.sort_by(|a: &OfficerApprovals, b: &OfficerApprovals| -> std::cmp::Ordering {
-        b.approved_count.cmp(&a.approved_count)
-    });
+    ranked.sort_by(
+        |a: &OfficerApprovals, b: &OfficerApprovals| -> std::cmp::Ordering {
+            b.approved_count.cmp(&a.approved_count)
+        },
+    );
     let top: u32 = ranked
         .first()
         .map(|o: &OfficerApprovals| -> u32 { o.approved_count })

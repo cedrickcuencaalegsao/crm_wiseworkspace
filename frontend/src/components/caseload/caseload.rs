@@ -29,9 +29,11 @@ pub fn Caseload(
     tag: Option<String>,
 ) -> Element {
     let mut ranked: Vec<OfficerCaseload> = officers;
-    ranked.sort_by(|a: &OfficerCaseload, b: &OfficerCaseload| -> std::cmp::Ordering {
-        b.open_count.cmp(&a.open_count)
-    });
+    ranked.sort_by(
+        |a: &OfficerCaseload, b: &OfficerCaseload| -> std::cmp::Ordering {
+            b.open_count.cmp(&a.open_count)
+        },
+    );
     let top: u32 = ranked
         .first()
         .map(|o: &OfficerCaseload| -> u32 { o.open_count })

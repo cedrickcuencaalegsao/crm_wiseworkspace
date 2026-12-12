@@ -675,7 +675,9 @@ const VISA_COUNTRIES: [VisaCountry; 5] = [
     VisaCountry {
         name: "Japan",
         color: "#1c2a5e", // --chart-navy / --navy-deep
-        monthly: [6.0, 7.0, 6.0, 8.0, 7.0, 9.0, 8.0, 10.0, 9.0, 11.0, 10.0, 10.0],
+        monthly: [
+            6.0, 7.0, 6.0, 8.0, 7.0, 9.0, 8.0, 10.0, 9.0, 11.0, 10.0, 10.0,
+        ],
     },
 ];
 
@@ -1404,8 +1406,12 @@ fn deck_position(index: usize, active_index: usize, count: usize) -> usize {
 /// order. The order loops: after the last card comes the first one.
 fn neighbour_card(order: &[&'static str], id: &str, step: i64) -> Option<&'static str> {
     let count: i64 = order.len() as i64;
-    let index: i64 = order.iter().position(|current: &&str| -> bool { *current == id })? as i64;
-    order.get((index + step).rem_euclid(count) as usize).copied()
+    let index: i64 = order
+        .iter()
+        .position(|current: &&str| -> bool { *current == id })? as i64;
+    order
+        .get((index + step).rem_euclid(count) as usize)
+        .copied()
 }
 
 /// Forgets the swipe in progress, so the card springs back to its place.
@@ -1601,8 +1607,10 @@ pub fn Dashboard() -> Element {
     } else {
         String::new()
     };
-    let funnel_footer_note: String =
-        format!("Percents of {} new leads", format_compact_number(funnel_new));
+    let funnel_footer_note: String = format!(
+        "Percents of {} new leads",
+        format_compact_number(funnel_new)
+    );
 
     // Recent Leads and Conversions by Agent (SAMPLE DATA). Source name and color
     // come from LEAD_SOURCES so they always match the New Leads by Source chart;
@@ -1660,13 +1668,14 @@ pub fn Dashboard() -> Element {
         "var(--chart-orange)",
         ACTIVE_APPLICATIONS_TREND.to_vec(),
     )];
-    let top_stage: Option<&ApplicationStage> = APPLICATION_STAGES.iter().max_by(
-        |a: &&ApplicationStage, b: &&ApplicationStage| {
-            a.count
-                .partial_cmp(&b.count)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        },
-    );
+    let top_stage: Option<&ApplicationStage> =
+        APPLICATION_STAGES
+            .iter()
+            .max_by(|a: &&ApplicationStage, b: &&ApplicationStage| {
+                a.count
+                    .partial_cmp(&b.count)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
     let stage_footer: String = match top_stage {
         Some(s) if stage_total > 0.0 => format!(
             "{} holds {:.0}% of active volume",
@@ -1679,10 +1688,7 @@ pub fn Dashboard() -> Element {
         "Percents of {} active applications",
         format_compact_number(stage_total)
     );
-    let last_apps: f64 = ACTIVE_APPLICATIONS_TREND
-        .last()
-        .copied()
-        .unwrap_or(0.0);
+    let last_apps: f64 = ACTIVE_APPLICATIONS_TREND.last().copied().unwrap_or(0.0);
     let prev_apps: f64 = if ACTIVE_APPLICATIONS_TREND.len() >= 2 {
         ACTIVE_APPLICATIONS_TREND[ACTIVE_APPLICATIONS_TREND.len() - 2]
     } else {
@@ -1761,10 +1767,7 @@ pub fn Dashboard() -> Element {
     let approved_footer: String = if approved_change_pct >= 0.0 {
         format!("Trending up by {approved_change_pct:.1}% this month")
     } else {
-        format!(
-            "Trending down by {:.1}% this month",
-            -approved_change_pct
-        )
+        format!("Trending down by {:.1}% this month", -approved_change_pct)
     };
     let approved_footer_icon: &'static str = if approved_change_pct >= 0.0 {
         icons::TRENDING_UP
@@ -1899,10 +1902,7 @@ pub fn Dashboard() -> Element {
         0.0
     };
     let log_footer: String = if errors_change_pct <= 0.0 {
-        format!(
-            "Errors down by {:.1}% this month",
-            -errors_change_pct
-        )
+        format!("Errors down by {:.1}% this month", -errors_change_pct)
     } else {
         format!("Errors up by {errors_change_pct:.1}% this month")
     };
@@ -1930,9 +1930,7 @@ pub fn Dashboard() -> Element {
 
     let health_segments: Vec<RadialSegment> = HEALTH_SEGMENTS
         .iter()
-        .map(|s: &HealthSegment| -> RadialSegment {
-            RadialSegment::new(s.name, s.value, s.color)
-        })
+        .map(|s: &HealthSegment| -> RadialSegment { RadialSegment::new(s.name, s.value, s.color) })
         .collect();
     let health_total: f64 = HEALTH_SEGMENTS
         .iter()
@@ -1954,9 +1952,7 @@ pub fn Dashboard() -> Element {
         ),
         _ => String::new(),
     };
-    let health_footer_note: String = format!(
-        "Segments sum to {health_total:.1}% uptime"
-    );
+    let health_footer_note: String = format!("Segments sum to {health_total:.1}% uptime");
 
     let system_logs: Vec<SystemLog> = SAMPLE_SYSTEM_LOGS
         .iter()

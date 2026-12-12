@@ -1,5 +1,8 @@
 COMPOSE := docker compose -f infra/docker-compose.yaml -f infra/docker-compose.tunnel.yaml
 
+API_IMAGE ?= crm-api:dev
+WEB_IMAGE ?= crm-web:dev
+
 # ---------- Cloudflare tunnel ----------
 # Named tunnel if [cloudflare] tunnel_token is set in config.toml, otherwise a free quick tunnel (random trycloudflare.com URL)
 TUNNEL_TOKEN   := $(shell awk '/^\[/{s=($$0=="[cloudflare]");next} s && $$1=="tunnel_token"{sub(/^[^=]*=[ \t]*"/,"");sub(/".*$$/,"");print;exit}' config.toml 2>/dev/null)
@@ -7,16 +10,19 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help check-config run docker-rebuild down logs ps tunnel-url
+.PHONY: help check-config run docker-rebuild down logs ps tunnel-url docker-clean docker-clean-all clean
 
 help:
-	@echo "make run                 - full Docker stack + Cloudflare tunnel (WASM rebuild on frontend changes)"
+	@echo "make run                 - rebuild changed images and start, with Cloudflare tunnel (fast)"
 	@echo "make docker-rebuild      - stop, rebuild from scratch with no cache, start (slow)"
-	@echo "make down                - stop containers (keeps images and build cache)"
+	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
 	@echo "make ps                  - show container status"
 	@echo "make tunnel-url          - show the public tunnel URL"
-	@echo "make run-local           - fast UI loop: API + dx serve on Mac, DB/Redis in Docker"
+	@echo "make docker-clean        - stop containers and delete the CRM images (keeps DB data)"
+	@echo "make docker-clean-all    - same, plus delete DB/Redis/tunnel volumes (DESTRUCTIVE)"
+	@echo "make clean               - delete the Rust target/ folder"
+	@echo "make run-local           - API + frontend on your Mac, DB/Redis in Docker"
 	@echo "make local-down          - stop the local DB/Redis containers"
 	@echo "make add-icon <name...>  - download Lucide icons, e.g. make add-icon eye eye-off"
 
@@ -45,17 +51,31 @@ else
 	@echo "Public at your Cloudflare named tunnel hostname"
 endif
 
-# Stop containers only. Keep images and BuildKit cache (including the /dxtools
-# mount) so the next `make run` reuses cargo-chef layers and dx's downloaded tools.
-# Use `make docker-rebuild` for a from-scratch build.
 down:
-	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans
+	$(COMPOSE) $(ALL_PROFILES) down
 
 logs:
 	$(COMPOSE) $(ALL_PROFILES) logs -f
 
 ps:
 	$(COMPOSE) $(ALL_PROFILES) ps
+
+# ---------- cleanup ----------
+# Stop containers and delete the CRM images (keeps the database volumes)
+docker-clean:
+	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans
+	-docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
+	docker image prune -f
+
+# Same, plus wipe Postgres/Redis data and the tunnel volume (DESTRUCTIVE)
+docker-clean-all:
+	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans --volumes
+	-docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
+	docker image prune -f
+
+# Delete the Rust target/ folder
+clean:
+	cargo clean
 
 # ---------- local (no Docker for api/frontend, no tunnel) ----------
 LOCAL_COMPOSE = CONFIG_FILE=../config.local.toml docker compose -p crm-local -f infra/docker-compose.yaml -f infra/docker-compose.local.yaml

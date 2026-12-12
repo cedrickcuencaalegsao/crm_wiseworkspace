@@ -4,8 +4,7 @@ mod routes;
 mod views;
 
 use assets::{
-    DESIGN_CSS, FAVICON, INTER_BOLD, INTER_BOLD_ITALIC, INTER_MEDIUM, INTER_REGULAR,
-    INTER_SEMIBOLD,
+    DESIGN_CSS, FAVICON, INTER_BOLD, INTER_BOLD_ITALIC, INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD,
 };
 use dioxus::prelude::*;
 use routes::Route;

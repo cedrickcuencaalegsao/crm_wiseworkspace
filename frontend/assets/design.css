@@ -180,6 +180,7 @@
   --sidebar-hover: var(--white-a08);
   --shell-bg: #e6e9f0;
   --panel-bg: #f1f3f8;
+  --shell-bar-h: 72px; /* height of the top bar and of the logo box beside it */
   --nav-subicon: #aab4d8;
   --scrim-bg: rgba(7, 15, 51, 0.55);
   --on-dark-muted: #c3cbe6;
@@ -281,6 +282,8 @@ body {
 }
 .rail-btn:focus-visible,
 .round-btn:focus-visible,
+.shell-user:focus-visible,
+.shell-search-filter:focus-visible,
 .nav-link:focus-visible,
 .shell-drawer-close:focus-visible,
 .stat-deck-dot:focus-visible,
@@ -346,19 +349,18 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   min-width: 0;
-  min-height: 96px;
-  padding: var(--space-4);
+  height: var(--shell-bar-h); /* lines up with the topbar */
+  padding: var(--space-2h) var(--space-4);
   overflow: hidden;
-  border-radius: var(--radius-xl);
-  background: var(--white-a06);
-  border: 1px solid var(--white-a08);
 }
 .shell-brand-logo {
   display: block;
-  width: 70%;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
-  height: auto;
+  height: 100%;
   margin: auto;
   object-fit: contain;
 }
@@ -369,28 +371,32 @@ body {
   padding-right: 2px;
 }
 
-/* Main panel: topbar + scrolling content */
+/* Main column: the topbar sits on the navy frame, the light panel (.shell-content) below it */
 .shell-main {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
-  border-radius: var(--radius-2xl);
-  background: var(--panel-bg);
 }
+/* Topbar look: see 5.6 */
 .shell-topbar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  height: var(--shell-bar-h);
+  margin-bottom: var(--space-2h);
+  padding: 0 var(--space-1);
 }
-/* Scrolls the page: rendered as a ScrollArea (5.16) */
+/* The light rounded panel that holds the page */
 .shell-content {
   flex: 1;
   min-height: 0;
-  padding: var(--space-2) var(--space-5) var(--space-5);
+  overflow: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-2xl);
+  background: var(--panel-bg);
 }
 /* Click-away layer behind the drawer; only shown on small screens (7.2) */
 .shell-scrim {
@@ -1306,11 +1312,13 @@ body {
   gap: var(--space-2);
   margin-left: auto;
 }
-/* Search box: not used by any Rust view today (the greeting replaced it); kept for later */
+/* ---------- 5.6 Topbar (on the navy frame: search, date range, bell, user) ---------- */
+/* Search field with a filter button at its right end */
 .shell-search {
   position: relative;
   display: block;
-  flex: 0 1 50%;
+  flex: 1 1 auto;
+  max-width: 440px;
   min-width: 0;
 }
 .shell-search-icon {
@@ -1318,26 +1326,171 @@ body {
   top: 50%;
   left: 14px;
   display: inline-flex;
-  color: var(--muted);
+  color: var(--on-dark-muted);
   transform: translateY(-50%);
   pointer-events: none;
 }
 .shell-search input {
   width: 100%;
-  height: 38px;
-  padding: 0 var(--space-4) 0 40px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--white);
-  color: var(--navy);
+  height: 42px;
+  padding: 0 52px 0 42px;
+  border: 1px solid var(--white-a10);
+  border-radius: var(--radius-xl);
+  background: var(--white-a08);
+  color: var(--white);
   font-family: var(--font);
   font-size: var(--fs-md);
   transition:
+    background-color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
 }
 .shell-search input::placeholder {
-  color: var(--muted);
+  color: var(--on-dark-muted);
+  opacity: 0.8;
+}
+.shell-search input:hover {
+  background: var(--white-a10);
+}
+.shell-topbar .shell-search input:focus {
+  border-color: var(--blue-light);
+  background: var(--white-a10);
+}
+.shell-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.shell-search-filter {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--on-dark-muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.shell-search-filter:hover {
+  background: var(--white-a14);
+  color: var(--white);
+}
+
+/* Right side: date range, bell, messages, help, user */
+.shell-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2h);
+  margin-left: auto;
+}
+.shell-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 42px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--white-a10);
+  border-radius: var(--radius-xl);
+  background: var(--white-a08);
+  color: var(--sidebar-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+.shell-pill .icon {
+  color: var(--on-dark-muted);
+}
+
+/* Round buttons on the dark bar (the base look is in 5.4) */
+.shell-topbar .round-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-color: var(--white-a10);
+  background: var(--white-a08);
+  color: var(--sidebar-text);
+}
+.shell-topbar .round-btn:hover {
+  border-color: var(--white-a25);
+  background: var(--white-a14);
+  color: var(--white);
+}
+/* Unread dot on the bell */
+.shell-bell {
+  position: relative;
+}
+.shell-bell-dot {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-circle);
+  background: var(--orange);
+  box-shadow: 0 0 0 2px var(--navy-deep);
+}
+
+/* User block: avatar, name, role, chevron */
+.shell-user {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2h);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--on-dark-muted);
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.shell-user:hover {
+  background: var(--white-a08);
+  color: var(--white);
+}
+.shell-user-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--white-a20);
+  border-radius: var(--radius-circle);
+  background: var(--blue);
+  color: var(--white);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.02em;
+}
+.shell-user-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.25;
+}
+.shell-user-name {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
+  color: var(--white);
+  white-space: nowrap;
+}
+.shell-user-role {
+  font-size: var(--fs-xs);
+  color: var(--on-dark-muted);
+  white-space: nowrap;
 }
 
 /* ---------- 5.7 Owly speech bubble (auth pages) ---------- */
@@ -2967,13 +3120,13 @@ html::-webkit-scrollbar-thumb:hover,
   animation-delay: 0.35s;
 }
 .shell-actions .round-btn:nth-child(2) {
-  animation-delay: 0.4s;
+  animation-delay: 0.35s;
 }
 .shell-actions .round-btn:nth-child(3) {
-  animation-delay: 0.45s;
+  animation-delay: 0.4s;
 }
 .shell-actions .round-btn:nth-child(4) {
-  animation-delay: 0.5s;
+  animation-delay: 0.45s;
 }
 
 /* Page content fades up (runs again on every page) */
@@ -3002,13 +3155,15 @@ html::-webkit-scrollbar-thumb:hover,
   animation: area-chart-fade 0.9s ease-out var(--line-delay, 0.2s) both;
 }
 .bar-chart-bar {
-  animation: bar-chart-grow 0.7s var(--ease-settle, ease-out) var(--bar-delay, 0.15s) both;
+  animation: bar-chart-grow 0.7s var(--ease-settle, ease-out)
+    var(--bar-delay, 0.15s) both;
 }
 /* Radial chart: rings sweep in clockwise, outer ring first (--ring-delay is set
    inline by Rust); the center total and each legend row fade up alongside. */
 .radial-chart-arc {
   stroke-dasharray: 1;
-  animation: radial-chart-draw 0.9s var(--ease-settle) var(--ring-delay, 0.15s) both;
+  animation: radial-chart-draw 0.9s var(--ease-settle) var(--ring-delay, 0.15s)
+    both;
 }
 .radial-chart-center {
   animation: radial-chart-in 0.5s ease-out 0.35s both;
@@ -3066,14 +3221,20 @@ html::-webkit-scrollbar-thumb:hover,
     padding: 0;
     border-radius: 0;
   }
-  .shell-main {
-    border-radius: 0;
+  :root {
+    --shell-bar-h: 60px;
   }
+  /* The navy frame fills the screen, so the topbar needs its own side padding */
+  .shell-topbar {
+    padding: 0 var(--space-3);
+  }
+  .shell-content {
+    padding: var(--space-4);
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+  }
+
   .shell-menu-btn {
     display: inline-flex;
-  }
-  .shell-search {
-    flex: 1 1 auto;
   }
 
   .shell-sidebar {
@@ -3120,10 +3281,16 @@ html::-webkit-scrollbar-thumb:hover,
      changes the active card (dashboard.rs), which changes every --deck-pos, and
      the normal .stat-card transition moves the cards to their new places. */
   .stat-grid {
-    --deck-peek: var(--space-2h); /* how far each card shows below the one above */
-    --deck-park: calc(-100% - var(--space-7)); /* just past the left screen edge */
+    --deck-peek: var(
+      --space-2h
+    ); /* how far each card shows below the one above */
+    --deck-park: calc(
+      -100% - var(--space-7)
+    ); /* just past the left screen edge */
     grid-template-columns: minmax(0, 1fr);
-    padding-bottom: calc(var(--deck-peek) * 2); /* room for the two peeking cards */
+    padding-bottom: calc(
+      var(--deck-peek) * 2
+    ); /* room for the two peeking cards */
     isolation: isolate; /* the card z-indexes stay inside the deck */
     touch-action: pan-y; /* sideways moves are ours; the page keeps its up/down scroll */
     -webkit-user-select: none;
@@ -3134,8 +3301,9 @@ html::-webkit-scrollbar-thumb:hover,
     grid-area: 1 / 1;
     z-index: calc(10 - var(--deck-pos, 0));
     transform-origin: center bottom;
-    transform: translateX(0) translateY(calc(var(--deck-pos, 0) * var(--deck-peek)))
-      rotate(0deg) scale(calc(1 - var(--deck-pos, 0) * 0.05));
+    transform: translateX(0)
+      translateY(calc(var(--deck-pos, 0) * var(--deck-peek))) rotate(0deg)
+      scale(calc(1 - var(--deck-pos, 0) * 0.05));
   }
   /* Only the front card can be touched */
   .stat-grid .stat-card:not(.is-deck-front) {
@@ -3160,14 +3328,14 @@ html::-webkit-scrollbar-thumb:hover,
     cursor: grabbing;
   }
   .stat-grid.is-swiping-left .stat-card.is-deck-front {
-    transform: translateX(var(--deck-drag, 0px)) translateY(0) rotate(var(--deck-tilt, 0deg))
-      scale(1);
+    transform: translateX(var(--deck-drag, 0px)) translateY(0)
+      rotate(var(--deck-tilt, 0deg)) scale(1);
     transition: none;
   }
   .stat-grid.is-swiping-right .stat-card.is-deck-last {
     opacity: 1;
-    transform: translateX(calc(var(--deck-park) + var(--deck-drag, 0px))) translateY(0)
-      rotate(-6deg) scale(1);
+    transform: translateX(calc(var(--deck-park) + var(--deck-drag, 0px)))
+      translateY(0) rotate(-6deg) scale(1);
     transition: none;
   }
 
@@ -3196,13 +3364,29 @@ html::-webkit-scrollbar-thumb:hover,
   }
 }
 
-@media (max-width: 520px) {
-  .shell-actions .round-btn:nth-child(2),
-  .shell-actions .round-btn:nth-child(3) {
+/* Narrow: the date range goes first */
+@media (max-width: 760px) {
+  .shell-pill {
     display: none;
   }
-  .shell-greeting-sub {
+}
+
+/* Small: the user block keeps only the avatar */
+@media (max-width: 640px) {
+  .shell-user-text,
+  .shell-user > .icon {
     display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  /* messages and help */
+  .shell-actions .round-btn:nth-child(3),
+  .shell-actions .round-btn:nth-child(4) {
+    display: none;
+  }
+  .shell-content {
+    padding: var(--space-3);
   }
 }
 
@@ -3280,6 +3464,8 @@ html::-webkit-scrollbar-thumb:hover,
   .nav-chevron,
   .nav-subicon,
   .round-btn,
+  .shell-user,
+  .shell-search-filter,
   .shell-search input,
   .shell-sidebar,
   .shell-scrim,

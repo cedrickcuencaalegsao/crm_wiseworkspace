@@ -50,7 +50,9 @@ const STATS: &[StatDef] = &[
         change: "+2.6% from last month",
         icon: icons::BADGE_CHECK,
         accent: StatAccent::Teal,
-        data: &[26.0, 27.2, 26.8, 28.1, 28.9, 29.0, 29.6, 30.1, 30.4, 30.8, 28.8, 31.4],
+        data: &[
+            26.0, 27.2, 26.8, 28.1, 28.9, 29.0, 29.6, 30.1, 30.4, 30.8, 28.8, 31.4,
+        ],
     },
     StatDef {
         id: "open-pipeline",
@@ -59,7 +61,9 @@ const STATS: &[StatDef] = &[
         change: "+11.3% from last month",
         icon: icons::BRIEFCASE,
         accent: StatAccent::Orange,
-        data: &[42.0, 44.5, 46.0, 47.2, 49.0, 51.5, 53.0, 55.0, 56.8, 58.2, 56.1, 62.5],
+        data: &[
+            42.0, 44.5, 46.0, 47.2, 49.0, 51.5, 53.0, 55.0, 56.8, 58.2, 56.1, 62.5,
+        ],
     },
     StatDef {
         id: "avg-deal-size",
@@ -68,7 +72,9 @@ const STATS: &[StatDef] = &[
         change: "+6.1% from last month",
         icon: icons::TRENDING_UP,
         accent: StatAccent::Purple,
-        data: &[1.9, 2.0, 2.05, 2.1, 2.15, 2.2, 2.25, 2.3, 2.32, 2.35, 2.32, 2.46],
+        data: &[
+            1.9, 2.0, 2.05, 2.1, 2.15, 2.2, 2.25, 2.3, 2.32, 2.35, 2.32, 2.46,
+        ],
     },
 ];
 
@@ -626,8 +632,12 @@ fn deck_position(index: usize, active_index: usize, count: usize) -> usize {
 
 fn neighbour_card(order: &[&'static str], id: &str, step: i64) -> Option<&'static str> {
     let count: i64 = order.len() as i64;
-    let index: i64 = order.iter().position(|current: &&str| -> bool { *current == id })? as i64;
-    order.get((index + step).rem_euclid(count) as usize).copied()
+    let index: i64 = order
+        .iter()
+        .position(|current: &&str| -> bool { *current == id })? as i64;
+    order
+        .get((index + step).rem_euclid(count) as usize)
+        .copied()
 }
 
 fn reset_swipe(mut start_x: Signal<Option<f64>>, mut dx: Signal<f64>) {
@@ -720,8 +730,7 @@ pub fn SalesDashboard() -> Element {
     )];
     let money_axis: Callback<f64, String> =
         Callback::new(|v: f64| -> String { format_compact_currency(v) });
-    let money_tip: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_currency(v) });
+    let money_tip: Callback<f64, String> = Callback::new(|v: f64| -> String { format_currency(v) });
 
     let deals: Vec<Transaction> = SAMPLE_DEALS
         .iter()
@@ -812,9 +821,7 @@ pub fn SalesDashboard() -> Element {
     };
     let funnel_stages: Vec<FunnelStage> = WIN_STAGES
         .iter()
-        .map(|s: &WinStage| -> FunnelStage {
-            FunnelStage::new(s.name, s.step, s.count, s.color)
-        })
+        .map(|s: &WinStage| -> FunnelStage { FunnelStage::new(s.name, s.step, s.count, s.color) })
         .collect();
     let funnel_new: f64 = WIN_STAGES
         .first()
@@ -871,17 +878,16 @@ pub fn SalesDashboard() -> Element {
         .sum();
     let pipeline_segments: Vec<RadialSegment> = PIPELINE_STAGES
         .iter()
-        .map(|s: &PipelineStage| -> RadialSegment {
-            RadialSegment::new(s.name, s.value, s.color)
-        })
+        .map(|s: &PipelineStage| -> RadialSegment { RadialSegment::new(s.name, s.value, s.color) })
         .collect();
-    let top_pipeline: Option<&PipelineStage> = PIPELINE_STAGES.iter().max_by(
-        |a: &&PipelineStage, b: &&PipelineStage| {
-            a.value
-                .partial_cmp(&b.value)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        },
-    );
+    let top_pipeline: Option<&PipelineStage> =
+        PIPELINE_STAGES
+            .iter()
+            .max_by(|a: &&PipelineStage, b: &&PipelineStage| {
+                a.value
+                    .partial_cmp(&b.value)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
     let pipeline_radial_footer: String = match top_pipeline {
         Some(s) if pipeline_total > 0.0 => format!(
             "{} holds {:.0}% of open pipeline",

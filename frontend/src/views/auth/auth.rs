@@ -427,7 +427,9 @@ pub fn ForgetPassword() -> Element {
 
         if MOCK_AUTH_BACKEND {
             remember_reset_email(&email_val);
-            nav.push(Route::ConfirmOTP { token: email_hash(&email_val) });
+            nav.push(Route::ConfirmOTP {
+                token: email_hash(&email_val),
+            });
             return;
         }
 
@@ -447,7 +449,9 @@ pub fn ForgetPassword() -> Element {
                 Ok(r) if r.status().is_success() => {
                     loading.set(false);
                     remember_reset_email(&email_val);
-                    nav.push(Route::ConfirmOTP { token: email_hash(&email_val) });
+                    nav.push(Route::ConfirmOTP {
+                        token: email_hash(&email_val),
+                    });
                     return;
                 }
                 Ok(r) => owly.error(format!("Request failed ({}).", r.status())),

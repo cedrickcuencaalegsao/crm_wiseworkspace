@@ -44,3 +44,4 @@ pub const TRENDING_DOWN: &str = include_str!("../../../assets/icons/trending-dow
 pub const BADGE_CHECK: &str = include_str!("../../../assets/icons/badge-check.svg");
 pub const MEGAPHONE: &str = include_str!("../../../assets/icons/megaphone.svg");
 pub const ACTIVITY: &str = include_str!("../../../assets/icons/activity.svg");
+pub const SLIDERS_HORIZONTAL: &str = include_str!("../../../assets/icons/sliders-horizontal.svg");
