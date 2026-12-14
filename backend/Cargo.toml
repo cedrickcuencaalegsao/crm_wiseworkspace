@@ -16,10 +16,11 @@ name = "seed"
 path = "database/seeds/seeds.rs"
 
 [dependencies]
+api = { path = "crates/api" }
 axum = "0.8"
 argon2 = "0.5"
+auth = { path = "crates/auth" }
 tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.7.1", features = ["trace", "request-id"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 serde = { version = "1", features = ["derive"] }

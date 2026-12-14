@@ -1,3 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["backend", "frontend", "shared"]
+members = [
+    "backend",
+    "backend/crates/api",
+    "backend/crates/auth",
+    "backend/crates/shared_kernel",
+    "frontend",
+    "shared",
+]
