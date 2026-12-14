@@ -1,7 +1,9 @@
+mod access;
 mod assets;
 mod components;
 mod hooks;
 mod routes;
+mod state;
 mod views;
 
 use assets::{
@@ -11,6 +13,7 @@ use dioxus::prelude::*;
 use hooks::use_auth::use_auth_provider;
 use routes::Route;
 use shared::APP_NAME;
+use state::use_workspace_provider;
 
 fn main() {
     launch(App);
@@ -42,6 +45,7 @@ fn font_faces() -> String {
 fn App() -> Element {
     let fonts = font_faces();
     use_auth_provider();
+    use_workspace_provider();
 
     rsx! {
         document::Title { "{APP_NAME}" }

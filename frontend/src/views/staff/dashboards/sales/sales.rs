@@ -1,6 +1,10 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
+use crate::access::use_access;
+use crate::state::use_workspace;
+use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
+
 use crate::components::area_chart::AreaChart;
 use crate::components::bar_chart::BarChart;
 use crate::components::funnel_chart::{FunnelChart, FunnelStage};
@@ -999,6 +1003,8 @@ pub fn SalesDashboard() -> Element {
         format_currency(AVG_DEAL_BY_PRODUCT[top_avg_idx])
     );
 
+    let work = DepartmentWork::sales(&use_workspace().snapshot(), use_access().sales_manager);
+
     rsx! {
         section { class: "page page--sales",
             div { class: "page-header",
@@ -1342,6 +1348,7 @@ pub fn SalesDashboard() -> Element {
                     }
                 }
             }
+            DepartmentPortal { work }
         }
     }
 }

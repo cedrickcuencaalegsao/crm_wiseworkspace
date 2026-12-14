@@ -1,0 +1,175 @@
+use crate::hooks::use_auth::use_auth;
+use crate::routes::Route;
+
+/// Where a signed-in account starts. Overview is the admin company dashboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Home {
+    Overview,
+    Marketing,
+    Sales,
+    Finance,
+    Documentation,
+}
+
+/// Departments a staff account can open. Admin is a role, not a department.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Access {
+    pub marketing: bool,
+    pub sales: bool,
+    pub finance: bool,
+    pub documentation: bool,
+    pub admin: bool,
+    /// Reassign, proposal approval, and team rankings.
+    pub sales_manager: bool,
+    pub signed_in: bool,
+    home: Home,
+}
+
+impl Access {
+    pub fn from_session(session: Option<&crate::hooks::use_auth::Session>) -> Self {
+        let Some(session) = session else {
+            return Self {
+                marketing: true,
+                sales: true,
+                finance: true,
+                documentation: true,
+                admin: true,
+                sales_manager: true,
+                signed_in: false,
+                home: Home::Overview,
+            };
+        };
+        let roles: Vec<&str> = session
+            .staff
+            .assignments
+            .iter()
+            .map(|a| a.role.as_str())
+            .collect();
+        if session.staff.audience == "admin" || roles.iter().any(|r| *r == "admin") {
+            return Self {
+                marketing: true,
+                sales: true,
+                finance: true,
+                documentation: true,
+                admin: true,
+                sales_manager: true,
+                signed_in: true,
+                home: Home::Overview,
+            };
+        }
+        let mut access = Self {
+            marketing: false,
+            sales: false,
+            finance: false,
+            documentation: false,
+            admin: false,
+            sales_manager: false,
+            signed_in: true,
+            home: home_for(session),
+        };
+        for role in roles {
+            match role {
+                "marketing_officer" => access.marketing = true,
+                "sales_manager" => {
+                    access.sales = true;
+                    access.sales_manager = true;
+                }
+                "case_officer" => access.sales = true,
+                "accountant" => access.finance = true,
+                "documentation_officer" => access.documentation = true,
+                _ => {}
+            }
+        }
+        access
+    }
+
+    /// Company overview for admin and for click-through with no session.
+    /// A department assignment opens that department instead. The primary
+    /// assignment wins when a person belongs to more than one.
+    pub fn home(&self) -> Route {
+        match self.home {
+            Home::Overview => Route::Dashboard {},
+            Home::Marketing => Route::MarketingDashboard {},
+            Home::Sales => Route::SalesDashboard {},
+            Home::Finance => Route::FinanceDashboard {},
+            Home::Documentation => Route::DocumentationDashboard {},
+        }
+    }
+
+    pub fn allows(&self, route: &Route) -> bool {
+        match route {
+            Route::Dashboard {} => !self.signed_in || self.admin || self.home == Home::Overview,
+            Route::Notifications {}
+            | Route::Tasks {}
+            | Route::Calendar {}
+            | Route::Chats {}
+            | Route::Security {} => true,
+            Route::MarketingDashboard {}
+            | Route::MarketingLeads {}
+            | Route::MarketingLead { .. }
+            | Route::MarketingEvents {}
+            | Route::MarketingEvent { .. }
+            | Route::MarketingFsw {}
+            | Route::MarketingForms {} => self.marketing,
+            Route::SalesDashboard {}
+            | Route::SalesLeads {}
+            | Route::SalesLead { .. }
+            | Route::SalesPipeline {}
+            | Route::SalesClients {}
+            | Route::SalesClient { .. }
+            | Route::SalesProposals {}
+            | Route::SalesProposal { .. }
+            | Route::SalesAppointments {}
+            | Route::SalesFollowUps {}
+            | Route::SalesLookups {} => self.sales,
+            Route::SalesApprovals {} | Route::SalesRankings {} => self.sales && self.sales_manager,
+            Route::FinanceDashboard {}
+            | Route::FinanceClients {}
+            | Route::FinancePayments {}
+            | Route::FinanceContracts {}
+            | Route::FinanceInvoices {}
+            | Route::FinanceRenewals {}
+            | Route::FinanceReports {} => self.finance,
+            Route::DocumentationDashboard {}
+            | Route::DocumentationClients {}
+            | Route::DocumentationClient { .. }
+            | Route::DocumentationDocuments {}
+            | Route::DocumentationStages {}
+            | Route::DocumentationReminders {} => self.documentation,
+            Route::SystemDashboard {}
+            | Route::AdminHome {}
+            | Route::AdminMasterlists {}
+            | Route::AdminUsers {}
+            | Route::AdminPackages {}
+            | Route::AdminRecords {}
+            | Route::AdminAudit {}
+            | Route::AdminArchive {}
+            | Route::AdminBackups {}
+            | Route::AdminErrors {}
+            | Route::AdminWorkflows {}
+            | Route::AdminApi {} => self.admin,
+            _ => true,
+        }
+    }
+}
+
+/// Primary assignment first, then the rest in the order they were stored.
+fn home_for(session: &crate::hooks::use_auth::Session) -> Home {
+    let mut ordered: Vec<_> = session.staff.assignments.iter().collect();
+    ordered.sort_by_key(|assignment| !assignment.is_primary);
+    for assignment in ordered {
+        match assignment.role.as_str() {
+            "marketing_officer" => return Home::Marketing,
+            "sales_manager" | "case_officer" => return Home::Sales,
+            "accountant" => return Home::Finance,
+            "documentation_officer" => return Home::Documentation,
+            _ => {}
+        }
+    }
+    Home::Overview
+}
+
+pub fn use_access() -> Access {
+    let auth = use_auth();
+    Access::from_session(auth.session().as_ref())
+}

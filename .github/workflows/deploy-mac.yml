@@ -1,0 +1,67 @@
+name: Deploy to Mac
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time. Never cancel a running deploy halfway through `docker compose up`.
+# Separate from deploy-wsl so this Mac and the WSL server do not queue behind each other.
+concurrency:
+  group: deploy-mac
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # mac-local is only on this Mac's runner. The WSL runner (linux, wsl-server) will not take this job.
+    # Push to main and manual runs only. No pull_request trigger, so a fork cannot execute here.
+    runs-on: [self-hosted, macOS, ARM64, mac-local]
+    timeout-minutes: 120 # first build on a cold cache takes ~40 min
+    env:
+      # Repo variable: absolute path of config.toml on this Mac, outside the runner workspace.
+      # Do not reuse CONFIG_FILE. That path is on the WSL server.
+      # Empty -> defaults to $HOME/crm/config.toml
+      CONFIG_FILE: ${{ vars.MAC_CONFIG_FILE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Docker Desktop must already be running. The runner service uses this user's socket.
+      - name: Check tools
+        run: |
+          docker info --format 'Docker {{.ServerVersion}}'
+          docker compose version
+          make --version | head -1
+
+      # config.toml is gitignored. `make init` keeps it outside the checkout so it survives every deploy.
+      # `make run` rebuilds changed images and restarts the stack (tunnel included) at http://localhost:8080.
+      # Migrations stay manual (`make docker-migrate`), same as the WSL deploy.
+      - name: Deploy
+        run: |
+          if [ -z "$CONFIG_FILE" ]; then unset CONFIG_FILE; fi
+          make init
+          make run
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://localhost:8080; then
+              echo "Web is up on http://localhost:8080"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Web did not respond on http://localhost:8080"
+          exit 1
+
+      - name: Container status
+        if: always()
+        run: make ps
+
+      - name: Tunnel URL
+        if: success()
+        run: make tunnel-url
+
+      # Dangling images only. Never prunes the build cache (slow network).
+      - name: Clean up old images
+        if: success()
+        run: docker image prune -f
