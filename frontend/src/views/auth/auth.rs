@@ -11,14 +11,17 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::hyperlink::Hyperlink;
 use crate::components::icons::{self, Icon};
 use crate::components::owly::use_owly;
+use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
 
 const OTP_LEN: usize = 6;
 const RESEND_SECONDS: u32 = 60;
 const MIN_PASSWORD_LEN: usize = 8;
 
-/// TEMP: skip the auth API until the backend has these endpoints.
-/// Set to false once they exist.
+/// TEMP: skip the auth API for flows the backend does not have yet
+/// (client login, request access, forgot password, OTP, reset).
+/// Every sign-in door tries the workspace login first. Staff and admin open
+/// `/dashboard`. A client account opens `/portal`.
 const MOCK_AUTH_BACKEND: bool = true;
 
 /// What Owly says once the new password is saved.
@@ -88,6 +91,30 @@ fn clear_reset_session() {
     }
 }
 
+/// Open the client portal when the email is not a workspace account.
+///
+/// `Ok` means the caller should go to `/portal`. While client login is mocked,
+/// any workspace 401 takes that path, including a mistyped staff password.
+async fn enter_client_portal(email: &str, password: &str) -> Result<(), String> {
+    if MOCK_AUTH_BACKEND {
+        let _ = (email, password);
+        return Ok(());
+    }
+
+    let response = reqwest::Client::new()
+        .post(api_url("/api/auth/client/login"))
+        .json(&json!({ "email": email, "password": password }))
+        .send()
+        .await;
+
+    match response {
+        Ok(body) if body.status().is_success() => Ok(()),
+        Ok(body) if body.status().as_u16() == 401 => Err("Invalid email or password.".to_owned()),
+        Ok(body) => Err(format!("Login failed ({}).", body.status())),
+        Err(_) => Err("Can't reach the server. Please try again.".to_owned()),
+    }
+}
+
 /// What Owly says after a request-access form goes through.
 fn request_sent_message(name: &str, email: &str) -> String {
     format!("Thanks, {name}! An administrator will review your request and email {email} once it's approved.")
@@ -104,6 +131,7 @@ pub fn AuthUI() -> Element {
     let mut show_password = use_signal(|| false);
     let mut loading = use_signal(|| false);
     let owly = use_owly();
+    let auth = use_auth();
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -125,36 +153,34 @@ pub fn AuthUI() -> Element {
         }
 
         owly.clear();
-
-        if MOCK_AUTH_BACKEND {
-            nav.replace(Route::Dashboard {});
-            return;
-        }
-
         loading.set(true);
 
+        let client_email = email_val.clone();
+        let client_password = password_val.clone();
+
         spawn(async move {
-            let res = reqwest::Client::new()
-                .post(api_url("/api/auth/login"))
-                .json(&json!({ "email": email_val, "password": password_val }))
-                .send()
-                .await;
-
-            match res {
-                Ok(r) if r.status().is_success() => {
-                    // TODO: store the session/token once the backend returns one.
+            match auth.sign_in(email_val, password_val).await {
+                Ok(session) => {
                     loading.set(false);
-                    nav.replace(Route::Dashboard {});
-                    return;
+                    nav.replace(session.home());
                 }
-                Ok(r) if r.status() == 401 => {
-                    owly.error("Invalid email or password.");
+                Err(err) if err.is_invalid_credentials() => {
+                    match enter_client_portal(&client_email, &client_password).await {
+                        Ok(()) => {
+                            loading.set(false);
+                            nav.replace(Route::ClientHome {});
+                        }
+                        Err(message) => {
+                            owly.error(message);
+                            loading.set(false);
+                        }
+                    }
                 }
-                Ok(r) => owly.error(format!("Login failed ({}).", r.status())),
-                Err(_) => owly.error("Can't reach the server. Please try again."),
+                Err(err) => {
+                    owly.error(err.message());
+                    loading.set(false);
+                }
             }
-
-            loading.set(false);
         });
     };
 
@@ -243,6 +269,7 @@ pub fn AdminAuth() -> Element {
     let mut show_password = use_signal(|| false);
     let mut loading = use_signal(|| false);
     let owly = use_owly();
+    let auth = use_auth();
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -264,36 +291,34 @@ pub fn AdminAuth() -> Element {
         }
 
         owly.clear();
-
-        if MOCK_AUTH_BACKEND {
-            nav.replace(Route::Dashboard {});
-            return;
-        }
-
         loading.set(true);
 
+        let client_email = email_val.clone();
+        let client_password = password_val.clone();
+
         spawn(async move {
-            let res = reqwest::Client::new()
-                .post(api_url("/api/auth/admin/login"))
-                .json(&json!({ "email": email_val, "password": password_val }))
-                .send()
-                .await;
-
-            match res {
-                Ok(r) if r.status().is_success() => {
-                    // TODO: store the session/token once the backend returns one.
+            match auth.sign_in(email_val, password_val).await {
+                Ok(session) => {
                     loading.set(false);
-                    nav.replace(Route::Dashboard {});
-                    return;
+                    nav.replace(session.home());
                 }
-                Ok(r) if r.status() == 401 => {
-                    owly.error("Invalid email or password.");
+                Err(err) if err.is_invalid_credentials() => {
+                    match enter_client_portal(&client_email, &client_password).await {
+                        Ok(()) => {
+                            loading.set(false);
+                            nav.replace(Route::ClientHome {});
+                        }
+                        Err(message) => {
+                            owly.error(message);
+                            loading.set(false);
+                        }
+                    }
                 }
-                Ok(r) => owly.error(format!("Login failed ({}).", r.status())),
-                Err(_) => owly.error("Can't reach the server. Please try again."),
+                Err(err) => {
+                    owly.error(err.message());
+                    loading.set(false);
+                }
             }
-
-            loading.set(false);
         });
     };
 
@@ -367,6 +392,7 @@ pub fn ClientAuth() -> Element {
     let mut show_password = use_signal(|| false);
     let mut loading = use_signal(|| false);
     let owly = use_owly();
+    let auth = use_auth();
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -388,36 +414,34 @@ pub fn ClientAuth() -> Element {
         }
 
         owly.clear();
-
-        if MOCK_AUTH_BACKEND {
-            nav.replace(Route::ClientHome {});
-            return;
-        }
-
         loading.set(true);
 
+        let client_email = email_val.clone();
+        let client_password = password_val.clone();
+
         spawn(async move {
-            let res = reqwest::Client::new()
-                .post(api_url("/api/auth/client/login"))
-                .json(&json!({ "email": email_val, "password": password_val }))
-                .send()
-                .await;
-
-            match res {
-                Ok(r) if r.status().is_success() => {
-                    // TODO: store the session/token once the backend returns one.
+            match auth.sign_in(email_val, password_val).await {
+                Ok(session) => {
                     loading.set(false);
-                    nav.replace(Route::ClientHome {});
-                    return;
+                    nav.replace(session.home());
                 }
-                Ok(r) if r.status() == 401 => {
-                    owly.error("Invalid email or password.");
+                Err(err) if err.is_invalid_credentials() => {
+                    match enter_client_portal(&client_email, &client_password).await {
+                        Ok(()) => {
+                            loading.set(false);
+                            nav.replace(Route::ClientHome {});
+                        }
+                        Err(message) => {
+                            owly.error(message);
+                            loading.set(false);
+                        }
+                    }
                 }
-                Ok(r) => owly.error(format!("Login failed ({}).", r.status())),
-                Err(_) => owly.error("Can't reach the server. Please try again."),
+                Err(err) => {
+                    owly.error(err.message());
+                    loading.set(false);
+                }
             }
-
-            loading.set(false);
         });
     };
 

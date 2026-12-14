@@ -1,0 +1,16 @@
+[package]
+name = "auth"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Domain code imports shared_kernel only. These crates are for application DTOs and infrastructure.
+shared_kernel = { path = "../shared_kernel" }
+argon2 = "0.5"
+jsonwebtoken = "9"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "uuid", "time", "derive"] }
+tokio = { version = "1", features = ["rt"] }
+tracing = "0.1"

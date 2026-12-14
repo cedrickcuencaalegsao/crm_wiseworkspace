@@ -1,0 +1,9 @@
+[package]
+name = "shared_kernel"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+thiserror = "2"
+time = "0.3"
+uuid = { version = "1", features = ["serde"] }

@@ -6,6 +6,7 @@ use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::Topbar;
+use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
 
 /// What Owly says above the form on each public page.
@@ -81,8 +82,20 @@ pub fn PublicLayout() -> Element {
 
 /// Layout for the signed-in client portal.
 /// Navy bar so the white company logo stays visible, then the page.
+/// A staff or admin session does not stay here; it is sent to `/dashboard`.
 #[component]
 pub fn PortalLayout() -> Element {
+    let auth = use_auth();
+    let nav = navigator();
+
+    use_effect(move || {
+        if let Some(session) = auth.session() {
+            if session.is_workspace() {
+                nav.replace(session.home());
+            }
+        }
+    });
+
     rsx! {
         div { class: "portal-layout",
             header { class: "portal-bar",

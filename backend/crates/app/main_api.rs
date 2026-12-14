@@ -1,33 +1,11 @@
 mod config;
 
-use axum::{
-    body::Body,
-    extract::State,
-    http::{Request, StatusCode},
-    routing::get,
-    Router,
-};
-use redis::aio::ConnectionManager;
-use sqlx::{
-    postgres::{PgConnectOptions, PgPoolOptions},
-    PgPool,
-};
-use std::{env, sync::Arc};
-use tower_http::{
-    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
-    trace::{DefaultOnResponse, TraceLayer},
-};
-use tracing::{error, info, info_span, Level};
-use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+use std::{env, net::SocketAddr, sync::Arc};
 
-// Everything here is either a connection or read-only config.
-// No per-instance data, so any instance can be stopped or restarted at any time.
-struct AppState {
-    app_name: String,
-    instance: String,
-    db: PgPool,
-    redis: ConnectionManager,
-}
+use redis::aio::ConnectionManager;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tracing::{error, info};
+use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
@@ -79,77 +57,25 @@ async fn main() {
         .await
         .expect("cannot connect to Redis");
 
-    let state = Arc::new(AppState {
+    let login = auth::StaffLogin::new(db.clone(), cfg.auth.jwt_secret.clone());
+
+    let state = Arc::new(api::ApiState {
         app_name: cfg.app.name.clone(),
         instance: env::var("INSTANCE_NAME").unwrap_or_else(|_| "local".into()),
         db,
         redis,
+        login,
     });
 
-    let app = Router::new()
-        .route("/api/hello", get(hello))
-        .route("/api/health", get(health))
-        .with_state(state)
-        .layer(PropagateRequestIdLayer::x_request_id())
-        .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(|req: &Request<Body>| {
-                    let request_id = req
-                        .headers()
-                        .get("x-request-id")
-                        .and_then(|v| v.to_str().ok())
-                        .unwrap_or("-");
-                    info_span!(
-                        "http_request",
-                        method = %req.method(),
-                        path = %req.uri().path(),
-                        request_id = %request_id,
-                    )
-                })
-                .on_response(DefaultOnResponse::new().level(Level::INFO)),
-        )
-        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid));
+    let app = api::middleware::guard(api::rest::router()).with_state(state);
 
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
     info!(%addr, "API listening");
-    axum::serve(listener, app).await.unwrap();
-}
-
-/// The counter lives in Redis, so api1 and api2 share it.
-async fn hello(State(s): State<Arc<AppState>>) -> Result<String, StatusCode> {
-    let mut redis = s.redis.clone();
-    let hits: i64 = redis::cmd("INCR")
-        .arg("hello:hits")
-        .query_async(&mut redis)
-        .await
-        .map_err(|e| {
-            error!(error = %e, "redis INCR failed");
-            StatusCode::SERVICE_UNAVAILABLE
-        })?;
-
-    info!(instance = %s.instance, hits, "handling hello");
-    Ok(format!(
-        "Hello World from {} (served by {}, total hits across all instances: {})",
-        s.app_name, s.instance, hits
-    ))
-}
-
-/// Healthy only if both databases answer.
-async fn health(State(s): State<Arc<AppState>>) -> Result<&'static str, StatusCode> {
-    sqlx::query("SELECT 1").execute(&s.db).await.map_err(|e| {
-        error!(error = %e, "postgres health check failed");
-        StatusCode::SERVICE_UNAVAILABLE
-    })?;
-
-    let mut redis = s.redis.clone();
-    let _: String = redis::cmd("PING")
-        .query_async(&mut redis)
-        .await
-        .map_err(|e| {
-            error!(error = %e, "redis health check failed");
-            StatusCode::SERVICE_UNAVAILABLE
-        })?;
-
-    Ok("ok")
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap();
 }

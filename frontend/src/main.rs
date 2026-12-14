@@ -1,5 +1,6 @@
 mod assets;
 mod components;
+mod hooks;
 mod routes;
 mod views;
 
@@ -7,6 +8,7 @@ use assets::{
     DESIGN_CSS, FAVICON, INTER_BOLD, INTER_BOLD_ITALIC, INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD,
 };
 use dioxus::prelude::*;
+use hooks::use_auth::use_auth_provider;
 use routes::Route;
 use shared::APP_NAME;
 
@@ -39,6 +41,7 @@ fn font_faces() -> String {
 #[component]
 fn App() -> Element {
     let fonts = font_faces();
+    use_auth_provider();
 
     rsx! {
         document::Title { "{APP_NAME}" }
