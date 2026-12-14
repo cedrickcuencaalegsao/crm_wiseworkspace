@@ -62,9 +62,9 @@ async fn main() {
         .await
         .expect("cannot connect to PostgreSQL");
 
-    // Applies pending migrations from backend/migrations at startup.
+    // Applies pending migrations from backend/database/migrations at startup.
     // sqlx takes a database lock, so api1 and api2 starting together is safe.
-    sqlx::migrate!("./migrations")
+    sqlx::migrate!("./database/migrations")
         .run(&db)
         .await
         .expect("database migrations failed");

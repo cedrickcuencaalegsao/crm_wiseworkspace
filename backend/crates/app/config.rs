@@ -2,6 +2,7 @@ use serde::Deserialize;
 use std::{env, fs};
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 pub struct Config {
     pub app: AppConfig,
     pub server: ServerConfig,
@@ -11,6 +12,7 @@ pub struct Config {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 pub struct AppConfig {
     pub name: String,
     #[allow(dead_code)]
@@ -18,6 +20,7 @@ pub struct AppConfig {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
@@ -40,6 +43,7 @@ pub struct DatabaseConfig {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 pub struct RedisConfig {
     pub host: String,
     pub port: u16,
