@@ -167,6 +167,7 @@ pub fn AuthUI() -> Element {
                 Err(err) if err.is_invalid_credentials() => {
                     match enter_client_portal(&client_email, &client_password).await {
                         Ok(()) => {
+                            auth.sign_in_client(client_email);
                             loading.set(false);
                             nav.replace(Route::ClientHome {});
                         }
@@ -305,6 +306,7 @@ pub fn AdminAuth() -> Element {
                 Err(err) if err.is_invalid_credentials() => {
                     match enter_client_portal(&client_email, &client_password).await {
                         Ok(()) => {
+                            auth.sign_in_client(client_email);
                             loading.set(false);
                             nav.replace(Route::ClientHome {});
                         }
@@ -428,6 +430,7 @@ pub fn ClientAuth() -> Element {
                 Err(err) if err.is_invalid_credentials() => {
                     match enter_client_portal(&client_email, &client_password).await {
                         Ok(()) => {
+                            auth.sign_in_client(client_email);
                             loading.set(false);
                             nav.replace(Route::ClientHome {});
                         }

@@ -503,7 +503,9 @@ impl Workspace {
     }
 
     pub fn portal_client(&self) -> Option<&Client> {
-        self.clients.iter().find(|client| client.id == PORTAL_CLIENT_ID)
+        self.clients
+            .iter()
+            .find(|client| client.id == PORTAL_CLIENT_ID)
     }
 
     pub fn client_name(&self, id: &str) -> String {

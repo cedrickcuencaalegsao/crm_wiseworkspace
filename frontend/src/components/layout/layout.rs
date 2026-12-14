@@ -1069,6 +1069,10 @@ pub fn AuthenticatedLayout() -> Element {
     // On every navigation: close the drawer, refuse another department's page, and expand the active group.
     use_effect(use_reactive!(|route| {
         drawer_open.set(false);
+        if auth.client().is_some() {
+            nav.replace(Route::ClientHome {});
+            return;
+        }
         let access = Access::from_session(auth.session().as_ref());
         if !access.allows(&route) {
             let home = access.home();

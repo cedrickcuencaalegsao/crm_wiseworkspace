@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
 use crate::state::use_workspace;
 
@@ -10,10 +11,16 @@ fn section_active(current: &Route, item: &Route) -> bool {
         Route::ClientHome {} => matches!(current, Route::ClientHome {}),
         Route::ClientUpdates {} => matches!(current, Route::ClientUpdates {}),
         Route::ClientProposals {} => {
-            matches!(current, Route::ClientProposals {} | Route::ClientProposal { .. })
+            matches!(
+                current,
+                Route::ClientProposals {} | Route::ClientProposal { .. }
+            )
         }
         Route::ClientContracts {} => {
-            matches!(current, Route::ClientContracts {} | Route::ClientContract { .. })
+            matches!(
+                current,
+                Route::ClientContracts {} | Route::ClientContract { .. }
+            )
         }
         Route::ClientPayments {} => matches!(current, Route::ClientPayments {}),
         Route::ClientDocuments {} => matches!(current, Route::ClientDocuments {}),
@@ -30,6 +37,7 @@ pub fn PortalChrome() -> Element {
     let locale = use_portal_locale();
     let text = locale.text();
     let nav = navigator();
+    let auth = use_auth();
     let current = use_route::<Route>();
     let store = use_workspace();
     let name = store.map(|ws| {
@@ -88,6 +96,7 @@ pub fn PortalChrome() -> Element {
                 class: "portal-signout",
                 r#type: "button",
                 onclick: move |_| {
+                    auth.sign_out();
                     nav.replace(Route::Landing {});
                 },
                 "{text.sign_out}"
