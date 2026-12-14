@@ -1,4 +1,8 @@
-COMPOSE := docker compose -f infra/docker-compose.yaml -f infra/docker-compose.tunnel.yaml
+# Resolve config.toml when the recipe runs, not when the Makefile is parsed.
+# Docker mounts that path as the app_config secret. A symlink (make init, or
+# deploy.yml -> ~/crm/config.toml) is often unreadable to the daemon on /mnt/c,
+# which leaves the secret empty and Postgres/Redis unhealthy.
+COMPOSE = CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" docker compose -f infra/docker-compose.yaml -f infra/docker-compose.tunnel.yaml
 
 API_IMAGE ?= crm-api:dev
 WEB_IMAGE ?= crm-web:dev
@@ -111,14 +115,22 @@ check-config: config-init
 
 # ---------- docker ----------
 run: check-config
-	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans
+	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \
+	  echo "---- postgres / redis logs ----"; \
+	  $(COMPOSE) logs --tail 80 postgres redis; \
+	  exit 1; \
+	}
 	@echo "Running at http://localhost:8080"
 	@$(MAKE) --no-print-directory tunnel-url
 
 docker-rebuild: check-config
 	$(COMPOSE) $(ALL_PROFILES) down
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) build --no-cache
-	$(COMPOSE) --profile $(TUNNEL_PROFILE) up -d --remove-orphans
+	$(COMPOSE) --profile $(TUNNEL_PROFILE) up -d --remove-orphans || { \
+	  echo "---- postgres / redis logs ----"; \
+	  $(COMPOSE) logs --tail 80 postgres redis; \
+	  exit 1; \
+	}
 	@echo "Running at http://localhost:8080"
 	@$(MAKE) --no-print-directory tunnel-url
 
