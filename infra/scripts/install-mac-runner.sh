@@ -41,15 +41,35 @@ case "$DEST" in
     ;;
 esac
 
-if [ "${RUNNER_TOKEN:-}" = "paste-the-arm64-token" ]; then
-  echo "RUNNER_TOKEN is still the example text. Copy the ARM64 token from the GitHub runner page." >&2
-  exit 1
+# GitHub prints the token as one line of letters and numbers. Reject example
+# text before the script stops the current agent.
+if [ -n "${RUNNER_TOKEN:-}" ]; then
+  case "$RUNNER_TOKEN" in
+    *[!A-Za-z0-9]*)
+      echo "RUNNER_TOKEN must be the one-line token from the GitHub ARM64 runner page." >&2
+      echo "The value passed in still contains spaces or punctuation." >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#RUNNER_TOKEN}" -lt 20 ]; then
+    echo "RUNNER_TOKEN is still a placeholder. On the GitHub runner page, choose macOS and ARM64, then copy the token it prints." >&2
+    exit 1
+  fi
 fi
 
 mkdir -p "$DEST"
 cd "$DEST"
 
-if [ ! -x ./config.sh ]; then
+# config.sh is a shell script on every architecture. The binary it launches
+# must be arm64. An Intel package extracted here fails with "Bad CPU type".
+listener_kind=""
+if [ -x ./bin/Runner.Listener ]; then
+  listener_kind="$(file -b ./bin/Runner.Listener)"
+fi
+if ! printf '%s' "$listener_kind" | grep -q 'arm64'; then
+  if [ -n "$listener_kind" ]; then
+    echo "The runner in $DEST is not Apple Silicon ($listener_kind). Installing the ARM64 package."
+  fi
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   echo "Downloading $TARBALL"
@@ -63,12 +83,15 @@ if [ ! -x ./config.sh ]; then
   trap - EXIT
 fi
 
-# A token always re-registers. GitHub drops runners that have been offline,
-# and the local .runner file can outlive that registration.
+# A token always re-registers. This runner refuses to configure while .runner
+# exists; --replace does not clear it. Remove the local files first.
 if [ -n "${RUNNER_TOKEN:-}" ]; then
   if [ -f .service ]; then
     ./svc.sh stop || true
     rm -f "$(cat .service)" .service
+  fi
+  if [ -f .runner ]; then
+    ./config.sh remove --local
   fi
   ./config.sh --unattended \
     --url "$REPO_URL" \
