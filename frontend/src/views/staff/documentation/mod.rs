@@ -53,7 +53,11 @@ pub fn DocumentationClients() -> Element {
                     Cell::text(ws.staff_name(&c.admission_officer)),
                     Cell::text(ws.staff_name(&c.processing_officer)),
                     Cell::badge(c.stage.clone()),
-                    Cell::text(if c.endorsed_documentation { "Endorsed" } else { "—" }),
+                    Cell::text(if c.endorsed_documentation {
+                        "Endorsed"
+                    } else {
+                        "—"
+                    }),
                 ],
             })
             .collect(),
@@ -61,7 +65,13 @@ pub fn DocumentationClients() -> Element {
     let columns = match tab().as_str() {
         "Proposals" => vec!["Client".into(), "Proposal".into(), "Status".into()],
         "Contracts" => vec!["Client".into(), "Contract".into(), "Status".into()],
-        _ => vec!["Client".into(), "Admission".into(), "Processing".into(), "Stage".into(), "Handoff".into()],
+        _ => vec![
+            "Client".into(),
+            "Admission".into(),
+            "Processing".into(),
+            "Stage".into(),
+            "Handoff".into(),
+        ],
     };
     rsx! {
         section { class: "portal-stack",
@@ -175,7 +185,11 @@ pub fn DocumentationDocuments() -> Element {
     let mut expires = use_signal(|| "2027-01-15".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let clients: Vec<(String, String)> = ws.clients.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+    let clients: Vec<(String, String)> = ws
+        .clients
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
     let kinds = vec![
         ("passport".into(), "Passport".into()),
         ("permit".into(), "Permit".into()),
@@ -273,7 +287,10 @@ pub fn DocumentationDocuments() -> Element {
 pub fn DocumentationStages() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
-    let stages: Vec<String> = crate::state::CLIENT_STAGES.iter().map(|s| s.to_string()).collect();
+    let stages: Vec<String> = crate::state::CLIENT_STAGES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     rsx! {
         section { class: "portal-stack",
             div { class: "page-header",
@@ -323,7 +340,10 @@ pub fn DocumentationReminders() -> Element {
     let rows: Vec<TableRow> = ws
         .documents
         .iter()
-        .filter(|d| matches!(d.kind.as_str(), "passport" | "permit" | "test") && d.expires.as_str() <= "2027-03-01")
+        .filter(|d| {
+            matches!(d.kind.as_str(), "passport" | "permit" | "test")
+                && d.expires.as_str() <= "2027-03-01"
+        })
         .map(|d| TableRow {
             id: d.id.clone(),
             cells: vec![
@@ -331,7 +351,11 @@ pub fn DocumentationReminders() -> Element {
                 Cell::text(d.kind.clone()),
                 Cell::text(d.name.clone()),
                 Cell::text(d.expires.clone()),
-                Cell::badge(if d.expires.as_str() < TODAY { "expired" } else { "expiring" }),
+                Cell::badge(if d.expires.as_str() < TODAY {
+                    "expired"
+                } else {
+                    "expiring"
+                }),
             ],
         })
         .collect();

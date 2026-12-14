@@ -20,10 +20,15 @@ RUN cargo build --release -p backend --bin api --bin migrate --bin seed \
  && cp target/release/api target/release/migrate target/release/seed /usr/local/bin/
 
 FROM debian:trixie-slim
-RUN useradd --system --uid 10001 app
+RUN useradd --system --uid 10001 --create-home app \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends util-linux \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/api /usr/local/bin/api
 COPY --from=build /usr/local/bin/migrate /usr/local/bin/migrate
 COPY --from=build /usr/local/bin/seed /usr/local/bin/seed
-USER app
+COPY infra/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 EXPOSE 3000
 CMD ["api"]

@@ -10,7 +10,10 @@ use crate::components::layout::{
 use crate::views::auth::{
     AdminAuth, AuthUI, ClientAuth, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword,
 };
-use crate::views::portal::{ClientHome, Landing};
+use crate::views::portal::{
+    ClientContract, ClientContracts, ClientDocuments, ClientHome, ClientMessages, ClientPayments,
+    ClientProfile, ClientProposal, ClientProposals, ClientReminders, ClientUpdates, Landing,
+};
 use crate::views::staff::admin::{
     AdminApi, AdminArchive, AdminAudit, AdminBackups, AdminErrors, AdminHome, AdminMasterlists,
     AdminPackages, AdminRecords, AdminUsers, AdminWorkflows,
@@ -74,6 +77,36 @@ pub enum Route {
     #[layout(PortalLayout)]
         #[route("/portal")]
         ClientHome {},
+
+        #[route("/portal/updates")]
+        ClientUpdates {},
+
+        #[route("/portal/proposals")]
+        ClientProposals {},
+
+        #[route("/portal/proposals/:id")]
+        ClientProposal { id: String },
+
+        #[route("/portal/contracts")]
+        ClientContracts {},
+
+        #[route("/portal/contracts/:id")]
+        ClientContract { id: String },
+
+        #[route("/portal/payments")]
+        ClientPayments {},
+
+        #[route("/portal/documents")]
+        ClientDocuments {},
+
+        #[route("/portal/profile")]
+        ClientProfile {},
+
+        #[route("/portal/messages")]
+        ClientMessages {},
+
+        #[route("/portal/reminders")]
+        ClientReminders {},
     #[end_layout]
 
         // Signed-in app shell (rail + sidebar + topbar). Staff and admin pages go inside this layout.

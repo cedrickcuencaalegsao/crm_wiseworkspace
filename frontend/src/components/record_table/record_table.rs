@@ -26,29 +26,10 @@ impl Cell {
 
 pub fn badge_class(status: &str) -> &'static str {
     match status.to_ascii_lowercase().as_str() {
-        "paid"
-        | "confirmed"
-        | "approved"
-        | "stored"
-        | "active"
-        | "qualified"
-        | "completed"
-        | "converted"
-        | "enabled"
-        | "verified"
-        | "success" => "badge badge-success",
-        "pending"
-        | "partial"
-        | "contacted"
-        | "sent"
-        | "viewed"
-        | "encrypting"
-        | "compressing"
-        | "draft"
-        | "open"
-        | "new"
-        | "intake"
-        | "expiring" => "badge badge-warning",
+        "paid" | "confirmed" | "approved" | "stored" | "active" | "qualified" | "completed"
+        | "converted" | "enabled" | "verified" | "success" => "badge badge-success",
+        "pending" | "partial" | "contacted" | "sent" | "viewed" | "encrypting" | "compressing"
+        | "draft" | "open" | "new" | "intake" | "expiring" => "badge badge-warning",
         "lost" | "rejected" | "failed" | "refunded" | "expired" | "error" | "disabled" => {
             "badge badge-danger"
         }
@@ -276,9 +257,20 @@ fn csv_cell(value: &str) -> String {
 
 fn download_csv(filename: &str, headers: &[String], rows: &[Vec<String>]) {
     let mut lines = Vec::new();
-    lines.push(headers.iter().map(|h| csv_cell(h)).collect::<Vec<_>>().join(","));
+    lines.push(
+        headers
+            .iter()
+            .map(|h| csv_cell(h))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
     for row in rows {
-        lines.push(row.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        lines.push(
+            row.iter()
+                .map(|c| csv_cell(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
     }
     let body = lines.join("\n");
     let encoded = js_sys::encode_uri_component(&body);

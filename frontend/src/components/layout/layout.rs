@@ -9,7 +9,7 @@ use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::Topbar;
 use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
-use crate::state::use_workspace_provider;
+use crate::views::portal::{use_portal_locale_provider, PortalChrome};
 
 /// What Owly says above the form on each public page.
 fn owly_greeting(route: &Route) -> &'static str {
@@ -133,6 +133,7 @@ pub fn PublicLayout() -> Element {
 pub fn PortalLayout() -> Element {
     let auth = use_auth();
     let nav = navigator();
+    use_portal_locale_provider();
 
     use_effect(move || {
         if let Some(session) = auth.session() {
@@ -145,12 +146,7 @@ pub fn PortalLayout() -> Element {
     rsx! {
         div { class: "portal-layout",
             header { class: "portal-bar",
-                img {
-                    class: "portal-bar-logo",
-                    src: COMPANY_LOGO,
-                    alt: "WISE Immigration and Study Services",
-                }
-                span { class: "portal-bar-label", "Client portal" }
+                PortalChrome {}
             }
             main { class: "portal-main",
                 Outlet::<Route> {}
@@ -543,10 +539,14 @@ fn department_from_home(access: &Access) -> Option<Department> {
     }
 }
 
-/// Marketing, sales, finance, and documentation pages use that department's shell.
-/// Shared tools follow a staff member's home department. Admin, and a session
-/// with no department, keep the admin shell for those tools.
+/// The shell follows the signed-in account.
+/// An admin account keeps the admin shell on every page, including department
+/// dashboards and department tools. A department account uses that department's
+/// shell on its pages. Shared tools follow a staff member's home department.
 fn shell_department(route: &Route, access: &Access) -> Option<Department> {
+    if access.admin {
+        return None;
+    }
     let from_route = match route {
         Route::MarketingDashboard {}
         | Route::MarketingLeads {}
@@ -1030,8 +1030,8 @@ fn NavRow(
 
 /// Layout for staff, admin, and super admin.
 ///
-/// Admin keeps the module rail and navy frame. A department page drops the rail
-/// and uses that department's sidebar instead.
+/// An admin account keeps the module rail and navy frame on every page.
+/// A department account drops the rail and uses that department's sidebar.
 ///
 /// ```text
 /// admin:       [rail] [ navy frame: [sidebar] [ main panel: topbar + page ] ]
@@ -1040,7 +1040,6 @@ fn NavRow(
 /// Under 900px the rail is hidden and the sidebar becomes a drawer opened from the topbar.
 #[component]
 pub fn AuthenticatedLayout() -> Element {
-    use_workspace_provider();
     let route = use_route::<Route>();
     let auth = use_auth();
     let access = use_access();

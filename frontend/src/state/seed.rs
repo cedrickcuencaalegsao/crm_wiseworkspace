@@ -33,10 +33,7 @@ fn date_for(i: usize) -> String {
 }
 
 fn person(i: usize) -> (String, String) {
-    (
-        pick(FIRST, i).to_owned(),
-        pick(LAST, i + 3).to_owned(),
-    )
+    (pick(FIRST, i).to_owned(), pick(LAST, i + 3).to_owned())
 }
 
 fn fill_master(list: &str, real: &[&str], out: &mut Vec<MasterItem>) {
@@ -290,8 +287,22 @@ pub fn seed() -> Workspace {
                 note: "Initial version.".into(),
                 at: date_for(i),
             }],
+            comments: if i == 8 {
+                vec![Comment {
+                    id: "CM-PORTAL".into(),
+                    author: "You".into(),
+                    body: "Please clarify the school list.".into(),
+                    at: date_for(i),
+                }]
+            } else {
+                Vec::new()
+            },
+            signature: String::new(),
             approvals_needed: 1,
-            approvals_done: if status == "confirmed" || status == "approved" || status == "sent" || status == "viewed"
+            approvals_done: if status == "confirmed"
+                || status == "approved"
+                || status == "sent"
+                || status == "viewed"
             {
                 2
             } else if status == "pending" {
@@ -329,6 +340,7 @@ pub fn seed() -> Workspace {
             starts: "2026-01-15".into(),
             expires: if soon { "2026-12-20" } else { "2027-06-01" }.into(),
             renewal_alert: soon,
+            confirmed: false,
         });
     }
 
@@ -389,7 +401,14 @@ pub fn seed() -> Workspace {
             let proposal = confirmed[n % confirmed.len()];
             payments.push(Payment {
                 id: format!("PM-X{n:04}"),
-                invoice_id: format!("IN-{:04}", proposal.id.trim_start_matches("PR-").parse::<usize>().unwrap_or(0)),
+                invoice_id: format!(
+                    "IN-{:04}",
+                    proposal
+                        .id
+                        .trim_start_matches("PR-")
+                        .parse::<usize>()
+                        .unwrap_or(0)
+                ),
                 client_id: proposal.client_id.clone(),
                 currency: proposal.currency.clone(),
                 amount: 25_000,
@@ -436,11 +455,32 @@ pub fn seed() -> Workspace {
             },
         });
     }
+    documents.push(Document {
+        id: "DC-PORTAL".into(),
+        client_id: PORTAL_CLIENT_ID.into(),
+        name: "passport-bio.pdf".into(),
+        kind: "passport".into(),
+        expires: "2026-12-20".into(),
+        status: "stored".into(),
+        access: Vec::new(),
+    });
 
     let mut tasks = Vec::with_capacity(COUNT);
     for i in 0..COUNT {
-        let kind = if i % 3 == 0 { "follow_up" } else if i % 3 == 1 { "deadline" } else { "general" };
-        let link_kind = if i % 3 == 0 { "proposal" } else if i % 3 == 1 { "client" } else { "lead" };
+        let kind = if i % 3 == 0 {
+            "follow_up"
+        } else if i % 3 == 1 {
+            "deadline"
+        } else {
+            "general"
+        };
+        let link_kind = if i % 3 == 0 {
+            "proposal"
+        } else if i % 3 == 1 {
+            "client"
+        } else {
+            "lead"
+        };
         let link_id = match link_kind {
             "proposal" => format!("PR-{i:04}"),
             "client" => format!("CL-{i:04}"),
@@ -490,6 +530,16 @@ pub fn seed() -> Workspace {
             kind: if i % 2 == 0 { "team" } else { "personal" }.into(),
         });
     }
+    calendar.push(CalendarItem {
+        id: "CA-PORTAL".into(),
+        title: "Officer call".into(),
+        date: "2026-12-18".into(),
+        start: "15:00".into(),
+        end: "15:30".into(),
+        officer: officers[8 % officers.len()].clone(),
+        client_id: PORTAL_CLIENT_ID.into(),
+        kind: "team".into(),
+    });
 
     let mut notifications = Vec::with_capacity(COUNT);
     for i in 0..COUNT {
@@ -501,9 +551,18 @@ pub fn seed() -> Workspace {
                 "Document reminder"
             }
             .into(),
-            body: format!("Sample notice {i} for your department."),
+            body: if i % 10 == 8 {
+                "Your folio has an update.".into()
+            } else {
+                format!("Sample notice {i} for your department.")
+            },
             read: i % 4 == 0,
             at: date_for(i),
+            client_id: if i % 10 == 8 {
+                Some(PORTAL_CLIENT_ID.into())
+            } else {
+                None
+            },
         });
     }
 
@@ -558,7 +617,12 @@ pub fn seed() -> Workspace {
     );
     fill_master(
         "programs",
-        &["Business", "Nursing", "Information technology", "Hospitality"],
+        &[
+            "Business",
+            "Nursing",
+            "Information technology",
+            "Hospitality",
+        ],
         &mut master,
     );
     fill_master(

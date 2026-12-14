@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
+use crate::components::calendar::{hour_later, CalEvent, CalendarView};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
@@ -135,79 +136,88 @@ pub fn StaffCalendar() -> Element {
     let mut start = use_signal(|| "11:00".to_owned());
     let mut end = use_signal(|| "11:30".to_owned());
     let mut kind = use_signal(|| "personal".to_owned());
-    let mut filter = use_signal(|| "All".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let rows: Vec<TableRow> = ws
+    let mut composer_open = use_signal(|| false);
+    let events: Vec<CalEvent> = ws
         .calendar
         .iter()
-        .filter(|item| filter() == "All" || item.kind == filter())
-        .map(|item| TableRow {
-            id: item.id.clone(),
-            cells: vec![
-                Cell::text(item.date.clone()),
-                Cell::text(format!("{}–{}", item.start, item.end)),
-                Cell::text(item.title.clone()),
-                Cell::badge(item.kind.clone()),
-                Cell::text(ws.client_name(&item.client_id)),
-            ],
+        .map(|item| {
+            let client = ws.client_name(&item.client_id);
+            let detail = if client.is_empty() {
+                item.kind.clone()
+            } else {
+                format!("{} · {client}", item.kind)
+            };
+            CalEvent {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                date: item.date.clone(),
+                start: item.start.clone(),
+                end: item.end.clone(),
+                detail,
+            }
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
-            div { class: "page-header",
-                h1 { class: "page-title", "Calendar" }
-                p { class: "page-sub", "Personal and team items, including follow-up reminders." }
-            }
-            if !notice().is_empty() { Notice { tone: tone(), text: notice() } }
-            FilterBar {
-                options: vec!["All".into(), "personal".into(), "team".into(), "reminder".into()],
-                current: filter(),
-                on_pick: move |v| filter.set(v),
-            }
-            div { class: "portal-form",
-                TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
-                TextField { label: "Date".to_owned(), value: date(), on_input: move |v| date.set(v) }
-                TextField { label: "Start".to_owned(), value: start(), on_input: move |v| start.set(v) }
-                TextField { label: "End".to_owned(), value: end(), on_input: move |v| end.set(v) }
-                SelectField {
-                    label: "Kind".to_owned(),
-                    value: kind(),
-                    options: vec![("personal".into(), "Personal".into()), ("team".into(), "Team".into()), ("reminder".into(), "Reminder".into())],
-                    on_input: move |v| kind.set(v),
+        CalendarView {
+            events,
+            composer_open,
+            on_open: move |slot: Option<(String, String)>| {
+                notice.set(String::new());
+                if let Some((next_date, next_start)) = slot {
+                    date.set(next_date);
+                    start.set(next_start.clone());
+                    end.set(hour_later(&next_start));
                 }
-            }
-            PrimaryButton {
-                onclick: move |_| {
-                    let item = CalendarItem {
-                        id: String::new(),
-                        title: title(),
-                        date: date(),
-                        start: start(),
-                        end: end(),
-                        officer: String::new(),
-                        client_id: String::new(),
-                        kind: kind(),
-                    };
-                    match store.update(|ws| {
-                        let id = ws.alloc("CA");
-                        let mut item = item;
-                        item.id = id;
-                        if item.kind == "reminder" {
-                            ws.add_task(item.title.clone(), "personal", "client", "", &item.date, "", "follow_up");
-                        }
-                        ws.book_appointment(item)
-                    }) {
-                        Ok(()) => { tone.set("ok"); notice.set("Saved on the calendar.".into()); }
-                        Err(err) => { tone.set("error"); notice.set(err); }
+            },
+            div { class: "cal-form",
+                if !notice().is_empty() {
+                    Notice { tone: tone(), text: notice() }
+                }
+                div { class: "portal-form",
+                    TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
+                    TextField { label: "Date".to_owned(), value: date(), on_input: move |v| date.set(v) }
+                    TextField { label: "Start".to_owned(), value: start(), on_input: move |v| start.set(v) }
+                    TextField { label: "End".to_owned(), value: end(), on_input: move |v| end.set(v) }
+                    SelectField {
+                        label: "Kind".to_owned(),
+                        value: kind(),
+                        options: vec![("personal".into(), "Personal".into()), ("team".into(), "Team".into()), ("reminder".into(), "Reminder".into())],
+                        on_input: move |v| kind.set(v),
                     }
-                },
-                "Add to calendar"
-            }
-            RecordTable {
-                columns: vec!["Date".into(), "Time".into(), "Title".into(), "Kind".into(), "Client".into()],
-                rows,
-                on_open: move |_| {},
+                }
+                PrimaryButton {
+                    onclick: move |_| {
+                        let item = CalendarItem {
+                            id: String::new(),
+                            title: title(),
+                            date: date(),
+                            start: start(),
+                            end: end(),
+                            officer: String::new(),
+                            client_id: String::new(),
+                            kind: kind(),
+                        };
+                        match store.update(|ws| {
+                            let id = ws.alloc("CA");
+                            let mut item = item;
+                            item.id = id;
+                            if item.kind == "reminder" {
+                                ws.add_task(item.title.clone(), "personal", "client", "", &item.date, "", "follow_up");
+                            }
+                            ws.book_appointment(item)
+                        }) {
+                            Ok(()) => {
+                                tone.set("ok");
+                                notice.set("Saved on the calendar.".into());
+                                composer_open.set(false);
+                            }
+                            Err(err) => { tone.set("error"); notice.set(err); }
+                        }
+                    },
+                    "Add to calendar"
+                }
             }
         }
     }
@@ -220,7 +230,8 @@ pub fn Chats() -> Element {
     let mut channel = use_signal(|| "all".to_owned());
     let mut thread_id = use_signal(|| ws.threads.first().map(|t| t.id.clone()).unwrap_or_default());
     let mut body = use_signal(String::new);
-    let mut new_client = use_signal(|| ws.clients.first().map(|c| c.id.clone()).unwrap_or_default());
+    let mut new_client =
+        use_signal(|| ws.clients.first().map(|c| c.id.clone()).unwrap_or_default());
     let mut new_channel = use_signal(|| "whatsapp".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
@@ -236,7 +247,12 @@ pub fn Chats() -> Element {
             cells: vec![
                 Cell::text(ws.client_name(&t.client_id)),
                 Cell::badge(t.channel.clone()),
-                Cell::text(t.messages.last().map(|m| m.body.clone()).unwrap_or_default()),
+                Cell::text(
+                    t.messages
+                        .last()
+                        .map(|m| m.body.clone())
+                        .unwrap_or_default(),
+                ),
             ],
         })
         .collect();

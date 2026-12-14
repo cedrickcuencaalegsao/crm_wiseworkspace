@@ -4,7 +4,9 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, RecordTable, TableRow};
-use crate::state::{contract_label, format_money, parse_money, use_workspace, CONTRACT_KINDS, CURRENCIES};
+use crate::state::{
+    contract_label, format_money, parse_money, use_workspace, CONTRACT_KINDS, CURRENCIES,
+};
 
 #[component]
 pub fn FinanceClients() -> Element {
@@ -30,7 +32,11 @@ pub fn FinanceClients() -> Element {
             cells: vec![
                 Cell::text(c.name.clone()),
                 Cell::text(c.email.clone()),
-                Cell::badge(if c.endorsed_finance { "endorsed".to_owned() } else { c.stage.clone() }),
+                Cell::badge(if c.endorsed_finance {
+                    "endorsed".to_owned()
+                } else {
+                    c.stage.clone()
+                }),
             ],
         })
         .collect();
@@ -54,7 +60,12 @@ pub fn FinanceClients() -> Element {
 pub fn FinancePayments() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
-    let confirmed: Vec<String> = ws.proposals.iter().filter(|p| p.confirmed).map(|p| p.id.clone()).collect();
+    let confirmed: Vec<String> = ws
+        .proposals
+        .iter()
+        .filter(|p| p.confirmed)
+        .map(|p| p.id.clone())
+        .collect();
     let invoices: Vec<_> = ws
         .invoices
         .iter()
@@ -71,7 +82,12 @@ pub fn FinancePayments() -> Element {
         .map(|i| {
             (
                 i.id.clone(),
-                format!("{} · {} · due {}", ws.client_name(&i.client_id), i.id, format_money(i.total - i.paid, &i.currency)),
+                format!(
+                    "{} · {} · due {}",
+                    ws.client_name(&i.client_id),
+                    i.id,
+                    format_money(i.total - i.paid, &i.currency)
+                ),
             )
         })
         .collect();
@@ -150,7 +166,11 @@ pub fn FinanceContracts() -> Element {
     let mut kind = use_signal(|| "all".to_owned());
     let mut notice = use_signal(String::new);
     let options: Vec<(String, String)> = std::iter::once(("all".into(), "All types".into()))
-        .chain(CONTRACT_KINDS.iter().map(|(code, label)| (code.to_string(), label.to_string())))
+        .chain(
+            CONTRACT_KINDS
+                .iter()
+                .map(|(code, label)| (code.to_string(), label.to_string())),
+        )
         .collect();
     let rows: Vec<TableRow> = ws
         .contracts
@@ -199,14 +219,29 @@ pub fn FinanceContracts() -> Element {
 pub fn FinanceInvoices() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
-    let mut invoice_id = use_signal(|| ws.invoices.first().map(|i| i.id.clone()).unwrap_or_default());
+    let mut invoice_id = use_signal(|| {
+        ws.invoices
+            .first()
+            .map(|i| i.id.clone())
+            .unwrap_or_default()
+    });
     let mut amount = use_signal(|| "500".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let options: Vec<(String, String)> = ws
         .invoices
         .iter()
-        .map(|i| (i.id.clone(), format!("{} · {} {}", ws.client_name(&i.client_id), i.currency, i.status)))
+        .map(|i| {
+            (
+                i.id.clone(),
+                format!(
+                    "{} · {} {}",
+                    ws.client_name(&i.client_id),
+                    i.currency,
+                    i.status
+                ),
+            )
+        })
         .collect();
     let rows: Vec<TableRow> = ws
         .invoices
@@ -219,7 +254,11 @@ pub fn FinanceInvoices() -> Element {
                 Cell::text(format_money(i.total, &i.currency)),
                 Cell::text(format_money(i.paid, &i.currency)),
                 Cell::badge(i.status.clone()),
-                Cell::text(if i.stripe == "none" { "—".into() } else { i.stripe.clone() }),
+                Cell::text(if i.stripe == "none" {
+                    "—".into()
+                } else {
+                    i.stripe.clone()
+                }),
             ],
         })
         .collect();
@@ -319,7 +358,11 @@ pub fn FinanceRenewals() -> Element {
                 Cell::text(ws.client_name(&c.client_id)),
                 Cell::text(contract_label(&c.kind)),
                 Cell::text(c.expires.clone()),
-                Cell::badge(if c.renewal_alert { "expiring".to_owned() } else { c.status.clone() }),
+                Cell::badge(if c.renewal_alert {
+                    "expiring".to_owned()
+                } else {
+                    c.status.clone()
+                }),
             ],
         })
         .collect();
@@ -364,7 +407,10 @@ pub fn FinanceReports() -> Element {
         .iter()
         .map(|(currency, amount)| TableRow {
             id: currency.clone(),
-            cells: vec![Cell::text(currency.clone()), Cell::text(format_money(*amount, currency))],
+            cells: vec![
+                Cell::text(currency.clone()),
+                Cell::text(format_money(*amount, currency)),
+            ],
         })
         .collect();
     rsx! {

@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::access::use_access;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
+use crate::components::calendar::{hour_later, CalEvent, CalendarView};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
 use crate::components::record_detail::RecordDetail;
@@ -244,7 +245,10 @@ pub fn SalesPipeline() -> Element {
     let mut board = use_signal(|| "Leads".to_owned());
     let ws = store.snapshot();
     let lead_stages: Vec<String> = LEAD_STAGES.iter().map(|s| s.to_string()).collect();
-    let client_stages: Vec<String> = crate::state::CLIENT_STAGES.iter().map(|s| s.to_string()).collect();
+    let client_stages: Vec<String> = crate::state::CLIENT_STAGES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
 
     rsx! {
         section { class: "portal-stack",
@@ -337,35 +341,59 @@ pub fn SalesAppointments() -> Element {
     let mut officer = use_signal(|| "ST-0003".to_owned());
     let mut client_id = use_signal(|| ws.clients.first().map(|c| c.id.clone()).unwrap_or_default());
     let mut notice = use_signal(String::new);
-    let mut tone = use_signal(|| "warn");
+    let mut tone = use_signal(|| "ok");
+    let mut composer_open = use_signal(|| false);
     let people = officers(&ws);
-    let clients: Vec<(String, String)> = ws.clients.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-    let rows: Vec<TableRow> = ws
+    let clients: Vec<(String, String)> = ws
+        .clients
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
+    let events: Vec<CalEvent> = ws
         .calendar
         .iter()
         .filter(|item| item.kind != "personal" || !item.officer.is_empty())
-        .map(|item| TableRow {
-            id: item.id.clone(),
-            cells: vec![
-                Cell::text(item.title.clone()),
-                Cell::text(item.date.clone()),
-                Cell::text(format!("{}–{}", item.start, item.end)),
-                Cell::text(ws.staff_name(&item.officer)),
-                Cell::text(ws.client_name(&item.client_id)),
-            ],
+        .map(|item| {
+            let officer_name = if item.officer.is_empty() {
+                String::new()
+            } else {
+                ws.staff_name(&item.officer)
+            };
+            let client = ws.client_name(&item.client_id);
+            let detail = match (officer_name.is_empty(), client.is_empty()) {
+                (true, true) => item.kind.clone(),
+                (false, true) => officer_name,
+                (true, false) => client,
+                (false, false) => format!("{officer_name} · {client}"),
+            };
+            CalEvent {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                date: item.date.clone(),
+                start: item.start.clone(),
+                end: item.end.clone(),
+                detail,
+            }
         })
         .collect();
 
     rsx! {
-        section { class: "portal-stack",
-            div { class: "page-header",
-                h1 { class: "page-title", "Appointments" }
-                p { class: "page-sub", "A booking is refused when that officer already has an overlapping slot. Ava Santos is booked 09:00–10:00 on 16 Dec 2026." }
-            }
-            if !notice().is_empty() {
-                Notice { tone: tone(), text: notice() }
-            }
-            div { class: "card",
+        CalendarView {
+            events,
+            composer_open,
+            on_open: move |slot: Option<(String, String)>| {
+                notice.set(String::new());
+                if let Some((next_date, next_start)) = slot {
+                    date.set(next_date);
+                    start.set(next_start.clone());
+                    end.set(hour_later(&next_start));
+                }
+            },
+            div { class: "cal-form",
+                p { class: "cal-hint", "A booking is refused when that officer already has an overlapping slot. Ava Santos is booked 09:00–10:00 on 16 Dec 2026." }
+                if !notice().is_empty() {
+                    Notice { tone: tone(), text: notice() }
+                }
                 div { class: "portal-form",
                     TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
                     TextField { label: "Date".to_owned(), value: date(), on_input: move |v| date.set(v) }
@@ -397,17 +425,16 @@ pub fn SalesAppointments() -> Element {
                             item.id = id;
                             ws.book_appointment(item)
                         }) {
-                            Ok(()) => { tone.set("ok"); notice.set("Appointment booked.".to_owned()); }
+                            Ok(()) => {
+                                tone.set("ok");
+                                notice.set("Appointment booked.".to_owned());
+                                composer_open.set(false);
+                            }
                             Err(err) => { tone.set("error"); notice.set(err); }
                         }
                     },
                     "Book"
                 }
-            }
-            RecordTable {
-                columns: vec!["Title".into(), "Date".into(), "Time".into(), "Officer".into(), "Client".into()],
-                rows,
-                on_open: move |_| {},
             }
         }
     }
@@ -461,7 +488,9 @@ pub fn SalesApprovals() -> Element {
     let rows: Vec<TableRow> = ws
         .proposals
         .iter()
-        .filter(|p| p.status == "pending" || p.status == "draft" || p.approvals_done < p.approvals_needed)
+        .filter(|p| {
+            p.status == "pending" || p.status == "draft" || p.approvals_done < p.approvals_needed
+        })
         .map(|p| TableRow {
             id: p.id.clone(),
             cells: vec![
@@ -497,7 +526,11 @@ pub fn SalesRankings() -> Element {
         .people("case_officer")
         .into_iter()
         .map(|(id, name)| {
-            let conversions = ws.leads.iter().filter(|l| l.assigned_to == id && l.stage == "Converted").count();
+            let conversions = ws
+                .leads
+                .iter()
+                .filter(|l| l.assigned_to == id && l.stage == "Converted")
+                .count();
             let clients = ws.clients.iter().filter(|c| c.case_officer == id).count();
             (name, conversions, clients)
         })
@@ -545,7 +578,11 @@ pub fn SalesLookups() -> Element {
             .iter()
             .map(|s| TableRow {
                 id: s.id.clone(),
-                cells: vec![Cell::text(s.school.clone()), Cell::text(s.program.clone()), Cell::text(s.country.clone())],
+                cells: vec![
+                    Cell::text(s.school.clone()),
+                    Cell::text(s.program.clone()),
+                    Cell::text(s.country.clone()),
+                ],
             })
             .collect(),
         "Contracts" => ws
@@ -590,9 +627,24 @@ pub fn SalesLookups() -> Element {
     };
     let columns = match tab().as_str() {
         "Schools and programs" => vec!["School".into(), "Program".into(), "Country".into()],
-        "Contracts" => vec!["Contract".into(), "Client".into(), "Type".into(), "Status".into()],
-        "Payments" => vec!["Client".into(), "Amount".into(), "Date".into(), "Kind".into()],
-        _ => vec!["Title".into(), "Date".into(), "Officer".into(), "Client".into()],
+        "Contracts" => vec![
+            "Contract".into(),
+            "Client".into(),
+            "Type".into(),
+            "Status".into(),
+        ],
+        "Payments" => vec![
+            "Client".into(),
+            "Amount".into(),
+            "Date".into(),
+            "Kind".into(),
+        ],
+        _ => vec![
+            "Title".into(),
+            "Date".into(),
+            "Officer".into(),
+            "Client".into(),
+        ],
     };
     rsx! {
         section { class: "portal-stack",

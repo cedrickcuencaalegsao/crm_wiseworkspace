@@ -35,11 +35,21 @@ pub fn AdminHome() -> Element {
 pub fn AdminMasterlists() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
-    let lists = ["document_types", "stages", "programs", "schools", "lead_sources", "countries"];
+    let lists = [
+        "document_types",
+        "stages",
+        "programs",
+        "schools",
+        "lead_sources",
+        "countries",
+    ];
     let mut list = use_signal(|| "document_types".to_owned());
     let mut name = use_signal(String::new);
     let mut notice = use_signal(String::new);
-    let options: Vec<(String, String)> = lists.iter().map(|l| (l.to_string(), l.replace('_', " "))).collect();
+    let options: Vec<(String, String)> = lists
+        .iter()
+        .map(|l| (l.to_string(), l.replace('_', " ")))
+        .collect();
     let rows: Vec<TableRow> = ws
         .master
         .iter()
@@ -103,10 +113,17 @@ pub fn AdminUsers() -> Element {
     let mut role = use_signal(|| "case_officer".to_owned());
     let mut departments = use_signal(|| "sales".to_owned());
     let mut notice = use_signal(String::new);
-    let roles = ["admin", "sales_manager", "case_officer", "accountant", "documentation_officer", "marketing_officer"]
-        .into_iter()
-        .map(|r| (r.to_owned(), r.to_owned()))
-        .collect::<Vec<_>>();
+    let roles = [
+        "admin",
+        "sales_manager",
+        "case_officer",
+        "accountant",
+        "documentation_officer",
+        "marketing_officer",
+    ]
+    .into_iter()
+    .map(|r| (r.to_owned(), r.to_owned()))
+    .collect::<Vec<_>>();
     let rows: Vec<TableRow> = ws
         .staff
         .iter()
@@ -241,11 +258,62 @@ pub fn AdminRecords() -> Element {
     let mut tab = use_signal(|| "Leads".to_owned());
     let mut notice = use_signal(String::new);
     let (kind, rows) = match tab().as_str() {
-        "Clients" => ("client", ws.clients.iter().map(|c| TableRow { id: c.id.clone(), cells: vec![Cell::text(c.name.clone()), Cell::text(c.email.clone())] }).collect()),
-        "Proposals" => ("proposal", ws.proposals.iter().map(|p| TableRow { id: p.id.clone(), cells: vec![Cell::text(p.title.clone()), Cell::badge(p.status.clone())] }).collect()),
-        "Payments" => ("invoice", ws.invoices.iter().map(|i| TableRow { id: i.id.clone(), cells: vec![Cell::text(ws.client_name(&i.client_id)), Cell::text(format_money(i.total, &i.currency))] }).collect()),
-        "Contracts" => ("contract", ws.contracts.iter().map(|c| TableRow { id: c.id.clone(), cells: vec![Cell::text(c.title.clone()), Cell::text(ws.client_name(&c.client_id))] }).collect()),
-        _ => ("lead", ws.leads.iter().map(|l| TableRow { id: l.id.clone(), cells: vec![Cell::text(l.name()), Cell::text(l.email.clone())] }).collect()),
+        "Clients" => (
+            "client",
+            ws.clients
+                .iter()
+                .map(|c| TableRow {
+                    id: c.id.clone(),
+                    cells: vec![Cell::text(c.name.clone()), Cell::text(c.email.clone())],
+                })
+                .collect(),
+        ),
+        "Proposals" => (
+            "proposal",
+            ws.proposals
+                .iter()
+                .map(|p| TableRow {
+                    id: p.id.clone(),
+                    cells: vec![Cell::text(p.title.clone()), Cell::badge(p.status.clone())],
+                })
+                .collect(),
+        ),
+        "Payments" => (
+            "invoice",
+            ws.invoices
+                .iter()
+                .map(|i| TableRow {
+                    id: i.id.clone(),
+                    cells: vec![
+                        Cell::text(ws.client_name(&i.client_id)),
+                        Cell::text(format_money(i.total, &i.currency)),
+                    ],
+                })
+                .collect(),
+        ),
+        "Contracts" => (
+            "contract",
+            ws.contracts
+                .iter()
+                .map(|c| TableRow {
+                    id: c.id.clone(),
+                    cells: vec![
+                        Cell::text(c.title.clone()),
+                        Cell::text(ws.client_name(&c.client_id)),
+                    ],
+                })
+                .collect(),
+        ),
+        _ => (
+            "lead",
+            ws.leads
+                .iter()
+                .map(|l| TableRow {
+                    id: l.id.clone(),
+                    cells: vec![Cell::text(l.name()), Cell::text(l.email.clone())],
+                })
+                .collect(),
+        ),
     };
     rsx! {
         section { class: "portal-stack",
@@ -480,7 +548,11 @@ pub fn AdminApi() -> Element {
         .iter()
         .map(|k| TableRow {
             id: k.id.clone(),
-            cells: vec![Cell::text(k.name.clone()), Cell::text(k.token.clone()), Cell::text(k.created.clone())],
+            cells: vec![
+                Cell::text(k.name.clone()),
+                Cell::text(k.token.clone()),
+                Cell::text(k.created.clone()),
+            ],
         })
         .collect();
     rsx! {

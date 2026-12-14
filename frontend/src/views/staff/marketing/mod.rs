@@ -58,15 +58,7 @@ fn lead_export(leads: &[Lead]) -> Vec<Vec<String>> {
 }
 
 const LEAD_HEADERS: &[&str] = &[
-    "Name",
-    "Email",
-    "Phone",
-    "Source",
-    "Interest",
-    "Officer",
-    "Schedule",
-    "Stage",
-    "FSW",
+    "Name", "Email", "Phone", "Source", "Interest", "Officer", "Schedule", "Stage", "FSW",
 ];
 
 #[component]
@@ -93,10 +85,12 @@ pub fn MarketingLeads() -> Element {
     let export_rows = lead_export(&ws.leads);
     let table_rows = lead_rows(&ws, &ws.leads);
     let officers = case_officers(&ws);
-    let sources: Vec<(String, String)> = ["Facebook", "Website", "Walk-in", "Referral", "Event", "Web form"]
-        .into_iter()
-        .map(|s| (s.to_owned(), s.to_owned()))
-        .collect();
+    let sources: Vec<(String, String)> = [
+        "Facebook", "Website", "Walk-in", "Referral", "Event", "Web form",
+    ]
+    .into_iter()
+    .map(|s| (s.to_owned(), s.to_owned()))
+    .collect();
     let interests: Vec<(String, String)> = [
         "Student Visa",
         "Tourist Visa",
@@ -276,10 +270,12 @@ pub fn MarketingLead(id: String) -> Element {
         .iter()
         .map(|s| (s.to_string(), s.to_string()))
         .collect();
-    let sources: Vec<(String, String)> = ["Facebook", "Website", "Walk-in", "Referral", "Event", "Web form"]
-        .into_iter()
-        .map(|s| (s.to_owned(), s.to_owned()))
-        .collect();
+    let sources: Vec<(String, String)> = [
+        "Facebook", "Website", "Walk-in", "Referral", "Event", "Web form",
+    ]
+    .into_iter()
+    .map(|s| (s.to_owned(), s.to_owned()))
+    .collect();
 
     rsx! {
         section { class: "portal-stack",
@@ -617,7 +613,11 @@ pub fn MarketingForms() -> Element {
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let mut force = use_signal(|| false);
-    let options: Vec<(String, String)> = ws.forms.iter().map(|f| (f.id.clone(), f.name.clone())).collect();
+    let options: Vec<(String, String)> = ws
+        .forms
+        .iter()
+        .map(|f| (f.id.clone(), f.name.clone()))
+        .collect();
     let rows: Vec<TableRow> = ws
         .forms
         .iter()

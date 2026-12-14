@@ -8,7 +8,7 @@ use crate::components::record_detail::RecordDetail;
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
 use crate::routes::Route;
 use crate::state::{
-    use_audit_view, use_workspace, format_money, Proposal, ProposalItem, ProposalVersion,
+    format_money, use_audit_view, use_workspace, Proposal, ProposalItem, ProposalVersion,
     CLIENT_STAGES, CURRENCIES, PROPOSAL_TEMPLATES, TODAY,
 };
 
@@ -27,7 +27,11 @@ pub fn SalesClients() -> Element {
                 Cell::text(client.email.clone()),
                 Cell::badge(client.stage.clone()),
                 Cell::text(ws.staff_name(&client.case_officer)),
-                Cell::text(if client.endorsed_finance { "Endorsed" } else { "—" }),
+                Cell::text(if client.endorsed_finance {
+                    "Endorsed"
+                } else {
+                    "—"
+                }),
             ],
         })
         .collect();
@@ -77,11 +81,34 @@ pub fn SalesClient(id: String) -> Element {
     let Some(client) = ws.clients.iter().find(|c| c.id == record_id()).cloned() else {
         return rsx! { p { class: "page-sub", "Client not found." } };
     };
-    let stages: Vec<(String, String)> = CLIENT_STAGES.iter().map(|s| (s.to_string(), s.to_string())).collect();
-    let payments: Vec<_> = ws.payments.iter().filter(|p| p.client_id == client.id).cloned().collect();
-    let documents: Vec<_> = ws.documents.iter().filter(|d| d.client_id == client.id).cloned().collect();
-    let proposals: Vec<_> = ws.proposals.iter().filter(|p| p.client_id == client.id).cloned().collect();
-    let contracts: Vec<_> = ws.contracts.iter().filter(|c| c.client_id == client.id).cloned().collect();
+    let stages: Vec<(String, String)> = CLIENT_STAGES
+        .iter()
+        .map(|s| (s.to_string(), s.to_string()))
+        .collect();
+    let payments: Vec<_> = ws
+        .payments
+        .iter()
+        .filter(|p| p.client_id == client.id)
+        .cloned()
+        .collect();
+    let documents: Vec<_> = ws
+        .documents
+        .iter()
+        .filter(|d| d.client_id == client.id)
+        .cloned()
+        .collect();
+    let proposals: Vec<_> = ws
+        .proposals
+        .iter()
+        .filter(|p| p.client_id == client.id)
+        .cloned()
+        .collect();
+    let contracts: Vec<_> = ws
+        .contracts
+        .iter()
+        .filter(|c| c.client_id == client.id)
+        .cloned()
+        .collect();
 
     rsx! {
         section { class: "portal-stack",
@@ -233,9 +260,19 @@ pub fn SalesProposals() -> Element {
     let mut amount = use_signal(|| "80000".to_owned());
     let mut discount = use_signal(|| "0".to_owned());
     let mut notice = use_signal(String::new);
-    let clients: Vec<(String, String)> = ws.clients.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-    let templates: Vec<(String, String)> = PROPOSAL_TEMPLATES.iter().map(|t| (t.to_string(), t.to_string())).collect();
-    let currencies: Vec<(String, String)> = CURRENCIES.iter().map(|c| (c.to_string(), c.to_string())).collect();
+    let clients: Vec<(String, String)> = ws
+        .clients
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
+    let templates: Vec<(String, String)> = PROPOSAL_TEMPLATES
+        .iter()
+        .map(|t| (t.to_string(), t.to_string()))
+        .collect();
+    let currencies: Vec<(String, String)> = CURRENCIES
+        .iter()
+        .map(|c| (c.to_string(), c.to_string()))
+        .collect();
     let rows: Vec<TableRow> = ws
         .proposals
         .iter()
@@ -293,6 +330,8 @@ pub fn SalesProposals() -> Element {
                                 discount_pct,
                                 items: vec![ProposalItem { name: "Professional fees".into(), amount: price }],
                                 versions: vec![ProposalVersion { version: 1, note: "Created from template.".into(), at: TODAY.into() }],
+                                comments: Vec::new(),
+                                signature: String::new(),
                                 approvals_needed: 1,
                                 approvals_done: 0,
                                 confirmed: false,

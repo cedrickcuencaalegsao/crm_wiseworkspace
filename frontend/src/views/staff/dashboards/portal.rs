@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::components::page_toolbar::PageToolbar;
+use crate::access::use_access;
 use crate::routes::Route;
 use crate::state::{format_money, Workspace, TODAY};
 
@@ -20,10 +20,9 @@ pub struct RankRow {
     pub value: String,
 }
 
-/// Feature links, rankings, and the export name for one department home.
+/// Feature links and rankings for one department home.
 #[derive(Clone, PartialEq)]
 pub struct DepartmentWork {
-    pub export_name: String,
     pub links: Vec<WorkLink>,
     pub rankings_title: String,
     pub rankings: Vec<RankRow>,
@@ -38,7 +37,6 @@ impl DepartmentWork {
             .sum();
         let captures: u32 = ws.forms.iter().map(|form| form.captures).sum();
         Self {
-            export_name: "marketing-dashboard".into(),
             rankings_title: "Leads by source".into(),
             rankings: tally(ws.leads.iter().map(|lead| lead.source.clone())),
             links: vec![
@@ -156,7 +154,6 @@ impl DepartmentWork {
         ranks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         ranks.truncate(5);
         Self {
-            export_name: "sales-dashboard".into(),
             rankings_title: "Team rankings".into(),
             rankings: ranks
                 .into_iter()
@@ -176,7 +173,6 @@ impl DepartmentWork {
             .filter(|payment| payment.kind != "refund")
             .count();
         Self {
-            export_name: "finance-dashboard".into(),
             rankings_title: "Collected by currency".into(),
             rankings: currency_rankings(ws),
             links: vec![
@@ -233,7 +229,6 @@ impl DepartmentWork {
             })
             .count();
         Self {
-            export_name: "documentation-dashboard".into(),
             rankings_title: "Documents by type".into(),
             rankings: tally(ws.documents.iter().map(|document| document.kind.clone())),
             links: vec![
@@ -327,33 +322,19 @@ fn currency_rankings(ws: &Workspace) -> Vec<RankRow> {
         .collect()
 }
 
-/// Feature list, rankings, export, and the tools every staff department shares.
+/// Feature list, rankings, and the tools every staff department shares.
 #[component]
 pub fn DepartmentPortal(work: DepartmentWork) -> Element {
+    let admin = use_access().admin;
     let nav = navigator();
+    if admin {
+        return rsx! {};
+    }
     let DepartmentWork {
-        export_name,
         links,
         rankings_title,
         rankings,
     } = work;
-    let mut export_rows = Vec::new();
-    for link in &links {
-        export_rows.push(vec![
-            "Feature".into(),
-            link.label.clone(),
-            link.detail.clone(),
-            link.count.clone(),
-        ]);
-    }
-    for (index, row) in rankings.iter().enumerate() {
-        export_rows.push(vec![
-            "Ranking".into(),
-            (index + 1).to_string(),
-            row.label.clone(),
-            row.value.clone(),
-        ]);
-    }
     let shared = vec![
         ("Notifications".to_owned(), Route::Notifications {}),
         ("Tasks".to_owned(), Route::Tasks {}),
@@ -364,13 +345,6 @@ pub fn DepartmentPortal(work: DepartmentWork) -> Element {
 
     rsx! {
         section { class: "portal-stack department-portal",
-            PageToolbar {
-                title: "Your work".to_owned(),
-                subtitle: "Open a feature for this department, or export this summary.".to_owned(),
-                export_name,
-                export_headers: vec!["Kind".into(), "Item".into(), "Detail".into(), "Value".into()],
-                export_rows,
-            }
             section { class: "card",
                 div { class: "data-table-wrap",
                     table { class: "data-table",

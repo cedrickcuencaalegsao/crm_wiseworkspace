@@ -6,4 +6,3 @@ pub mod finance;
 pub mod marketing;
 pub mod sales;
 pub mod shared;
-

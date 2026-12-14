@@ -29,6 +29,10 @@ pub const CONTRACT_KINDS: &[(&str, &str)] = &[
 ];
 pub const CHANNELS: &[&str] = &["whatsapp", "messenger", "email", "sms"];
 pub const PROPOSAL_TEMPLATES: &[&str] = &["Study program", "Other services", "Retainer"];
+/// Folio shown in the client portal until client login stores a session.
+pub const PORTAL_CLIENT_ID: &str = "CL-0008";
+/// Documents dated on or before this count as expiring on the portal dashboard.
+pub const PORTAL_EXPIRY_CUTOFF: &str = "2027-03-14";
 
 pub fn contract_label(kind: &str) -> &str {
     CONTRACT_KINDS
@@ -169,6 +173,8 @@ pub struct Proposal {
     pub discount_pct: u32,
     pub items: Vec<ProposalItem>,
     pub versions: Vec<ProposalVersion>,
+    pub comments: Vec<Comment>,
+    pub signature: String,
     pub approvals_needed: u8,
     pub approvals_done: u8,
     pub confirmed: bool,
@@ -176,12 +182,12 @@ pub struct Proposal {
 
 impl Proposal {
     pub fn sync_policy(&mut self) {
-        self.approvals_needed = if self.discount_pct >= APPROVAL_DISCOUNT || self.price >= APPROVAL_PRICE
-        {
-            2
-        } else {
-            1
-        };
+        self.approvals_needed =
+            if self.discount_pct >= APPROVAL_DISCOUNT || self.price >= APPROVAL_PRICE {
+                2
+            } else {
+                1
+            };
     }
 }
 
@@ -198,6 +204,7 @@ pub struct Contract {
     pub starts: String,
     pub expires: String,
     pub renewal_alert: bool,
+    pub confirmed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -275,6 +282,8 @@ pub struct Notification {
     pub body: String,
     pub read: bool,
     pub at: String,
+    /// Set when the notice is for one client. Staff lists still show every row.
+    pub client_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -436,7 +445,7 @@ impl Workspace {
                 actor: "You".to_owned(),
                 action: action.to_owned(),
                 target: target.to_owned(),
-                },
+            },
         );
     }
 
@@ -450,6 +459,22 @@ impl Workspace {
                 body: body.to_owned(),
                 read: false,
                 at: TODAY.to_owned(),
+                client_id: None,
+            },
+        );
+    }
+
+    pub fn notify_client(&mut self, client_id: &str, title: &str, body: &str) {
+        let id = self.alloc("NT");
+        self.notifications.insert(
+            0,
+            Notification {
+                id,
+                title: title.to_owned(),
+                body: body.to_owned(),
+                read: false,
+                at: TODAY.to_owned(),
+                client_id: Some(client_id.to_owned()),
             },
         );
     }
@@ -475,6 +500,10 @@ impl Workspace {
             .filter(|s| s.roles.iter().any(|r| r == role))
             .map(|s| (s.id.clone(), s.name.clone()))
             .collect()
+    }
+
+    pub fn portal_client(&self) -> Option<&Client> {
+        self.clients.iter().find(|client| client.id == PORTAL_CLIENT_ID)
     }
 
     pub fn client_name(&self, id: &str) -> String {
@@ -627,9 +656,10 @@ impl Workspace {
         }
         if status == "sent" || status == "viewed" {
             let task_title = format!("Follow up after proposal {status}: {title}");
-            let exists = self.tasks.iter().any(|t| {
-                t.link_kind == "proposal" && t.link_id == id && t.title == task_title
-            });
+            let exists = self
+                .tasks
+                .iter()
+                .any(|t| t.link_kind == "proposal" && t.link_id == id && t.title == task_title);
             if !exists {
                 self.add_task(
                     task_title,
@@ -675,9 +705,7 @@ impl Workspace {
                 .find(|p| p.id == id)
                 .ok_or_else(|| "Proposal not found.".to_owned())?;
             if proposal.status == "rejected" {
-                return Err(
-                    "Start a new version before approving a rejected proposal.".to_owned(),
-                );
+                return Err("Start a new version before approving a rejected proposal.".to_owned());
             }
             proposal.approvals_done = proposal.approvals_done.saturating_add(1);
             if proposal.approvals_done >= proposal.approvals_needed {
@@ -759,7 +787,12 @@ impl Workspace {
         Ok(())
     }
 
-    pub fn refund_payment(&mut self, invoice_id: &str, amount: i64, note: &str) -> Result<(), String> {
+    pub fn refund_payment(
+        &mut self,
+        invoice_id: &str,
+        amount: i64,
+        note: &str,
+    ) -> Result<(), String> {
         if amount <= 0 {
             return Err("Enter an amount greater than zero.".to_owned());
         }
@@ -822,7 +855,10 @@ impl Workspace {
             if let Some(inv) = self.invoices.iter_mut().find(|i| i.id == invoice_id) {
                 inv.stripe = "failed".to_owned();
             }
-            self.notify("Stripe payment failed", &format!("Invoice {invoice_id} was not paid."));
+            self.notify(
+                "Stripe payment failed",
+                &format!("Invoice {invoice_id} was not paid."),
+            );
             Ok("Stripe marked this invoice failed. No card was charged.".to_owned())
         }
     }
@@ -1114,5 +1150,170 @@ impl Workspace {
             },
         );
         id
+    }
+
+    pub fn request_revision(&mut self, id: &str, note: &str) -> Result<(), String> {
+        let note = note.trim();
+        if note.is_empty() {
+            return Err("Write a note first.".to_owned());
+        }
+        let comment_id = self.alloc("CM");
+        let title = {
+            let proposal = self
+                .proposals
+                .iter_mut()
+                .find(|proposal| proposal.id == id)
+                .ok_or_else(|| "Proposal not found.".to_owned())?;
+            if proposal.client_id != PORTAL_CLIENT_ID {
+                return Err("This proposal is not on your folio.".to_owned());
+            }
+            let version = proposal
+                .versions
+                .iter()
+                .map(|row| row.version)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            proposal.comments.insert(
+                0,
+                Comment {
+                    id: comment_id,
+                    author: "You".to_owned(),
+                    body: note.to_owned(),
+                    at: TODAY.to_owned(),
+                },
+            );
+            proposal.versions.push(ProposalVersion {
+                version,
+                note: note.to_owned(),
+                at: TODAY.to_owned(),
+            });
+            proposal.status = "revision".to_owned();
+            proposal.title.clone()
+        };
+        self.audit("changed", &format!("revision requested on {id}"));
+        self.notify_client(
+            PORTAL_CLIENT_ID,
+            "Revision requested",
+            &format!("A note was added on {title}."),
+        );
+        Ok(())
+    }
+
+    pub fn client_decide(&mut self, id: &str, accept: bool, signature: &str) -> Result<(), String> {
+        let signature = signature.trim();
+        if signature.is_empty() {
+            return Err("Type your name to sign.".to_owned());
+        }
+        let title = {
+            let proposal = self
+                .proposals
+                .iter_mut()
+                .find(|proposal| proposal.id == id)
+                .ok_or_else(|| "Proposal not found.".to_owned())?;
+            if proposal.client_id != PORTAL_CLIENT_ID {
+                return Err("This proposal is not on your folio.".to_owned());
+            }
+            proposal.signature = signature.to_owned();
+            if !accept {
+                proposal.status = "rejected".to_owned();
+                proposal.confirmed = false;
+            }
+            proposal.title.clone()
+        };
+        if accept {
+            self.mark_proposal(id, "confirmed")?;
+            self.audit("changed", &format!("client signed proposal {id}"));
+            self.notify_client(
+                PORTAL_CLIENT_ID,
+                "Proposal accepted",
+                &format!("{title} was signed and confirmed."),
+            );
+        } else {
+            self.audit("changed", &format!("client rejected proposal {id}"));
+            self.notify_client(
+                PORTAL_CLIENT_ID,
+                "Proposal rejected",
+                &format!("{title} was rejected."),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn confirm_contract(&mut self, id: &str) -> Result<(), String> {
+        let title = {
+            let contract = self
+                .contracts
+                .iter_mut()
+                .find(|contract| contract.id == id)
+                .ok_or_else(|| "Contract not found.".to_owned())?;
+            if contract.client_id != PORTAL_CLIENT_ID {
+                return Err("This contract is not on your folio.".to_owned());
+            }
+            contract.confirmed = true;
+            contract.title.clone()
+        };
+        self.audit("changed", &format!("client confirmed contract {id}"));
+        self.notify_client(
+            PORTAL_CLIENT_ID,
+            "Contract confirmed",
+            &format!("{title} was confirmed."),
+        );
+        Ok(())
+    }
+
+    pub fn upload_document(&mut self, name: &str, kind: &str) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Enter a document name.".to_owned());
+        }
+        let kind = if kind.trim().is_empty() {
+            "other"
+        } else {
+            kind.trim()
+        };
+        let id = self.alloc("DC");
+        self.documents.insert(
+            0,
+            Document {
+                id: id.clone(),
+                client_id: PORTAL_CLIENT_ID.to_owned(),
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+                expires: String::new(),
+                status: "uploaded".to_owned(),
+                access: Vec::new(),
+            },
+        );
+        self.audit("changed", &format!("uploaded document {id}"));
+        self.notify_client(
+            PORTAL_CLIENT_ID,
+            "Document uploaded",
+            &format!("{name} was added to your folio."),
+        );
+        Ok(id)
+    }
+
+    pub fn client_message(&mut self, body: &str) -> Result<(), String> {
+        let text = body.trim();
+        if text.is_empty() {
+            return Err("Write a message first.".to_owned());
+        }
+        let thread_id = self.ensure_thread(PORTAL_CLIENT_ID, "portal");
+        let id = self.alloc("MSG");
+        let thread = self
+            .threads
+            .iter_mut()
+            .find(|thread| thread.id == thread_id)
+            .ok_or_else(|| "Conversation not found.".to_owned())?;
+        thread.messages.push(ChatMessage {
+            id,
+            channel: "portal".to_owned(),
+            body: text.to_owned(),
+            from_client: true,
+            at: format!("{TODAY} 14:45"),
+        });
+        self.audit("changed", &format!("client message in {thread_id}"));
+        Ok(())
     }
 }
