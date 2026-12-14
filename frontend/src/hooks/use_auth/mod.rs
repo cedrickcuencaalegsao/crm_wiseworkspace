@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::access::Access;
 use crate::routes::Route;
 
 const SESSION_KEY: &str = "wise.session";
@@ -16,9 +17,9 @@ pub struct Session {
 }
 
 impl Session {
-    /// Where a workspace account belongs. Staff and admin both open `/dashboard`.
+    /// Department staff open their own dashboard. Admin opens the company overview.
     pub fn home(&self) -> Route {
-        Route::Dashboard {}
+        Access::from_session(Some(self)).home()
     }
 
     /// A workspace account (staff or admin), as opposed to a client portal user.
@@ -102,8 +103,9 @@ impl Auth {
 
     /// Post email and password to `POST /api/auth/login` and keep the session.
     ///
-    /// Staff and admin both belong on `/dashboard` (`Session::home`). When this
-    /// returns invalid credentials, the sign-in doors try the client portal.
+    /// Staff open their department dashboard and admin opens the overview
+    /// (`Session::home`). When this returns invalid credentials, the sign-in
+    /// doors try the client portal.
     pub async fn sign_in(&self, email: String, password: String) -> Result<Session, AuthError> {
         let session = post_login(email, password).await?;
         store_session(&session);
@@ -126,9 +128,12 @@ async fn post_login(email: String, password: String) -> Result<Session, AuthErro
 
     let status = response.status();
     if status.is_success() {
-        return response.json::<Session>().await.map_err(|_| AuthError::Rejected {
-            message: "Login failed.".to_owned(),
-        });
+        return response
+            .json::<Session>()
+            .await
+            .map_err(|_| AuthError::Rejected {
+                message: "Login failed.".to_owned(),
+            });
     }
 
     let message = response

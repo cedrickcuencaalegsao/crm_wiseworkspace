@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::access::{use_access, Access};
 use crate::assets::{COMPANY_LOGO, OWLY};
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::icons::{self, Icon};
@@ -8,6 +9,7 @@ use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::Topbar;
 use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
+use crate::state::use_workspace_provider;
 
 /// What Owly says above the form on each public page.
 fn owly_greeting(route: &Route) -> &'static str {
@@ -26,15 +28,59 @@ fn owly_greeting(route: &Route) -> &'static str {
     }
 }
 
-/// Subtitle under the signed-in topbar greeting; changes with the active dashboard.
-#[allow(dead_code)]
+/// Subtitle under the signed-in topbar; changes with the active page.
 fn shell_greeting_sub(route: &Route) -> &'static str {
     match route {
         Route::Dashboard {} => "Company overview for today.",
         Route::SalesDashboard {} => "Sales performance for today.",
         Route::MarketingDashboard {} => "Marketing performance for today.",
         Route::DocumentationDashboard {} => "Documentation performance for today.",
+        Route::FinanceDashboard {} => "Finance performance for today.",
         Route::SystemDashboard {} => "System performance for today.",
+        Route::Notifications {} => "Updates for your departments.",
+        Route::Tasks {} => "Tasks linked to leads, clients, and proposals.",
+        Route::Calendar {} => "Personal and team calendars.",
+        Route::Chats {} => "WhatsApp, Messenger, email, and SMS.",
+        Route::Security {} => "Multi-factor authentication for this session.",
+        Route::MarketingLeads {}
+        | Route::MarketingLead { .. }
+        | Route::MarketingEvents {}
+        | Route::MarketingEvent { .. }
+        | Route::MarketingFsw {}
+        | Route::MarketingForms {} => "Marketing.",
+        Route::SalesLeads {}
+        | Route::SalesLead { .. }
+        | Route::SalesPipeline {}
+        | Route::SalesClients {}
+        | Route::SalesClient { .. }
+        | Route::SalesProposals {}
+        | Route::SalesProposal { .. }
+        | Route::SalesAppointments {}
+        | Route::SalesFollowUps {}
+        | Route::SalesLookups {} => "Sales.",
+        Route::SalesApprovals {} | Route::SalesRankings {} => "Sales manager tools.",
+        Route::FinanceClients {}
+        | Route::FinancePayments {}
+        | Route::FinanceContracts {}
+        | Route::FinanceInvoices {}
+        | Route::FinanceRenewals {}
+        | Route::FinanceReports {} => "Finance.",
+        Route::DocumentationClients {}
+        | Route::DocumentationClient { .. }
+        | Route::DocumentationDocuments {}
+        | Route::DocumentationStages {}
+        | Route::DocumentationReminders {} => "Documentation.",
+        Route::AdminHome {}
+        | Route::AdminMasterlists {}
+        | Route::AdminUsers {}
+        | Route::AdminPackages {}
+        | Route::AdminRecords {}
+        | Route::AdminAudit {}
+        | Route::AdminArchive {}
+        | Route::AdminBackups {}
+        | Route::AdminErrors {}
+        | Route::AdminWorkflows {}
+        | Route::AdminApi {} => "Administration.",
         _ => "Here's what's happening in Wise Workspace today.",
     }
 }
@@ -117,6 +163,7 @@ pub fn PortalLayout() -> Element {
 
 /// Status badge shown at the right of a sidebar item.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)]
 enum NavBadge {
     /// Something new since the user last looked: solid green dot.
     Updated,
@@ -144,23 +191,6 @@ impl NavBadge {
             NavBadge::Read => "Read",
         }
     }
-}
-
-/// One entry in the sidebar. A group has `children`; a leaf has a `route` (or none yet).
-#[derive(PartialEq)]
-struct NavItem {
-    /// Stable key, used for the open/closed state of groups.
-    id: &'static str,
-    label: &'static str,
-    /// Lucide icon. Top-level items draw it in a rounded tile, children as a small plain icon.
-    icon: Option<&'static str>,
-    /// Optional status badge on the right of the row. `None` = no badge.
-    badge: Option<NavBadge>,
-    /// `None` = the page isn't built yet, so the entry is shown disabled.
-    route: Option<Route>,
-    /// Groups listed here start expanded.
-    open_by_default: bool,
-    children: &'static [NavItem],
 }
 
 /// One module button in the far-left rail.
@@ -196,167 +226,666 @@ static RAIL: &[RailItem] = &[
     },
 ];
 
-/// The sidebar tree. Edit this list to add pages; the layout renders it as-is.
-/// PLACEHOLDER: the `badge` values on the Dashboards children are example statuses,
-/// until the API reports which dashboards were updated, have errors, or were read.
-/// Items with `route: None` are placeholders and can be wired up when their page exists.
-static NAV: &[NavItem] = &[
+/// One entry in the sidebar. A group has children; a leaf has a route.
+#[derive(Clone, PartialEq)]
+struct NavItem {
+    id: String,
+    label: String,
+    icon: Option<&'static str>,
+    badge: Option<NavBadge>,
+    route: Option<Route>,
+    open_by_default: bool,
+    children: Vec<NavItem>,
+}
+
+fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Route) -> NavItem {
     NavItem {
-        id: "dashboards",
-        label: "Dashboards",
-        icon: Some(icons::LAYOUT_DASHBOARD),
-        route: None,
-        open_by_default: true,
+        id: id.to_owned(),
+        label: label.to_owned(),
+        icon,
         badge: None,
-        children: &[
-            NavItem {
-                id: "dash-overview",
-                label: "Overview",
-                icon: Some(icons::LAYOUT_DASHBOARD),
-                route: Some(Route::Dashboard {}),
-                open_by_default: false,
-                badge: Some(NavBadge::Updated),
-                children: &[],
-            },
-            NavItem {
-                id: "dash-sales",
-                label: "Sales",
-                icon: Some(icons::TRENDING_UP),
-                route: Some(Route::SalesDashboard {}),
-                open_by_default: false,
-                badge: Some(NavBadge::Read),
-                children: &[],
-            },
-            NavItem {
-                id: "dash-marketing",
-                label: "Marketing",
-                icon: Some(icons::MEGAPHONE),
-                route: Some(Route::MarketingDashboard {}),
-                open_by_default: false,
-                badge: Some(NavBadge::Updated),
-                children: &[],
-            },
-            NavItem {
-                id: "dash-documentation",
-                label: "Documentation",
-                icon: Some(icons::FILE_TEXT),
-                route: Some(Route::DocumentationDashboard {}),
-                open_by_default: false,
-                badge: Some(NavBadge::Read),
-                children: &[],
-            },
-            NavItem {
-                id: "dash-system",
-                label: "System performance",
-                icon: Some(icons::ACTIVITY),
-                route: Some(Route::SystemDashboard {}),
-                open_by_default: false,
-                badge: Some(NavBadge::Error),
-                children: &[],
-            },
+        route: Some(route),
+        open_by_default: false,
+        children: Vec::new(),
+    }
+}
+
+fn group(id: &str, label: &str, icon: &'static str, open: bool, children: Vec<NavItem>) -> NavItem {
+    NavItem {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        icon: Some(icon),
+        badge: None,
+        route: None,
+        open_by_default: open,
+        children,
+    }
+}
+
+fn build_nav(access: &Access) -> Vec<NavItem> {
+    let mut dashboards = Vec::new();
+    if access.allows(&Route::Dashboard {}) {
+        dashboards.push(leaf(
+            "dash-overview",
+            "Overview",
+            Some(icons::LAYOUT_DASHBOARD),
+            Route::Dashboard {},
+        ));
+    }
+    if access.sales {
+        dashboards.push(leaf(
+            "dash-sales",
+            "Sales",
+            Some(icons::TRENDING_UP),
+            Route::SalesDashboard {},
+        ));
+    }
+    if access.marketing {
+        dashboards.push(leaf(
+            "dash-marketing",
+            "Marketing",
+            Some(icons::MEGAPHONE),
+            Route::MarketingDashboard {},
+        ));
+    }
+    if access.finance {
+        dashboards.push(leaf(
+            "dash-finance",
+            "Finance",
+            Some(icons::CHART_COLUMN),
+            Route::FinanceDashboard {},
+        ));
+    }
+    if access.documentation {
+        dashboards.push(leaf(
+            "dash-documentation",
+            "Documentation",
+            Some(icons::FILE_TEXT),
+            Route::DocumentationDashboard {},
+        ));
+    }
+    if access.admin {
+        dashboards.push(leaf(
+            "dash-system",
+            "System performance",
+            Some(icons::ACTIVITY),
+            Route::SystemDashboard {},
+        ));
+    }
+
+    let mut menu = Vec::new();
+    if !dashboards.is_empty() {
+        menu.push(group(
+            "dashboards",
+            "Dashboards",
+            icons::LAYOUT_DASHBOARD,
+            true,
+            dashboards,
+        ));
+    }
+    menu.extend([
+        leaf(
+            "notifications",
+            "Notifications",
+            Some(icons::BELL),
+            Route::Notifications {},
+        ),
+        leaf("tasks", "Tasks", Some(icons::BADGE_CHECK), Route::Tasks {}),
+        leaf(
+            "calendar",
+            "Calendar",
+            Some(icons::CALENDAR),
+            Route::Calendar {},
+        ),
+        leaf(
+            "chats",
+            "Chats",
+            Some(icons::MESSAGE_SQUARE),
+            Route::Chats {},
+        ),
+        leaf(
+            "security",
+            "Security",
+            Some(icons::SETTINGS),
+            Route::Security {},
+        ),
+    ]);
+
+    if access.marketing {
+        menu.push(group(
+            "marketing",
+            "Marketing",
+            icons::MEGAPHONE,
+            false,
+            vec![
+                leaf("mkt-leads", "Leads", None, Route::MarketingLeads {}),
+                leaf("mkt-events", "Events", None, Route::MarketingEvents {}),
+                leaf("mkt-fsw", "FSW leads", None, Route::MarketingFsw {}),
+                leaf("mkt-forms", "Web forms", None, Route::MarketingForms {}),
+            ],
+        ));
+    }
+    if access.sales {
+        let mut children = vec![
+            leaf("sales-leads", "Leads", None, Route::SalesLeads {}),
+            leaf("sales-pipeline", "Pipeline", None, Route::SalesPipeline {}),
+            leaf("sales-clients", "Clients", None, Route::SalesClients {}),
+            leaf(
+                "sales-proposals",
+                "Proposals",
+                None,
+                Route::SalesProposals {},
+            ),
+            leaf(
+                "sales-appointments",
+                "Appointments",
+                None,
+                Route::SalesAppointments {},
+            ),
+            leaf(
+                "sales-followups",
+                "Follow-ups",
+                None,
+                Route::SalesFollowUps {},
+            ),
+            leaf("sales-lookups", "Lookups", None, Route::SalesLookups {}),
+        ];
+        if access.sales_manager {
+            children.push(leaf(
+                "sales-approvals",
+                "Approvals",
+                None,
+                Route::SalesApprovals {},
+            ));
+            children.push(leaf(
+                "sales-rankings",
+                "Rankings",
+                None,
+                Route::SalesRankings {},
+            ));
+        }
+        menu.push(group("sales", "Sales", icons::TRENDING_UP, false, children));
+    }
+    if access.finance {
+        menu.push(group(
+            "finance",
+            "Finance",
+            icons::CHART_COLUMN,
+            false,
+            vec![
+                leaf(
+                    "fin-clients",
+                    "Client lookup",
+                    None,
+                    Route::FinanceClients {},
+                ),
+                leaf("fin-payments", "Payments", None, Route::FinancePayments {}),
+                leaf(
+                    "fin-contracts",
+                    "Contracts",
+                    None,
+                    Route::FinanceContracts {},
+                ),
+                leaf("fin-invoices", "Invoices", None, Route::FinanceInvoices {}),
+                leaf("fin-renewals", "Renewals", None, Route::FinanceRenewals {}),
+                leaf("fin-reports", "Revenue", None, Route::FinanceReports {}),
+            ],
+        ));
+    }
+    if access.documentation {
+        menu.push(group(
+            "documentation",
+            "Documentation",
+            icons::FILE_TEXT,
+            false,
+            vec![
+                leaf(
+                    "doc-clients",
+                    "Clients",
+                    None,
+                    Route::DocumentationClients {},
+                ),
+                leaf(
+                    "doc-documents",
+                    "Documents",
+                    None,
+                    Route::DocumentationDocuments {},
+                ),
+                leaf("doc-stages", "Stages", None, Route::DocumentationStages {}),
+                leaf(
+                    "doc-reminders",
+                    "Reminders",
+                    None,
+                    Route::DocumentationReminders {},
+                ),
+            ],
+        ));
+    }
+    if access.admin {
+        menu.push(group(
+            "admin",
+            "Admin",
+            icons::SETTINGS,
+            false,
+            vec![
+                leaf("admin-home", "Home", None, Route::AdminHome {}),
+                leaf(
+                    "admin-master",
+                    "Masterlists",
+                    None,
+                    Route::AdminMasterlists {},
+                ),
+                leaf("admin-users", "Users", None, Route::AdminUsers {}),
+                leaf("admin-packages", "Packages", None, Route::AdminPackages {}),
+                leaf("admin-records", "Records", None, Route::AdminRecords {}),
+                leaf("admin-audit", "Audit", None, Route::AdminAudit {}),
+                leaf("admin-archive", "Archive", None, Route::AdminArchive {}),
+                leaf("admin-backups", "Backups", None, Route::AdminBackups {}),
+                leaf("admin-errors", "Errors", None, Route::AdminErrors {}),
+                leaf(
+                    "admin-workflows",
+                    "Workflows",
+                    None,
+                    Route::AdminWorkflows {},
+                ),
+                leaf("admin-api", "API", None, Route::AdminApi {}),
+            ],
+        ));
+    }
+    menu
+}
+
+/// A staff department shell. Admin overview and admin pages are not one of these.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Department {
+    Marketing,
+    Sales,
+    Finance,
+    Documentation,
+}
+
+impl Department {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Marketing => "Marketing",
+            Self::Sales => "Sales",
+            Self::Finance => "Finance",
+            Self::Documentation => "Documentation",
+        }
+    }
+
+    fn class_name(self) -> &'static str {
+        match self {
+            Self::Marketing => "shell--marketing",
+            Self::Sales => "shell--sales",
+            Self::Finance => "shell--finance",
+            Self::Documentation => "shell--documentation",
+        }
+    }
+
+    fn dashboard(self) -> Route {
+        match self {
+            Self::Marketing => Route::MarketingDashboard {},
+            Self::Sales => Route::SalesDashboard {},
+            Self::Finance => Route::FinanceDashboard {},
+            Self::Documentation => Route::DocumentationDashboard {},
+        }
+    }
+}
+
+fn department_from_home(access: &Access) -> Option<Department> {
+    match access.home() {
+        Route::MarketingDashboard {} => Some(Department::Marketing),
+        Route::SalesDashboard {} => Some(Department::Sales),
+        Route::FinanceDashboard {} => Some(Department::Finance),
+        Route::DocumentationDashboard {} => Some(Department::Documentation),
+        _ => None,
+    }
+}
+
+/// Marketing, sales, finance, and documentation pages use that department's shell.
+/// Shared tools follow a staff member's home department. Admin, and a session
+/// with no department, keep the admin shell for those tools.
+fn shell_department(route: &Route, access: &Access) -> Option<Department> {
+    let from_route = match route {
+        Route::MarketingDashboard {}
+        | Route::MarketingLeads {}
+        | Route::MarketingLead { .. }
+        | Route::MarketingEvents {}
+        | Route::MarketingEvent { .. }
+        | Route::MarketingFsw {}
+        | Route::MarketingForms {} => Some(Department::Marketing),
+        Route::SalesDashboard {}
+        | Route::SalesLeads {}
+        | Route::SalesLead { .. }
+        | Route::SalesPipeline {}
+        | Route::SalesClients {}
+        | Route::SalesClient { .. }
+        | Route::SalesProposals {}
+        | Route::SalesProposal { .. }
+        | Route::SalesAppointments {}
+        | Route::SalesFollowUps {}
+        | Route::SalesLookups {}
+        | Route::SalesApprovals {}
+        | Route::SalesRankings {} => Some(Department::Sales),
+        Route::FinanceDashboard {}
+        | Route::FinanceClients {}
+        | Route::FinancePayments {}
+        | Route::FinanceContracts {}
+        | Route::FinanceInvoices {}
+        | Route::FinanceRenewals {}
+        | Route::FinanceReports {} => Some(Department::Finance),
+        Route::DocumentationDashboard {}
+        | Route::DocumentationClients {}
+        | Route::DocumentationClient { .. }
+        | Route::DocumentationDocuments {}
+        | Route::DocumentationStages {}
+        | Route::DocumentationReminders {} => Some(Department::Documentation),
+        _ => None,
+    };
+    if from_route.is_some() {
+        return from_route;
+    }
+    let shared = matches!(
+        route,
+        Route::Notifications {}
+            | Route::Tasks {}
+            | Route::Calendar {}
+            | Route::Chats {}
+            | Route::Security {}
+    );
+    if shared && access.signed_in && !access.admin {
+        return department_from_home(access);
+    }
+    None
+}
+
+fn workspace_links() -> Vec<NavItem> {
+    vec![
+        leaf(
+            "notifications",
+            "Notifications",
+            Some(icons::BELL),
+            Route::Notifications {},
+        ),
+        leaf("tasks", "Tasks", Some(icons::BADGE_CHECK), Route::Tasks {}),
+        leaf(
+            "calendar",
+            "Calendar",
+            Some(icons::CALENDAR),
+            Route::Calendar {},
+        ),
+        leaf(
+            "chats",
+            "Chats",
+            Some(icons::MESSAGE_SQUARE),
+            Route::Chats {},
+        ),
+        leaf(
+            "security",
+            "Security",
+            Some(icons::SETTINGS),
+            Route::Security {},
+        ),
+    ]
+}
+
+fn department_links(department: Department, access: &Access) -> Vec<NavItem> {
+    match department {
+        Department::Marketing => vec![
+            leaf(
+                "mkt-home",
+                "Dashboard",
+                Some(icons::LAYOUT_DASHBOARD),
+                Route::MarketingDashboard {},
+            ),
+            leaf(
+                "mkt-leads",
+                "Leads",
+                Some(icons::USERS),
+                Route::MarketingLeads {},
+            ),
+            leaf(
+                "mkt-events",
+                "Events",
+                Some(icons::CALENDAR),
+                Route::MarketingEvents {},
+            ),
+            leaf(
+                "mkt-fsw",
+                "FSW leads",
+                Some(icons::MEGAPHONE),
+                Route::MarketingFsw {},
+            ),
+            leaf(
+                "mkt-forms",
+                "Web forms",
+                Some(icons::FILE_TEXT),
+                Route::MarketingForms {},
+            ),
         ],
-    },
-    NavItem {
-        id: "inbox",
-        label: "Inbox",
-        icon: Some(icons::INBOX),
-        route: None,
-        open_by_default: false,
-        badge: None,
-        children: &[],
-    },
-    NavItem {
-        id: "clients",
-        label: "Leads & Clients",
-        icon: Some(icons::USERS),
-        route: None,
-        open_by_default: false,
-        badge: None,
-        children: &[
-            NavItem {
-                id: "clients-leads",
-                label: "Leads",
-                icon: None,
-                route: None,
-                open_by_default: false,
-                badge: None,
-                children: &[],
-            },
-            NavItem {
-                id: "clients-clients",
-                label: "Clients",
-                icon: None,
-                route: None,
-                open_by_default: false,
-                badge: None,
-                children: &[],
-            },
-            NavItem {
-                id: "clients-proposals",
-                label: "Proposals",
-                icon: None,
-                route: None,
-                open_by_default: false,
-                badge: None,
-                children: &[],
-            },
-            NavItem {
-                id: "clients-contracts",
-                label: "Contracts",
-                icon: None,
-                route: None,
-                open_by_default: false,
-                badge: None,
-                children: &[],
-            },
-            NavItem {
-                id: "clients-finance",
-                label: "Finance",
-                icon: None,
-                route: None,
-                open_by_default: false,
-                badge: None,
-                children: &[],
-            },
+        Department::Sales => {
+            let mut links = vec![
+                leaf(
+                    "sales-home",
+                    "Dashboard",
+                    Some(icons::LAYOUT_DASHBOARD),
+                    Route::SalesDashboard {},
+                ),
+                leaf(
+                    "sales-leads",
+                    "Leads",
+                    Some(icons::USERS),
+                    Route::SalesLeads {},
+                ),
+                leaf(
+                    "sales-pipeline",
+                    "Pipeline",
+                    Some(icons::TRENDING_UP),
+                    Route::SalesPipeline {},
+                ),
+                leaf(
+                    "sales-clients",
+                    "Clients",
+                    Some(icons::BRIEFCASE),
+                    Route::SalesClients {},
+                ),
+                leaf(
+                    "sales-proposals",
+                    "Proposals",
+                    Some(icons::FILE_TEXT),
+                    Route::SalesProposals {},
+                ),
+                leaf(
+                    "sales-appointments",
+                    "Appointments",
+                    Some(icons::CALENDAR),
+                    Route::SalesAppointments {},
+                ),
+                leaf(
+                    "sales-followups",
+                    "Follow-ups",
+                    Some(icons::BELL),
+                    Route::SalesFollowUps {},
+                ),
+                leaf(
+                    "sales-lookups",
+                    "Lookups",
+                    Some(icons::CHART_COLUMN),
+                    Route::SalesLookups {},
+                ),
+            ];
+            if access.sales_manager {
+                links.push(leaf(
+                    "sales-approvals",
+                    "Approvals",
+                    Some(icons::BADGE_CHECK),
+                    Route::SalesApprovals {},
+                ));
+                links.push(leaf(
+                    "sales-rankings",
+                    "Rankings",
+                    Some(icons::ACTIVITY),
+                    Route::SalesRankings {},
+                ));
+            }
+            links
+        }
+        Department::Finance => vec![
+            leaf(
+                "fin-home",
+                "Dashboard",
+                Some(icons::LAYOUT_DASHBOARD),
+                Route::FinanceDashboard {},
+            ),
+            leaf(
+                "fin-clients",
+                "Client lookup",
+                Some(icons::USERS),
+                Route::FinanceClients {},
+            ),
+            leaf(
+                "fin-payments",
+                "Payments",
+                Some(icons::CHART_COLUMN),
+                Route::FinancePayments {},
+            ),
+            leaf(
+                "fin-contracts",
+                "Contracts",
+                Some(icons::FILE_TEXT),
+                Route::FinanceContracts {},
+            ),
+            leaf(
+                "fin-invoices",
+                "Invoices",
+                Some(icons::FILE_TEXT),
+                Route::FinanceInvoices {},
+            ),
+            leaf(
+                "fin-renewals",
+                "Renewals",
+                Some(icons::CALENDAR),
+                Route::FinanceRenewals {},
+            ),
+            leaf(
+                "fin-reports",
+                "Revenue",
+                Some(icons::TRENDING_UP),
+                Route::FinanceReports {},
+            ),
         ],
-    },
-    NavItem {
-        id: "calendar",
-        label: "Calendar & Tasks",
-        icon: Some(icons::CALENDAR),
-        route: None,
-        open_by_default: false,
-        badge: None,
-        children: &[],
-    },
-    NavItem {
-        id: "documents",
-        label: "Documents",
-        icon: Some(icons::FILE_TEXT),
-        route: None,
-        open_by_default: false,
-        badge: None,
-        children: &[],
-    },
-    NavItem {
-        id: "reports",
-        label: "Reports",
-        icon: Some(icons::CHART_COLUMN),
-        route: None,
-        open_by_default: false,
-        badge: None,
-        children: &[],
-    },
-    NavItem {
-        id: "settings",
-        label: "Settings",
-        icon: Some(icons::SETTINGS),
-        route: None,
-        open_by_default: false,
-        badge: None,
-        children: &[],
-    },
-];
+        Department::Documentation => vec![
+            leaf(
+                "doc-home",
+                "Dashboard",
+                Some(icons::LAYOUT_DASHBOARD),
+                Route::DocumentationDashboard {},
+            ),
+            leaf(
+                "doc-clients",
+                "Clients",
+                Some(icons::USERS),
+                Route::DocumentationClients {},
+            ),
+            leaf(
+                "doc-documents",
+                "Documents",
+                Some(icons::FILE_TEXT),
+                Route::DocumentationDocuments {},
+            ),
+            leaf(
+                "doc-stages",
+                "Stages",
+                Some(icons::ACTIVITY),
+                Route::DocumentationStages {},
+            ),
+            leaf(
+                "doc-reminders",
+                "Reminders",
+                Some(icons::BELL),
+                Route::DocumentationReminders {},
+            ),
+        ],
+    }
+}
+
+fn department_switches(current: Department, access: &Access) -> Vec<NavItem> {
+    let mut links = Vec::new();
+    if access.allows(&Route::Dashboard {}) {
+        links.push(leaf(
+            "switch-overview",
+            "Overview",
+            Some(icons::LAYOUT_DASHBOARD),
+            Route::Dashboard {},
+        ));
+    }
+    for department in [
+        Department::Marketing,
+        Department::Sales,
+        Department::Finance,
+        Department::Documentation,
+    ] {
+        if department == current {
+            continue;
+        }
+        let allowed = match department {
+            Department::Marketing => access.marketing,
+            Department::Sales => access.sales,
+            Department::Finance => access.finance,
+            Department::Documentation => access.documentation,
+        };
+        if allowed {
+            links.push(leaf(
+                match department {
+                    Department::Marketing => "switch-marketing",
+                    Department::Sales => "switch-sales",
+                    Department::Finance => "switch-finance",
+                    Department::Documentation => "switch-documentation",
+                },
+                department.label(),
+                Some(match department {
+                    Department::Marketing => icons::MEGAPHONE,
+                    Department::Sales => icons::TRENDING_UP,
+                    Department::Finance => icons::CHART_COLUMN,
+                    Department::Documentation => icons::FILE_TEXT,
+                }),
+                department.dashboard(),
+            ));
+        }
+    }
+    links
+}
+
+/// Sidebar for one department: its own pages, shared tools, and a way out.
+fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
+    let mut menu = department_links(department, access);
+    menu.push(group(
+        "workspace",
+        "Workspace",
+        icons::BELL,
+        true,
+        workspace_links(),
+    ));
+    let switches = department_switches(department, access);
+    if !switches.is_empty() {
+        menu.push(group(
+            "switch",
+            "Switch",
+            icons::LAYOUT_DASHBOARD,
+            false,
+            switches,
+        ));
+    }
+    menu
+}
+
+fn shell_menu(route: &Route, access: &Access) -> Vec<NavItem> {
+    match shell_department(route, access) {
+        Some(department) => department_nav(department, access),
+        None => build_nav(access),
+    }
+}
 
 /// True when this item, or any of its children, is the page being shown.
 fn is_branch_active(item: &NavItem, current: &Route) -> bool {
@@ -403,16 +932,17 @@ fn NavBadgeDot(badge: NavBadge) -> Element {
 /// `nested` is true for submenu rows (children of a group).
 #[component]
 fn NavRow(
-    item: &'static NavItem,
+    item: NavItem,
     current: Route,
-    open: Signal<Vec<&'static str>>,
+    open: Signal<Vec<String>>,
     #[props(default = false)] nested: bool,
 ) -> Element {
+    let children = item.children.clone();
     // ---------- group with children ----------
-    if !item.children.is_empty() {
-        let is_open = open.read().contains(&item.id);
-        let branch_active = is_branch_active(item, &current);
-        let id = item.id;
+    if !children.is_empty() {
+        let is_open = open.read().iter().any(|g| g == &item.id);
+        let branch_active = is_branch_active(&item, &current);
+        let id = item.id.clone();
         let list_id = format!("nav-group-{id}");
 
         return rsx! {
@@ -425,10 +955,10 @@ fn NavRow(
                     onclick: move |_: MouseEvent| {
                         let mut open = open;
                         let mut list = open.write();
-                        if let Some(pos) = list.iter().position(|g: &&'static str| *g == id) {
+                        if let Some(pos) = list.iter().position(|g| g == &id) {
                             list.remove(pos);
                         } else {
-                            list.push(id);
+                            list.push(id.clone());
                         }
                     },
                     if let Some(svg) = item.icon {
@@ -443,7 +973,7 @@ fn NavRow(
                     id: "{list_id}",
                     class: if is_open { "nav-children is-open" } else { "nav-children" },
                     hidden: !is_open,
-                    for child in item.children.iter() {
+                    for child in children.into_iter() {
                         NavRow {
                             key: "{child.id}",
                             item: child,
@@ -500,28 +1030,58 @@ fn NavRow(
 
 /// Layout for staff, admin, and super admin.
 ///
+/// Admin keeps the module rail and navy frame. A department page drops the rail
+/// and uses that department's sidebar instead.
+///
 /// ```text
-/// [rail] [ navy frame: [sidebar] [ main panel: topbar + page ] ]
+/// admin:       [rail] [ navy frame: [sidebar] [ main panel: topbar + page ] ]
+/// department:  [ tinted frame: [department sidebar] [ main panel: topbar + page ] ]
 /// ```
 /// Under 900px the rail is hidden and the sidebar becomes a drawer opened from the topbar.
 #[component]
 pub fn AuthenticatedLayout() -> Element {
+    use_workspace_provider();
     let route = use_route::<Route>();
-    // let greeting_sub = shell_greeting_sub(&route);
+    let auth = use_auth();
+    let access = use_access();
+    let department = shell_department(&route, &access);
+    let menu = shell_menu(&route, &access);
+    let greeting_sub = shell_greeting_sub(&route);
+    let nav = navigator();
+    let mut shell_class = String::from("shell");
+    if let Some(department) = department {
+        shell_class.push_str(" is-department ");
+        shell_class.push_str(department.class_name());
+    }
+    let department_label = department.map(Department::label);
 
     let mut drawer_open = use_signal(|| false);
     let mut open_groups = use_signal(|| {
-        NAV.iter()
-            .filter(|g: &&NavItem| g.open_by_default)
-            .map(|g: &NavItem| g.id)
-            .collect::<Vec<&'static str>>()
+        build_nav(&Access::from_session(None))
+            .into_iter()
+            .filter(|g| g.open_by_default)
+            .map(|g| g.id)
+            .collect::<Vec<String>>()
     });
+    if drawer_open() {
+        shell_class.push_str(" is-drawer-open");
+    }
 
-    // On every navigation: close the drawer and make sure the active group is expanded.
+    // On every navigation: close the drawer, refuse another department's page, and expand the active group.
     use_effect(use_reactive!(|route| {
         drawer_open.set(false);
-        for group in NAV.iter() {
-            if !group.children.is_empty() && is_branch_active(group, &route) {
+        let access = Access::from_session(auth.session().as_ref());
+        if !access.allows(&route) {
+            let home = access.home();
+            if route != home {
+                nav.replace(home);
+            }
+            return;
+        }
+        for group in shell_menu(&route, &access) {
+            let open_group = group.open_by_default
+                || (!group.children.is_empty() && is_branch_active(&group, &route));
+            if open_group {
                 let mut list = open_groups.write();
                 if !list.contains(&group.id) {
                     list.push(group.id);
@@ -532,24 +1092,26 @@ pub fn AuthenticatedLayout() -> Element {
 
     rsx! {
         div {
-            class: if drawer_open() { "shell is-drawer-open" } else { "shell" },
+            class: "{shell_class}",
             onkeydown: move |evt: KeyboardEvent| {
                 if evt.key() == Key::Escape {
                     drawer_open.set(false);
                 }
             },
 
-            // ---------- far-left module rail ----------
-            nav { class: "shell-rail", "aria-label": "Modules",
-                for (index , module) in RAIL.iter().enumerate() {
-                    button {
-                        key: "{module.label}",
-                        r#type: "button",
-                        class: if index == 0 { "rail-btn is-active" } else { "rail-btn" },
-                        title: "{module.label}",
-                        "aria-label": "{module.label}",
-                        "aria-current": if index == 0 { "true" } else { "false" },
-                        Icon { svg: module.icon, size: 20 }
+            // ---------- far-left module rail (admin shell only) ----------
+            if department.is_none() {
+                nav { class: "shell-rail", "aria-label": "Modules",
+                    for (index , module) in RAIL.iter().enumerate() {
+                        button {
+                            key: "{module.label}",
+                            r#type: "button",
+                            class: if index == 0 { "rail-btn is-active" } else { "rail-btn" },
+                            title: "{module.label}",
+                            "aria-label": "{module.label}",
+                            "aria-current": if index == 0 { "true" } else { "false" },
+                            Icon { svg: module.icon, size: 20 }
+                        }
                     }
                 }
             }
@@ -564,6 +1126,12 @@ pub fn AuthenticatedLayout() -> Element {
                             alt: "WISE Immigration and Study Services",
                         }
                     }
+                    if let Some(label) = department_label {
+                        div { class: "shell-dept",
+                            span { class: "shell-dept-bar", "aria-hidden": "true" }
+                            p { class: "shell-dept-name", "{label}" }
+                        }
+                    }
 
                     // role "navigation" keeps the landmark a <nav> would give.
                     ScrollArea {
@@ -573,7 +1141,7 @@ pub fn AuthenticatedLayout() -> Element {
                         role: "navigation",
                         label: "Main",
                         ul { class: "nav-list",
-                            for item in NAV.iter() {
+                            for item in menu.into_iter() {
                                 NavRow {
                                     key: "{item.id}",
                                     item,
@@ -598,6 +1166,7 @@ pub fn AuthenticatedLayout() -> Element {
                         axis: ScrollAxis::Both,
                         class: "shell-content",
                         role: "main",
+                        p { class: "visually-hidden", "{greeting_sub}" }
                         Outlet::<Route> {}
                     }
                 }

@@ -11,11 +11,34 @@ use crate::views::auth::{
     AdminAuth, AuthUI, ClientAuth, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword,
 };
 use crate::views::portal::{ClientHome, Landing};
+use crate::views::staff::admin::{
+    AdminApi, AdminArchive, AdminAudit, AdminBackups, AdminErrors, AdminHome, AdminMasterlists,
+    AdminPackages, AdminRecords, AdminUsers, AdminWorkflows,
+};
 use crate::views::staff::dashboard::Dashboard;
 use crate::views::staff::dashboards::documentation::DocumentationDashboard;
+use crate::views::staff::dashboards::finance::FinanceDashboard;
 use crate::views::staff::dashboards::marketing::marketing::MarketingDashboard;
-use crate::views::staff::dashboards::marketing::sales::SalesDashboard;
+use crate::views::staff::dashboards::sales::SalesDashboard;
 use crate::views::staff::dashboards::system::SystemDashboard;
+use crate::views::staff::documentation::{
+    DocumentationClient, DocumentationClients, DocumentationDocuments, DocumentationReminders,
+    DocumentationStages,
+};
+use crate::views::staff::finance::{
+    FinanceClients, FinanceContracts, FinanceInvoices, FinancePayments, FinanceRenewals,
+    FinanceReports,
+};
+use crate::views::staff::marketing::{
+    MarketingEvent, MarketingEvents, MarketingForms, MarketingFsw, MarketingLead, MarketingLeads,
+};
+use crate::views::staff::sales::{
+    SalesAppointments, SalesApprovals, SalesClient, SalesClients, SalesFollowUps, SalesLead,
+    SalesLeads, SalesLookups, SalesPipeline, SalesProposal, SalesProposals, SalesRankings,
+};
+use crate::views::staff::shared::{
+    Chats, Notifications, Security, StaffCalendar as Calendar, Tasks,
+};
 
 #[derive(Routable, PartialEq, Clone, Debug)]
 #[rustfmt::skip]
@@ -67,8 +90,146 @@ pub enum Route {
         #[route("/dashboard/documentation")]
         DocumentationDashboard {},
 
+        #[route("/dashboard/finance")]
+        FinanceDashboard {},
+
         #[route("/dashboard/system")]
         SystemDashboard {},
+
+        #[route("/notifications")]
+        Notifications {},
+
+        #[route("/tasks")]
+        Tasks {},
+
+        #[route("/calendar")]
+        Calendar {},
+
+        #[route("/chats")]
+        Chats {},
+
+        #[route("/settings/security")]
+        Security {},
+
+        #[route("/marketing/leads")]
+        MarketingLeads {},
+
+        #[route("/marketing/leads/:id")]
+        MarketingLead { id: String },
+
+        #[route("/marketing/events")]
+        MarketingEvents {},
+
+        #[route("/marketing/events/:id")]
+        MarketingEvent { id: String },
+
+        #[route("/marketing/fsw")]
+        MarketingFsw {},
+
+        #[route("/marketing/forms")]
+        MarketingForms {},
+
+        #[route("/sales/leads")]
+        SalesLeads {},
+
+        #[route("/sales/leads/:id")]
+        SalesLead { id: String },
+
+        #[route("/sales/pipeline")]
+        SalesPipeline {},
+
+        #[route("/sales/clients")]
+        SalesClients {},
+
+        #[route("/sales/clients/:id")]
+        SalesClient { id: String },
+
+        #[route("/sales/proposals")]
+        SalesProposals {},
+
+        #[route("/sales/proposals/:id")]
+        SalesProposal { id: String },
+
+        #[route("/sales/appointments")]
+        SalesAppointments {},
+
+        #[route("/sales/follow-ups")]
+        SalesFollowUps {},
+
+        #[route("/sales/approvals")]
+        SalesApprovals {},
+
+        #[route("/sales/rankings")]
+        SalesRankings {},
+
+        #[route("/sales/lookups")]
+        SalesLookups {},
+
+        #[route("/finance/clients")]
+        FinanceClients {},
+
+        #[route("/finance/payments")]
+        FinancePayments {},
+
+        #[route("/finance/contracts")]
+        FinanceContracts {},
+
+        #[route("/finance/invoices")]
+        FinanceInvoices {},
+
+        #[route("/finance/renewals")]
+        FinanceRenewals {},
+
+        #[route("/finance/reports")]
+        FinanceReports {},
+
+        #[route("/documentation/clients")]
+        DocumentationClients {},
+
+        #[route("/documentation/clients/:id")]
+        DocumentationClient { id: String },
+
+        #[route("/documentation/documents")]
+        DocumentationDocuments {},
+
+        #[route("/documentation/stages")]
+        DocumentationStages {},
+
+        #[route("/documentation/reminders")]
+        DocumentationReminders {},
+
+        #[route("/admin")]
+        AdminHome {},
+
+        #[route("/admin/masterlists")]
+        AdminMasterlists {},
+
+        #[route("/admin/users")]
+        AdminUsers {},
+
+        #[route("/admin/packages")]
+        AdminPackages {},
+
+        #[route("/admin/records")]
+        AdminRecords {},
+
+        #[route("/admin/audit")]
+        AdminAudit {},
+
+        #[route("/admin/archive")]
+        AdminArchive {},
+
+        #[route("/admin/backups")]
+        AdminBackups {},
+
+        #[route("/admin/errors")]
+        AdminErrors {},
+
+        #[route("/admin/workflows")]
+        AdminWorkflows {},
+
+        #[route("/admin/api")]
+        AdminApi {},
     #[end_layout]
 
     // Catch-all 404. Keep this last.

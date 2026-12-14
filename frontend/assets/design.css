@@ -335,6 +335,54 @@ body {
   background: var(--navy-deep);
 }
 
+/* Department shells drop the module rail and tint the frame. */
+.shell.is-department .shell-rail {
+  display: none;
+}
+.shell--marketing {
+  --shell-frame: #3b2a6e;
+  --dept-accent: var(--chart-purple);
+}
+.shell--sales {
+  --shell-frame: #16306e;
+  --dept-accent: var(--chart-blue);
+}
+.shell--finance {
+  --shell-frame: #0e3a40;
+  --dept-accent: var(--chart-teal);
+}
+.shell--documentation {
+  --shell-frame: #4a3018;
+  --dept-accent: var(--chart-orange);
+}
+.shell.is-department .shell-frame {
+  background: var(--shell-frame);
+}
+.shell.is-department .shell-bell-dot {
+  box-shadow: 0 0 0 2px var(--shell-frame);
+}
+.shell-dept {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+  padding: 0 var(--space-2) var(--space-1);
+}
+.shell-dept-bar {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--dept-accent, var(--white));
+}
+.shell-dept-name {
+  margin: 0;
+  color: var(--white);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* Sidebar (links: see 5.5) */
 .shell-sidebar {
   display: flex;
@@ -499,6 +547,7 @@ body {
 .page--sales .stat-grid,
 .page--marketing .stat-grid,
 .page--documentation .stat-grid,
+.page--finance .stat-grid,
 .page--system .stat-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -2679,6 +2728,159 @@ html::-webkit-scrollbar-thumb:hover,
   }
 }
 
+/* ---------- 5.17 Staff portal (tables, forms, kanban) ---------- */
+.portal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.department-portal {
+  margin-top: var(--space-6);
+}
+.portal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.portal-toolbar .page-header {
+  margin-bottom: 0;
+}
+.portal-actions,
+.portal-pager,
+.portal-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.portal-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+.portal-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1h);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--navy);
+}
+.portal-field input,
+.portal-field select,
+.portal-field textarea,
+.portal-search input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-weight: var(--fw-normal);
+  color: var(--navy);
+  background: var(--white);
+}
+.portal-search {
+  max-width: 320px;
+  margin-bottom: var(--space-3);
+}
+.portal-span-2 {
+  grid-column: 1 / -1;
+}
+.portal-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--navy);
+}
+.portal-notice {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  font-size: var(--fs-sm);
+}
+.portal-notice-error {
+  background: var(--tone-error-bg);
+  color: var(--tone-error-fg);
+  border-color: var(--tone-error-border);
+}
+.portal-notice-ok {
+  background: var(--tone-success-bg);
+  color: var(--tone-success-fg);
+  border-color: var(--tone-success-border);
+}
+.portal-notice-warn {
+  background: var(--tone-warning-bg);
+  color: var(--tone-warning-fg);
+  border-color: var(--tone-warning-border);
+}
+.portal-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.data-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+.kanban {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(200px, 1fr);
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+}
+.kanban-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 220px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-subtle);
+}
+.kanban-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--white);
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.step {
+  padding: var(--space-1h) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+}
+.step.is-active {
+  border-color: var(--blue);
+  background: var(--blue-50);
+  color: var(--blue);
+}
+.step.is-done {
+  color: var(--tone-success-fg);
+  border-color: var(--tone-success-border);
+  background: var(--tone-success-bg);
+}
+.shell-route-sub {
+  margin: 0 0 var(--space-3);
+}
+
 /* =====================================================================
    6  PAGES
    Rules that exist for one page only. If a second page needs one, move
@@ -3285,6 +3487,9 @@ html::-webkit-scrollbar-thumb:hover,
     transform: translateX(-105%);
     transition: transform 0.25s var(--ease);
   }
+  .shell.is-department .shell-sidebar {
+    background: var(--shell-frame);
+  }
   .shell.is-drawer-open .shell-sidebar {
     transform: translateX(0);
   }
@@ -3321,6 +3526,7 @@ html::-webkit-scrollbar-thumb:hover,
   .page--sales .stat-grid,
   .page--marketing .stat-grid,
   .page--documentation .stat-grid,
+  .page--finance .stat-grid,
   .page--system .stat-grid,
   .stat-grid {
     --deck-peek: var(

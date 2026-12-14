@@ -1,6 +1,9 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
+use crate::state::use_workspace;
+use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
+
 use crate::components::area_chart::AreaChart;
 use crate::components::bar_chart::BarChart;
 use crate::components::funnel_chart::{FunnelChart, FunnelStage};
@@ -949,6 +952,8 @@ pub fn MarketingDashboard() -> Element {
         })
         .collect();
 
+    let work = DepartmentWork::marketing(&use_workspace().snapshot());
+
     rsx! {
         section { class: "page page--marketing",
             div { class: "page-header",
@@ -1279,6 +1284,7 @@ pub fn MarketingDashboard() -> Element {
                     }
                 }
             }
+            DepartmentPortal { work }
         }
     }
 }

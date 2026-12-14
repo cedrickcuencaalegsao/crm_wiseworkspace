@@ -1,6 +1,9 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
+use crate::state::use_workspace;
+use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
+
 use crate::components::area_chart::AreaChart;
 use crate::components::bar_chart::BarChart;
 use crate::components::caseload::{Caseload, OfficerCaseload};
@@ -940,6 +943,7 @@ pub fn DocumentationDashboard() -> Element {
     let review_officers: Vec<OfficerCaseload> = officers_by(|officer: &Officer| officer.pending);
     let completed_by_officer: Vec<AgentConversions> = completions_by_officer();
     let queue: Vec<AttentionItem> = review_items();
+    let work = DepartmentWork::documentation(&use_workspace().snapshot());
 
     rsx! {
         section { class: "page page--documentation",
@@ -1243,6 +1247,7 @@ pub fn DocumentationDashboard() -> Element {
                     }
                 }
             }
+            DepartmentPortal { work }
         }
     }
 }

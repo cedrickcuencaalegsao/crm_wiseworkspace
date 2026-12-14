@@ -74,6 +74,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     println!("dev password for every account: {DEV_PASSWORD}");
     println!("admins: admin_1@wizeworkspace.local through admin_3@wizeworkspace.local");
+    println!(
+        "departments: marketing_1@wizeworkspace.local, sales_1@wizeworkspace.local, finance_1@wizeworkspace.local, documentation_1@wizeworkspace.local"
+    );
     println!("portal users: user_001@wizeworkspace.local through user_500@wizeworkspace.local");
     Ok(())
 }
@@ -149,7 +152,7 @@ fn add_staff(
 }
 
 fn roster() -> Vec<Staff> {
-    let mut out = Vec::with_capacity(49);
+    let mut out = Vec::with_capacity(53);
     add_staff(
         &mut out,
         "Elena",
@@ -176,6 +179,42 @@ fn roster() -> Vec<Staff> {
         "sales",
         "MNL",
         Some("admin_3@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Maya",
+        "Cruz",
+        "marketing_officer",
+        "marketing",
+        "MNL",
+        Some("marketing_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Luis",
+        "Tan",
+        "sales_manager",
+        "sales",
+        "MNL",
+        Some("sales_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Mia",
+        "Garcia",
+        "accountant",
+        "accounting",
+        "MNL",
+        Some("finance_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Leo",
+        "Flores",
+        "documentation_officer",
+        "documentation",
+        "MNL",
+        Some("documentation_1@wizeworkspace.local"),
     );
 
     for (first, last, branch) in [
@@ -277,7 +316,11 @@ fn roster() -> Vec<Staff> {
         );
     }
 
-    assert_eq!(out.len(), 49, "staff roster must be 3 admins + 46 staff");
+    assert_eq!(
+        out.len(),
+        53,
+        "staff roster must be 3 admins + 4 department logins + 46 staff"
+    );
     let mut emails: Vec<_> = out.iter().map(|s| s.email.clone()).collect();
     emails.sort();
     let total = emails.len();
@@ -468,7 +511,7 @@ async fn verify(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
         counts.max_per_month
     );
     if counts.admins != 3
-        || counts.staff != 49
+        || counts.staff != 53
         || counts.clients != 500
         || counts.portals != 500
         || counts.groups != 6000
@@ -1442,7 +1485,7 @@ SELECT 'staff', s.id, 'task', 'New assignment', 'A client file needs attention.'
        CASE WHEN n % 2 = 0 THEN timestamptz '2026-07-01 00:00+00' ELSE NULL END
 FROM generate_series(1, 400) AS gs(n)
 JOIN staff_users s ON s.email = (
-  SELECT email FROM staff_users ORDER BY email OFFSET ((n - 1) % 49) LIMIT 1
+  SELECT email FROM staff_users ORDER BY email OFFSET ((n - 1) % 53) LIMIT 1
 );
 INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link, read_at)
 SELECT 'portal', pu.id, 'proposal', 'Proposal accepted', 'Your pathway proposal was accepted.',
