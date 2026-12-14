@@ -12,16 +12,17 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help check-config run docker-rebuild down logs ps tunnel-url docker-clean docker-clean-all clean
+.PHONY: help init config-init check-config run docker-rebuild down logs ps tunnel-url docker-clean docker-clean-all clean
 
 help:
-	@echo "make run                 - rebuild changed images and start, with Cloudflare tunnel (fast)"
+	@echo "make init                - first-time setup: create config.toml, generate passwords, start everything"
+	@echo "make run                 - same as init on a fresh machine; rebuild changed images and start, with tunnel (fast)"
 	@echo "make docker-rebuild      - stop, rebuild from scratch with no cache, start (slow)"
 	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
 	@echo "make ps                  - show container status"
 	@echo "make tunnel-url          - show the public tunnel URL"
-	@echo "make check-config        - create/repair config.toml and check the required values"
+	@echo "make check-config        - create/repair config.toml, fill missing secrets, check required values"
 	@echo "make docker-clean        - stop containers and delete the CRM images (keeps DB data)"
 	@echo "make docker-clean-all    - same, plus delete DB/Redis/tunnel volumes (DESTRUCTIVE)"
 	@echo "make clean               - delete the Rust target/ folder"
@@ -29,25 +30,42 @@ help:
 	@echo "make local-down          - stop the local DB/Redis containers"
 	@echo "make add-icon <name...>  - download Lucide icons, e.g. make add-icon eye eye-off"
 
-# ---------- config.toml guard ----------
-# 1. Missing   -> copy config.example.toml and stop so you can fill it in
-# 2. CRLF      -> convert Windows line endings to LF in place (breaks cfg.sh / Postgres otherwise)
-# 3. Values    -> required keys must be set, not CHANGE_ME, jwt_secret >= 32 chars
+# ---------- config.toml ----------
 # Never prints secret values.
 REQUIRED_KEYS := "auth jwt_secret" "database name" "database user" "database password" "redis password"
+CFG_FN := cfg() { awk -v sec="[$$1]" -v key="$$2" '/^\[/{s=($$0==sec);next} s && $$1==key{sub(/^[^=]*=[ \t]*"?/,"");sub(/"?[ \t]*(\#.*)?$$/,"");print;exit}' config.toml; }
 
-check-config:
+# First-time setup on a new machine (same as make run, which now prepares config.toml itself)
+init: run
+
+# 1. create config.toml if missing   2. CRLF -> LF   3. fill empty / CHANGE_ME secrets with random values
+# Safe to re-run: values that are already set are never touched.
+config-init:
 	@if [ ! -f config.toml ]; then \
-	    cp config.example.toml config.toml; \
-	    echo "Created config.toml from config.example.toml."; \
-	    echo "Fill in every CHANGE_ME value (openssl rand -hex 32), then run make again."; \
-	    exit 1; \
+	    cp config.example.toml config.toml && echo "Created config.toml from config.example.toml"; \
 	fi
 	@if grep -q "$$(printf '\r')" config.toml; then \
 	    tr -d '\r' < config.toml > config.toml.tmp && cat config.toml.tmp > config.toml && rm -f config.toml.tmp; \
 	    echo "Fixed config.toml: converted Windows (CRLF) line endings to LF"; \
 	fi
-	@cfg() { awk -v sec="[$$1]" -v key="$$2" '/^\[/{s=($$0==sec);next} s && $$1==key{sub(/^[^=]*=[ \t]*"?/,"");sub(/"?[ \t]*(#.*)?$$/,"");print;exit}' config.toml; }; \
+	@if grep -Eq '^[ \t]*(jwt_secret|password)[ \t]*=[ \t]*"(CHANGE_ME)?"' config.toml; then \
+	    rnd() { openssl rand -hex $$1 2>/dev/null || od -An -tx1 -N$$1 /dev/urandom | tr -d ' \n'; }; \
+	    awk -v j="$$(rnd 32)" -v d="$$(rnd 24)" -v r="$$(rnd 24)" ' \
+	        /^\[/ { sec = $$0 } \
+	        $$0 ~ /^[ \t]*[a-z_]+[ \t]*=[ \t]*"(CHANGE_ME)?"[ \t]*(#.*)?$$/ { \
+	            k = $$0; sub(/[ \t]*=.*/, "", k); sub(/^[ \t]*/, "", k); v = ""; \
+	            if (sec == "[auth]" && k == "jwt_secret") v = j; \
+	            else if (sec == "[database]" && k == "password") v = d; \
+	            else if (sec == "[redis]" && k == "password") v = r; \
+	            if (v != "") { sub(/"(CHANGE_ME)?"/, "\"" v "\""); print "Generated " sec " " k > "/dev/stderr" } \
+	        } \
+	        { print }' config.toml > config.toml.tmp && cat config.toml.tmp > config.toml && rm -f config.toml.tmp; \
+	    chmod 600 config.toml; \
+	fi
+
+# Prepare config.toml, then required keys must be set, not CHANGE_ME, jwt_secret >= 32 chars
+check-config: config-init
+	@$(CFG_FN); \
 	err=0; \
 	for k in $(REQUIRED_KEYS); do \
 	    v=$$(cfg $$k); \
@@ -62,6 +80,7 @@ check-config:
 	if [ $$err -ne 0 ]; then echo "Fix config.toml, then run make again."; exit 1; fi; \
 	echo "config.toml OK (tunnel: $(TUNNEL_PROFILE))"
 
+# ---------- docker ----------
 run: check-config
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans
 	@echo "Running at http://localhost:8080"
