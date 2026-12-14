@@ -12,7 +12,7 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help init config-init check-config run docker-rebuild down logs ps tunnel-url docker-clean docker-clean-all clean
+.PHONY: help init config-init check-config run docker-rebuild docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url docker-clean docker-clean-all clean
 
 help:
 	@echo "make init                - server setup: keep config.toml in ~/crm (or CONFIG_FILE), link it here, generate passwords"
@@ -22,6 +22,9 @@ help:
 	@echo "make logs                - follow logs from all services"
 	@echo "make ps                  - show container status"
 	@echo "make tunnel-url          - show the public tunnel URL"
+	@echo "make docker-migrate      - apply SQL migrations to the Docker (make run) database"
+	@echo "make docker-migrate-refresh - drop the Docker database schema and re-apply all migrations (DESTRUCTIVE)"
+	@echo "make docker-seed         - migrate, then wipe and reload dev data in the Docker database"
 	@echo "make check-config        - create/repair config.toml, fill missing secrets, check required values"
 	@echo "make docker-clean        - stop containers and delete the CRM images (keeps DB data)"
 	@echo "make docker-clean-all    - same, plus delete DB/Redis/tunnel volumes (DESTRUCTIVE)"
@@ -118,6 +121,26 @@ docker-rebuild: check-config
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) up -d --remove-orphans
 	@echo "Running at http://localhost:8080"
 	@$(MAKE) --no-print-directory tunnel-url
+
+# ---------- migrate / seed on the Docker database (what make run uses; no Rust needed on the host) ----------
+# Runs the migrate/seed binaries from the api image on the compose network, with api1's config secret.
+docker-migrate: check-config
+	$(COMPOSE) build api1
+	$(COMPOSE) up -d --wait postgres redis
+	$(COMPOSE) run --rm --no-deps api1 migrate
+
+# DESTRUCTIVE: deletes all data in the Docker database. APIs are stopped during the drop, then started again.
+docker-migrate-refresh: check-config
+	$(COMPOSE) build api1
+	$(COMPOSE) up -d --wait postgres redis
+	-$(COMPOSE) stop api1 api2
+	$(COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
+	$(COMPOSE) run --rm --no-deps api1 migrate
+	$(COMPOSE) up -d --no-deps api1 api2
+
+# Migrate, then wipe and reload dev data
+docker-seed: docker-migrate
+	$(COMPOSE) run --rm --no-deps api1 seed
 
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)

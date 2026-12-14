@@ -12,16 +12,18 @@ RUN cargo chef prepare --recipe-path recipe.json
 # Build only dependencies (this layer stays cached until Cargo.lock changes)
 FROM chef AS build
 COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release -p backend --bin api --recipe-path recipe.json
+RUN cargo chef cook --release -p backend --bin api --bin migrate --bin seed --recipe-path recipe.json
 
 # Now build your code
 COPY . .
-RUN cargo build --release -p backend --bin api \
- && cp target/release/api /usr/local/bin/api
+RUN cargo build --release -p backend --bin api --bin migrate --bin seed \
+ && cp target/release/api target/release/migrate target/release/seed /usr/local/bin/
 
 FROM debian:trixie-slim
 RUN useradd --system --uid 10001 app
 COPY --from=build /usr/local/bin/api /usr/local/bin/api
+COPY --from=build /usr/local/bin/migrate /usr/local/bin/migrate
+COPY --from=build /usr/local/bin/seed /usr/local/bin/seed
 USER app
 EXPOSE 3000
 CMD ["api"]
