@@ -94,7 +94,7 @@ fn request_sent_message(name: &str, email: &str) -> String {
 }
 
 // =====================================================================
-// Login
+// Staff login
 // =====================================================================
 #[component]
 pub fn AuthUI() -> Element {
@@ -227,6 +227,258 @@ pub fn AuthUI() -> Element {
                 },
                 "Request access"
             }
+        }
+
+    }
+}
+
+// =====================================================================
+// Admin login
+// =====================================================================
+#[component]
+pub fn AdminAuth() -> Element {
+    let nav = navigator();
+    let mut email = use_signal(String::new);
+    let mut password = use_signal(String::new);
+    let mut show_password = use_signal(|| false);
+    let mut loading = use_signal(|| false);
+    let owly = use_owly();
+
+    let on_submit = move |evt: FormEvent| {
+        evt.prevent_default();
+        if loading() {
+            return;
+        }
+
+        let email_val = email().trim().to_string();
+        let password_val = password();
+
+        if email_val.is_empty() || password_val.is_empty() {
+            owly.error("Please enter your email and password.");
+            return;
+        }
+
+        if !is_valid_email(&email_val) {
+            owly.error("Please enter a valid email address.");
+            return;
+        }
+
+        owly.clear();
+
+        if MOCK_AUTH_BACKEND {
+            nav.replace(Route::Dashboard {});
+            return;
+        }
+
+        loading.set(true);
+
+        spawn(async move {
+            let res = reqwest::Client::new()
+                .post(api_url("/api/auth/admin/login"))
+                .json(&json!({ "email": email_val, "password": password_val }))
+                .send()
+                .await;
+
+            match res {
+                Ok(r) if r.status().is_success() => {
+                    // TODO: store the session/token once the backend returns one.
+                    loading.set(false);
+                    nav.replace(Route::Dashboard {});
+                    return;
+                }
+                Ok(r) if r.status() == 401 => {
+                    owly.error("Invalid email or password.");
+                }
+                Ok(r) => owly.error(format!("Login failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
+            }
+
+            loading.set(false);
+        });
+    };
+
+    rsx! {
+        h1 {
+            "Welcome to"
+            br {}
+            "{APP_NAME}"
+        }
+        p { class: "auth-subtitle", "Sign in with your administrator email." }
+
+        form { novalidate: true, onsubmit: on_submit,
+            div { class: "auth-field",
+                label { r#for: "admin-email", "Email" }
+                input {
+                    id: "admin-email",
+                    r#type: "email",
+                    autocomplete: "username",
+                    placeholder: "you@company.com",
+                    value: "{email}",
+                    disabled: loading(),
+                    oninput: move |e: FormEvent| email.set(e.value()),
+                }
+            }
+
+            div { class: "auth-field",
+                label { r#for: "admin-password", "Password" }
+                div { class: "password-field",
+                    input {
+                        id: "admin-password",
+                        r#type: if show_password() { "text" } else { "password" },
+                        autocomplete: "current-password",
+                        placeholder: "Enter your password",
+                        value: "{password}",
+                        disabled: loading(),
+                        oninput: move |e: FormEvent| password.set(e.value()),
+                    }
+                    button {
+                        r#type: "button",
+                        class: "toggle-password",
+                        "aria-label": if show_password() { "Hide password" } else { "Show password" },
+                        onclick: move |_| show_password.set(!show_password()),
+                        Icon {
+                            svg: if show_password() { icons::EYE_OFF } else { icons::EYE },
+                            size: 18,
+                        }
+                    }
+                }
+            }
+
+            PrimaryButton { kind: "submit", disabled: loading(), class: "auth-action",
+                if loading() {
+                    "Signing in..."
+                } else {
+                    "Sign in"
+                }
+            }
+        }
+
+    }
+}
+
+// =====================================================================
+// Client login
+// =====================================================================
+#[component]
+pub fn ClientAuth() -> Element {
+    let nav = navigator();
+    let mut email = use_signal(String::new);
+    let mut password = use_signal(String::new);
+    let mut show_password = use_signal(|| false);
+    let mut loading = use_signal(|| false);
+    let owly = use_owly();
+
+    let on_submit = move |evt: FormEvent| {
+        evt.prevent_default();
+        if loading() {
+            return;
+        }
+
+        let email_val = email().trim().to_string();
+        let password_val = password();
+
+        if email_val.is_empty() || password_val.is_empty() {
+            owly.error("Please enter your email and password.");
+            return;
+        }
+
+        if !is_valid_email(&email_val) {
+            owly.error("Please enter a valid email address.");
+            return;
+        }
+
+        owly.clear();
+
+        if MOCK_AUTH_BACKEND {
+            nav.replace(Route::ClientHome {});
+            return;
+        }
+
+        loading.set(true);
+
+        spawn(async move {
+            let res = reqwest::Client::new()
+                .post(api_url("/api/auth/client/login"))
+                .json(&json!({ "email": email_val, "password": password_val }))
+                .send()
+                .await;
+
+            match res {
+                Ok(r) if r.status().is_success() => {
+                    // TODO: store the session/token once the backend returns one.
+                    loading.set(false);
+                    nav.replace(Route::ClientHome {});
+                    return;
+                }
+                Ok(r) if r.status() == 401 => {
+                    owly.error("Invalid email or password.");
+                }
+                Ok(r) => owly.error(format!("Login failed ({}).", r.status())),
+                Err(_) => owly.error("Can't reach the server. Please try again."),
+            }
+
+            loading.set(false);
+        });
+    };
+
+    rsx! {
+        h1 {
+            "Welcome to"
+            br {}
+            "{APP_NAME}"
+        }
+        p { class: "auth-subtitle", "Sign in with the email on your application." }
+
+        form { novalidate: true, onsubmit: on_submit,
+            div { class: "auth-field",
+                label { r#for: "client-email", "Email" }
+                input {
+                    id: "client-email",
+                    r#type: "email",
+                    autocomplete: "email",
+                    placeholder: "you@email.com",
+                    value: "{email}",
+                    disabled: loading(),
+                    oninput: move |e: FormEvent| email.set(e.value()),
+                }
+            }
+
+            div { class: "auth-field",
+                label { r#for: "client-password", "Password" }
+                div { class: "password-field",
+                    input {
+                        id: "client-password",
+                        r#type: if show_password() { "text" } else { "password" },
+                        autocomplete: "current-password",
+                        placeholder: "Enter your password",
+                        value: "{password}",
+                        disabled: loading(),
+                        oninput: move |e: FormEvent| password.set(e.value()),
+                    }
+                    button {
+                        r#type: "button",
+                        class: "toggle-password",
+                        "aria-label": if show_password() { "Hide password" } else { "Show password" },
+                        onclick: move |_| show_password.set(!show_password()),
+                        Icon {
+                            svg: if show_password() { icons::EYE_OFF } else { icons::EYE },
+                            size: 18,
+                        }
+                    }
+                }
+            }
+
+            PrimaryButton { kind: "submit", disabled: loading(), class: "auth-action",
+                if loading() {
+                    "Signing in..."
+                } else {
+                    "Sign in"
+                }
+            }
+        }
+
+        div { class: "auth-link-row",
+            Hyperlink { to: Route::Landing {}, "Back" }
         }
     }
 }

@@ -4,8 +4,13 @@
 
 use dioxus::prelude::*;
 
-use crate::components::layout::{AuthenticatedLayout, ErrorLayout, NotFound, PublicLayout};
-use crate::views::auth::{AuthUI, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword};
+use crate::components::layout::{
+    AuthenticatedLayout, ErrorLayout, NotFound, PortalLayout, PublicLayout,
+};
+use crate::views::auth::{
+    AdminAuth, AuthUI, ClientAuth, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword,
+};
+use crate::views::portal::{ClientHome, Landing};
 use crate::views::staff::dashboard::Dashboard;
 use crate::views::staff::dashboards::documentation::DocumentationDashboard;
 use crate::views::staff::dashboards::marketing::marketing::MarketingDashboard;
@@ -15,25 +20,40 @@ use crate::views::staff::dashboards::system::SystemDashboard;
 #[derive(Routable, PartialEq, Clone, Debug)]
 #[rustfmt::skip]
 pub enum Route {
-    // Public pages: login, forgot password, anything that doesn't need a session.
+    // Public pages: landing, client sign-in, staff and admin sign-in, plus staff account recovery.
     #[layout(PublicLayout)]
         #[route("/")]
+        Landing {},
+
+        #[route("/auth/client")]
+        ClientAuth {},
+
+        #[route("/auth/staff")]
         AuthUI {},
 
-        #[route("/request-access")]
+        #[route("/auth/admin")]
+        AdminAuth {},
+
+        #[route("/auth/staff/request-access")]
         RequestAccess {},
 
-        #[route("/forgot-password")]
+        #[route("/auth/staff/forgot-password")]
         ForgetPassword {},
 
-        #[route("/confirm-otp?:token")]
+        #[route("/auth/staff/confirm-otp?:token")]
         ConfirmOTP { token: String },
 
-        #[route("/reset-password?:token")]
+        #[route("/auth/staff/reset-password?:token")]
         ResetPassword { token: String },
     #[end_layout]
 
-        // Signed-in app shell (rail + sidebar + topbar). Staff pages go inside this layout.
+    // Signed-in client portal. Staff and admin use the dashboard shell below.
+    #[layout(PortalLayout)]
+        #[route("/portal")]
+        ClientHome {},
+    #[end_layout]
+
+        // Signed-in app shell (rail + sidebar + topbar). Staff and admin pages go inside this layout.
     #[layout(AuthenticatedLayout)]
         #[route("/dashboard")]
         Dashboard {},
