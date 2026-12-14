@@ -15,8 +15,8 @@ ALL_PROFILES   := --profile quick --profile named
 .PHONY: help init config-init check-config run docker-rebuild down logs ps tunnel-url docker-clean docker-clean-all clean
 
 help:
-	@echo "make init                - first-time setup: create config.toml, generate passwords, start everything"
-	@echo "make run                 - same as init on a fresh machine; rebuild changed images and start, with tunnel (fast)"
+	@echo "make init                - server setup: keep config.toml in ~/crm (or CONFIG_FILE), link it here, generate passwords"
+	@echo "make run                 - rebuild changed images and start, with tunnel (fast)"
 	@echo "make docker-rebuild      - stop, rebuild from scratch with no cache, start (slow)"
 	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
@@ -28,6 +28,9 @@ help:
 	@echo "make clean               - delete the Rust target/ folder"
 	@echo "make run-local           - API + frontend on your Mac, DB/Redis in Docker"
 	@echo "make local-down          - stop the local DB/Redis containers"
+	@echo "make migrate             - apply SQL migrations to the local Postgres (127.0.0.1:5433)"
+	@echo "make migrate-refresh     - drop the local schema and re-apply all migrations"
+	@echo "make seed                - migrate, then wipe and reload dev data in the local Postgres"
 	@echo "make add-icon <name...>  - download Lucide icons, e.g. make add-icon eye eye-off"
 
 # ---------- config.toml ----------
@@ -35,8 +38,31 @@ help:
 REQUIRED_KEYS := "auth jwt_secret" "database name" "database user" "database password" "redis password"
 CFG_FN := cfg() { awk -v sec="[$$1]" -v key="$$2" '/^\[/{s=($$0==sec);next} s && $$1==key{sub(/^[^=]*=[ \t]*"?/,"");sub(/"?[ \t]*(\#.*)?$$/,"");print;exit}' config.toml; }
 
-# First-time setup on a new machine (same as make run, which now prepares config.toml itself)
-init: run
+# Real config.toml location on a server: outside the repo, so it survives re-clones and CI checkouts.
+# Override with CONFIG_FILE=/absolute/path (deploy.yml passes the CONFIG_FILE repo variable).
+SERVER_CONFIG := $(if $(CONFIG_FILE),$(CONFIG_FILE),$(HOME)/crm/config.toml)
+
+# Server setup (safe to re-run):
+# 1. create $(SERVER_CONFIG) (moves an existing repo config.toml there, so DB passwords keep matching)
+# 2. replace the repo config.toml with a symlink to it   3. CRLF -> LF, generate missing secrets, check
+init:
+	@cfg="$(SERVER_CONFIG)"; \
+	mkdir -p "$$(dirname "$$cfg")"; \
+	if [ ! -f "$$cfg" ]; then \
+	    if [ -f config.toml ] && [ ! -L config.toml ]; then \
+	        cp config.toml "$$cfg" && echo "Moved config.toml to $$cfg (existing passwords kept)"; \
+	    else \
+	        cp config.example.toml "$$cfg" && echo "Created $$cfg from config.example.toml"; \
+	    fi; \
+	fi; \
+	if [ -f config.toml ] && [ ! -L config.toml ]; then \
+	    if cmp -s config.toml "$$cfg"; then rm -f config.toml; \
+	    else mv config.toml "$$cfg.repo-backup" && echo "Repo config.toml differed from $$cfg, saved it as $$cfg.repo-backup"; fi; \
+	fi; \
+	ln -sfn "$$cfg" config.toml; \
+	chmod 600 "$$cfg"; \
+	echo "config.toml -> $$cfg"
+	@$(MAKE) --no-print-directory check-config
 
 # 1. create config.toml if missing   2. CRLF -> LF   3. fill empty / CHANGE_ME secrets with random values
 # Safe to re-run: values that are already set are never touched.
@@ -135,7 +161,19 @@ LOCAL_COMPOSE = CONFIG_FILE=../config.local.toml docker compose -p crm-local -f 
 # Use Dioxus's dx, not Homebrew Deno's dx
 DX ?= $(HOME)/.cargo/bin/dx
 
-.PHONY: local-config local-infra api-local web-local run-local local-down
+.PHONY: local-config local-infra api-local web-local run-local local-down migrate migrate-refresh seed
+
+# Host-reachable Postgres from `make local-infra` (port 5433). This is not the
+# `make run` database, which has no published port and migrates inside the API container.
+migrate: local-infra
+	APP_CONFIG=config.local.toml cargo run -p backend --bin migrate
+
+migrate-refresh: local-infra
+	$(LOCAL_COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
+	$(MAKE) --no-print-directory migrate
+
+seed: migrate
+	APP_CONFIG=config.local.toml cargo run -p backend --bin seed
 
 local-config: check-config
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")
