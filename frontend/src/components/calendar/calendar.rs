@@ -47,6 +47,18 @@ pub struct CalEvent {
     pub start: String,
     pub end: String,
     pub detail: String,
+    /// Staff id this booking belongs to. Empty for the signed-in person's own row.
+    pub officer: String,
+}
+
+/// A case officer who is fully booked or marked absent on `date`.
+#[derive(Clone, PartialEq)]
+pub struct CalNotice {
+    pub date: String,
+    pub officer: String,
+    pub name: String,
+    /// `full` or `absent`.
+    pub kind: String,
 }
 
 /// One hour after `start`, capped at 23:59 so the end stays on the same day.
@@ -304,6 +316,9 @@ struct DayVm {
     col_class: String,
     weekday: String,
     number: String,
+    /// Officer chosen for this date. Empty shows the signed-in person's events.
+    picked: String,
+    absent: bool,
     slots: Vec<SlotVm>,
     blocks: Vec<BlockVm>,
 }
@@ -520,17 +535,67 @@ fn time_days(mode: Mode, cursor: Ymd) -> Vec<Ymd> {
     }
 }
 
+fn picked_officer<'a>(picks: &'a [(String, String)], date: &str) -> Option<&'a str> {
+    picks
+        .iter()
+        .find(|(day, _)| day == date)
+        .map(|(_, id)| id.as_str())
+}
+
+fn day_events(
+    date: &str,
+    own: &BTreeMap<String, Vec<CalEvent>>,
+    roster: &BTreeMap<String, Vec<CalEvent>>,
+    officer: Option<&str>,
+) -> Vec<CalEvent> {
+    match officer {
+        Some(officer) => roster
+            .get(date)
+            .map(|list| {
+                list.iter()
+                    .filter(|event| event.officer == officer)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default(),
+        None => own.get(date).cloned().unwrap_or_default(),
+    }
+}
+
+fn officer_is_absent(
+    date: &str,
+    officer: Option<&str>,
+    notices: &BTreeMap<String, Vec<CalNotice>>,
+) -> bool {
+    let Some(officer) = officer else {
+        return false;
+    };
+    notices.get(date).is_some_and(|list| {
+        list.iter()
+            .any(|notice| notice.kind == "absent" && notice.officer == officer)
+    })
+}
+
 fn build_days(
     days: &[Ymd],
     by_date: &BTreeMap<String, Vec<CalEvent>>,
+    roster: &BTreeMap<String, Vec<CalEvent>>,
+    notices: &BTreeMap<String, Vec<CalNotice>>,
+    picks: &[(String, String)],
     today: Ymd,
     cursor: Ymd,
     day_mode: bool,
 ) -> (Vec<DayVm>, Vec<String>) {
     let visible: Vec<CalEvent> = days
         .iter()
-        .filter_map(|day| by_date.get(&day.key()).cloned())
-        .flatten()
+        .flat_map(|day| {
+            day_events(
+                &day.key(),
+                by_date,
+                roster,
+                picked_officer(picks, &day.key()),
+            )
+        })
         .collect();
     let (start_hour, end_hour) = grid_hours(&visible);
     let origin = start_hour * 60;
@@ -540,7 +605,9 @@ fn build_days(
         .collect();
     let mut columns = Vec::with_capacity(days.len());
     for day in days {
-        let events = by_date.get(&day.key()).cloned().unwrap_or_default();
+        let officer = picked_officer(picks, &day.key());
+        let absent = officer_is_absent(&day.key(), officer, notices);
+        let events = day_events(&day.key(), by_date, roster, officer);
         let placed = place(&events);
         let blocks = events
             .iter()
@@ -587,14 +654,24 @@ fn build_days(
             key: day.key(),
             head_class: flag_class(
                 "cal-weekday",
-                &[("is-today", *day == today), ("is-cursor", *day == cursor)],
+                &[
+                    ("is-today", *day == today),
+                    ("is-cursor", *day == cursor),
+                    ("is-absent", absent),
+                ],
             ),
             col_class: flag_class(
                 "cal-daycol",
-                &[("is-today", *day == today), ("is-cursor", *day == cursor)],
+                &[
+                    ("is-today", *day == today),
+                    ("is-cursor", *day == cursor),
+                    ("is-absent", absent),
+                ],
             ),
             weekday: weekday.to_owned(),
             number: day.d.to_string(),
+            picked: officer.unwrap_or("").to_owned(),
+            absent,
             slots,
             blocks,
         });
@@ -606,6 +683,9 @@ fn build_month(
     cursor: Ymd,
     today: Ymd,
     by_date: &BTreeMap<String, Vec<CalEvent>>,
+    roster: &BTreeMap<String, Vec<CalEvent>>,
+    notices: &BTreeMap<String, Vec<CalNotice>>,
+    picks: &[(String, String)],
 ) -> Vec<MonthCellVm> {
     let first = Ymd {
         y: cursor.y,
@@ -616,21 +696,19 @@ fn build_month(
     let mut cells = Vec::with_capacity(42);
     for _ in 0..42 {
         let key = day.key();
-        let events = by_date.get(&key);
+        let officer = picked_officer(picks, &key);
+        let absent = officer_is_absent(&key, officer, notices);
+        let events = day_events(&key, by_date, roster, officer);
         let pills: Vec<PillVm> = events
-            .map(|list| {
-                list.iter()
-                    .take(3)
-                    .map(|event| PillVm {
-                        key: event.id.clone(),
-                        tone: tone_of(&event.id).to_owned(),
-                        title: event.title.clone(),
-                    })
-                    .collect()
+            .iter()
+            .take(3)
+            .map(|event| PillVm {
+                key: event.id.clone(),
+                tone: tone_of(&event.id).to_owned(),
+                title: event.title.clone(),
             })
-            .unwrap_or_default();
-        let total = events.map(|list| list.len()).unwrap_or(0);
-        let more = total.saturating_sub(pills.len());
+            .collect();
+        let more = events.len().saturating_sub(pills.len());
         cells.push(MonthCellVm {
             key: key.clone(),
             class: flag_class(
@@ -639,6 +717,7 @@ fn build_month(
                     ("is-out", day.m != cursor.m || day.y != cursor.y),
                     ("is-today", day == today),
                     ("is-cursor", day == cursor),
+                    ("is-absent", absent),
                 ],
             ),
             label: day.d,
@@ -662,9 +741,15 @@ fn flag_class(base: &str, flags: &[(&str, bool)]) -> String {
     class
 }
 
-fn focus_day(mut cursor: Signal<Ymd>, mut mini: Signal<(i32, u32)>, day: Ymd) {
+fn focus_day(
+    mut cursor: Signal<Ymd>,
+    mut mini: Signal<(i32, u32)>,
+    day: Ymd,
+    on_focus: &EventHandler<String>,
+) {
     cursor.set(day);
     mini.set((day.y, day.m));
+    on_focus.call(day.key());
 }
 
 #[component]
@@ -673,6 +758,16 @@ pub fn CalendarView(
     composer_open: Signal<bool>,
     /// `Some(date, start)` when an empty hour is clicked. `None` when + is clicked.
     on_open: EventHandler<Option<(String, String)>>,
+    /// `YYYY-MM-DD` of the day the cursor is on. Fires when that day changes.
+    on_focus: EventHandler<String>,
+    /// Case officer bookings an admin can show in a day column.
+    roster: Vec<CalEvent>,
+    /// Absences. Empty for everyone except an admin.
+    notices: Vec<CalNotice>,
+    /// Case officers an admin can mark absent. Empty hides the control.
+    officers: Vec<(String, String)>,
+    on_mark_absent: EventHandler<(String, String)>,
+    on_clear_absent: EventHandler<(String, String)>,
     children: Element,
 ) -> Element {
     let mut composer_open = composer_open;
@@ -685,13 +780,23 @@ pub fn CalendarView(
     let mut mini = use_signal(move || (today.y, today.m));
     let mut mode = use_signal(|| Mode::Week);
     let mut query = use_signal(String::new);
+    let picks = use_signal(Vec::<(String, String)>::new);
 
     let mode_now = mode();
     let cursor_now = cursor();
     let mini_now = mini();
     let query_now = query();
+    let picks_now = picks.read().clone();
     let needle = query_now.trim().to_ascii_lowercase();
     let by_date = index_events(&events, &needle);
+    let by_roster = index_events(&roster, &needle);
+    let mut notices_by_date: BTreeMap<String, Vec<CalNotice>> = BTreeMap::new();
+    for notice in &notices {
+        notices_by_date
+            .entry(notice.date.clone())
+            .or_default()
+            .push(notice.clone());
+    }
     let mini_title = Ymd {
         y: mini_now.0,
         m: mini_now.1,
@@ -724,11 +829,41 @@ pub fn CalendarView(
     let board = match mode_now {
         Mode::Day | Mode::Week => {
             let days = time_days(mode_now, cursor_now);
-            let (columns, hours) =
-                build_days(&days, &by_date, today, cursor_now, mode_now == Mode::Day);
-            time_board(columns, hours, on_open.clone(), composer_open)
+            let (columns, hours) = build_days(
+                &days,
+                &by_date,
+                &by_roster,
+                &notices_by_date,
+                &picks_now,
+                today,
+                cursor_now,
+                mode_now == Mode::Day,
+            );
+            time_board(
+                columns,
+                hours,
+                on_open.clone(),
+                composer_open,
+                officers.clone(),
+                picks,
+                on_mark_absent.clone(),
+                on_clear_absent.clone(),
+            )
         }
-        Mode::Month => month_board(build_month(cursor_now, today, &by_date), cursor, mini, mode),
+        Mode::Month => month_board(
+            build_month(
+                cursor_now,
+                today,
+                &by_date,
+                &by_roster,
+                &notices_by_date,
+                &picks_now,
+            ),
+            cursor,
+            mini,
+            mode,
+            on_focus.clone(),
+        ),
         Mode::Year => {
             let months: Vec<(String, Vec<MiniVm>)> = (1..=12)
                 .map(|month| {
@@ -742,7 +877,7 @@ pub fn CalendarView(
                     (title, cells)
                 })
                 .collect();
-            year_board(months, cursor, mini, mode)
+            year_board(months, cursor, mini, mode, on_focus.clone())
         }
     };
 
@@ -820,7 +955,8 @@ pub fn CalendarView(
                                 aria_pressed: if cell.ymd == cursor() { "true" } else { "false" },
                                 onclick: {
                                     let ymd = cell.ymd;
-                                    move |_| focus_day(cursor, mini, ymd)
+                                    let on_focus = on_focus.clone();
+                                    move |_| focus_day(cursor, mini, ymd, &on_focus)
                                 },
                                 span { class: "cal-mini-num", "{cell.label}" }
                                 span { class: "cal-dots",
@@ -852,8 +988,9 @@ pub fn CalendarView(
                                         r#type: "button",
                                         onclick: {
                                             let ymd = group.ymd;
+                                            let on_focus = on_focus.clone();
                                             move |_| {
-                                                focus_day(cursor, mini, ymd);
+                                                focus_day(cursor, mini, ymd, &on_focus);
                                                 if matches!(mode(), Mode::Month | Mode::Year) {
                                                     mode.set(Mode::Week);
                                                 }
@@ -881,25 +1018,34 @@ pub fn CalendarView(
                             class: "cal-icon-btn cal-icon-btn-light",
                             r#type: "button",
                             aria_label: "Previous",
-                            onclick: move |_| {
-                                let next = mode().shift(cursor(), -1);
-                                focus_day(cursor, mini, next);
+                            onclick: {
+                                let on_focus = on_focus.clone();
+                                move |_| {
+                                    let next = mode().shift(cursor(), -1);
+                                    focus_day(cursor, mini, next, &on_focus);
+                                }
                             },
                             "‹"
                         }
                         button {
                             class: "cal-today",
                             r#type: "button",
-                            onclick: move |_| focus_day(cursor, mini, today),
+                            onclick: {
+                                let on_focus = on_focus.clone();
+                                move |_| focus_day(cursor, mini, today, &on_focus)
+                            },
                             "Today"
                         }
                         button {
                             class: "cal-icon-btn cal-icon-btn-light",
                             r#type: "button",
                             aria_label: "Next",
-                            onclick: move |_| {
-                                let next = mode().shift(cursor(), 1);
-                                focus_day(cursor, mini, next);
+                            onclick: {
+                                let on_focus = on_focus.clone();
+                                move |_| {
+                                    let next = mode().shift(cursor(), 1);
+                                    focus_day(cursor, mini, next, &on_focus);
+                                }
                             },
                             "›"
                         }
@@ -944,6 +1090,10 @@ fn time_board(
     hours: Vec<String>,
     on_open: EventHandler<Option<(String, String)>>,
     mut composer_open: Signal<bool>,
+    officers: Vec<(String, String)>,
+    mut picks: Signal<Vec<(String, String)>>,
+    on_mark_absent: EventHandler<(String, String)>,
+    on_clear_absent: EventHandler<(String, String)>,
 ) -> Element {
     let grid_style = format!("--cal-days: {}", days.len().max(1));
     let heads = days.clone();
@@ -957,6 +1107,53 @@ fn time_board(
                         div { key: "head-{day.key}", class: "{day.head_class}",
                             span { class: "cal-weekday-name", "{day.weekday}" }
                             span { class: "cal-weekday-num", "{day.number}" }
+                            if !officers.is_empty() {
+                                div { class: "cal-notices",
+                                    select {
+                                        class: "cal-absent-pick",
+                                        aria_label: "Choose a case officer for {day.weekday} {day.number}",
+                                        value: "{day.picked}",
+                                        onchange: {
+                                            let date = day.key.clone();
+                                            let current = day.picked.clone();
+                                            move |event: FormEvent| {
+                                                let next = event.value();
+                                                let mut list = picks();
+                                                list.retain(|(day, _)| day != &date);
+                                                if !next.is_empty() && next != current {
+                                                    list.push((date.clone(), next));
+                                                }
+                                                picks.set(list);
+                                            }
+                                        },
+                                        option { value: "", "Staff" }
+                                        for (id, name) in officers.iter() {
+                                            option { key: "{day.key}-{id}", value: "{id}", "{name}" }
+                                        }
+                                    }
+                                    if !day.picked.is_empty() {
+                                        button {
+                                            class: "cal-absent-toggle",
+                                            r#type: "button",
+                                            onclick: {
+                                                let officer = day.picked.clone();
+                                                let date = day.key.clone();
+                                                let absent = day.absent;
+                                                let on_mark_absent = on_mark_absent.clone();
+                                                let on_clear_absent = on_clear_absent.clone();
+                                                move |_| {
+                                                    if absent {
+                                                        on_clear_absent.call((officer.clone(), date.clone()));
+                                                    } else {
+                                                        on_mark_absent.call((officer.clone(), date.clone()));
+                                                    }
+                                                }
+                                            },
+                                            if day.absent { "Clear absence" } else { "Mark absent" }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1019,6 +1216,7 @@ fn month_board(
     cursor: Signal<Ymd>,
     mini: Signal<(i32, u32)>,
     mut mode: Signal<Mode>,
+    on_focus: EventHandler<String>,
 ) -> Element {
     rsx! {
         div { class: "cal-month",
@@ -1026,19 +1224,23 @@ fn month_board(
                 div { key: "mwd-{name}", class: "cal-month-wd", "{name}" }
             }
             for cell in cells {
-                button {
+                div {
                     key: "{cell.key}",
                     class: "{cell.class}",
-                    r#type: "button",
-                    aria_label: "{cell.ymd.long_date()}",
-                    onclick: {
-                        let ymd = cell.ymd;
-                        move |_| {
-                            focus_day(cursor, mini, ymd);
-                            mode.set(Mode::Day);
-                        }
-                    },
-                    span { class: "cal-mcell-num", "{cell.label}" }
+                    button {
+                        class: "cal-mcell-num",
+                        r#type: "button",
+                        aria_label: "{cell.ymd.long_date()}",
+                        onclick: {
+                            let ymd = cell.ymd;
+                            let on_focus = on_focus.clone();
+                            move |_| {
+                                focus_day(cursor, mini, ymd, &on_focus);
+                                mode.set(Mode::Day);
+                            }
+                        },
+                        "{cell.label}"
+                    }
                     for pill in cell.pills {
                         span { key: "{pill.key}", class: "cal-pill cal-tone-{pill.tone}", "{pill.title}" }
                     }
@@ -1056,6 +1258,7 @@ fn year_board(
     cursor: Signal<Ymd>,
     mini: Signal<(i32, u32)>,
     mut mode: Signal<Mode>,
+    on_focus: EventHandler<String>,
 ) -> Element {
     rsx! {
         div { class: "cal-year",
@@ -1074,8 +1277,9 @@ fn year_board(
                                 aria_label: "{cell.ymd.long_date()}",
                                 onclick: {
                                     let ymd = cell.ymd;
+                                    let on_focus = on_focus.clone();
                                     move |_| {
-                                        focus_day(cursor, mini, ymd);
+                                        focus_day(cursor, mini, ymd, &on_focus);
                                         mode.set(Mode::Month);
                                     }
                                 },
@@ -1106,6 +1310,7 @@ mod tests {
             start: start.to_owned(),
             end: end.to_owned(),
             detail: String::new(),
+            officer: String::new(),
         }
     }
 

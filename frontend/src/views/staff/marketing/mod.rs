@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
+use crate::components::lead_board::LeadBoard;
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, CheckField, Notice, SelectField, TextField};
 use crate::components::record_detail::RecordDetail;
@@ -65,7 +66,11 @@ const LEAD_HEADERS: &[&str] = &[
 pub fn MarketingLeads() -> Element {
     let store = use_workspace();
     let nav = navigator();
-    let ws = store.snapshot();
+    let auth = crate::hooks::use_auth::use_auth();
+    let counts = crate::leads_api::use_new_lead_refresh();
+    let mut board = use_signal(Vec::<crate::leads_api::BoardLead>::new);
+    let mut reload = use_signal(|| 0u32);
+    let mut saving = use_signal(|| false);
     let mut open = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
@@ -81,16 +86,47 @@ pub fn MarketingLeads() -> Element {
     let mut tone = use_signal(|| "ok");
     let mut force = use_signal(|| false);
 
+    use_effect(move || {
+        let _tick = reload();
+        let _live = counts.generation();
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            match crate::leads_api::fetch_board(&token).await {
+                Ok(rows) => board.set(rows),
+                Err(message) => {
+                    tone.set("error");
+                    notice.set(message);
+                }
+            }
+        });
+    });
+
+    let loaded = board();
     let headers: Vec<String> = LEAD_HEADERS.iter().map(|h| h.to_string()).collect();
-    let export_rows = lead_export(&ws.leads);
-    let table_rows = lead_rows(&ws, &ws.leads);
-    let officers = case_officers(&ws);
-    let sources: Vec<(String, String)> = [
-        "Facebook", "Website", "Walk-in", "Referral", "Event", "Web form",
-    ]
-    .into_iter()
-    .map(|s| (s.to_owned(), s.to_owned()))
-    .collect();
+    let export_rows = loaded
+        .iter()
+        .map(|lead| {
+            vec![
+                lead.name(),
+                lead.email.clone(),
+                lead.phone.clone(),
+                lead.source.clone(),
+                String::new(),
+                if lead.assignee_name.is_empty() {
+                    "Unassigned".to_owned()
+                } else {
+                    lead.assignee_name.clone()
+                },
+                String::new(),
+                lead.stage.clone(),
+                if lead.is_fsw { "FSW".to_owned() } else { "—".to_owned() },
+            ]
+        })
+        .collect();
+    let officers = case_officers(&store.snapshot());
+    let sources = crate::leads_api::source_options();
     let interests: Vec<(String, String)> = [
         "Student Visa",
         "Tourist Visa",
@@ -132,57 +168,91 @@ pub fn MarketingLeads() -> Element {
                     }
                     div { class: "portal-inline",
                         PrimaryButton {
+                            disabled: saving(),
                             onclick: move |_| {
-                                let dupes = store.map(|ws| ws.find_lead_dupes(&email(), &phone(), None));
+                                if saving() {
+                                    return;
+                                }
+                                let email_now = email().trim().to_ascii_lowercase();
+                                let phone_now = phone().trim().to_owned();
+                                let dupes: Vec<String> = board()
+                                    .iter()
+                                    .filter(|lead| {
+                                        (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
+                                            || (!phone_now.is_empty() && lead.phone == phone_now)
+                                    })
+                                    .map(|lead| lead.lead_no.clone())
+                                    .collect();
                                 if !dupes.is_empty() && !force() {
                                     force.set(true);
                                     tone.set("warn");
                                     notice.set(format!("Possible duplicate: {}. Press Create again to save it anyway.", dupes.join(", ")));
                                     return;
                                 }
-                                if first().trim().is_empty() || email().trim().is_empty() {
+                                if first().trim().is_empty() || last().trim().is_empty() || email().trim().is_empty() {
                                     tone.set("error");
-                                    notice.set("First name and email are required.".to_owned());
+                                    notice.set("First name, last name, and email are required.".to_owned());
                                     return;
                                 }
-                                store.update(|ws| {
-                                    let id = ws.alloc("LD");
-                                    ws.leads.insert(0, Lead {
-                                        id,
-                                        first_name: first().trim().to_owned(),
-                                        last_name: last().trim().to_owned(),
-                                        email: email().trim().to_owned(),
-                                        phone: phone().trim().to_owned(),
-                                        source: source(),
-                                        interest: interest(),
-                                        stage: "New".into(),
-                                        fsw: fsw(),
-                                        form_id: None,
-                                        assigned_to: officer(),
-                                        schedule: schedule(),
-                                        score: 50,
-                                        client_id: None,
-                                        comments: Vec::new(),
-                                        history: Vec::new(),
-                                        engagements: Vec::new(),
-                                        created_on: TODAY.into(),
-                                    });
-                                    ws.audit("changed", "created a lead");
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".to_owned());
+                                    return;
+                                };
+                                let chosen = officer();
+                                let body = serde_json::json!({
+                                    "first_name": first().trim(),
+                                    "last_name": last().trim(),
+                                    "email": email().trim(),
+                                    "phone": phone().trim(),
+                                    "source": source(),
+                                    "is_fsw": fsw(),
+                                    "assigned_to": if crate::leads_api::is_staff_id(&chosen) { chosen } else { String::new() },
+                                    "confirm_duplicate": force(),
                                 });
-                                open.set(false);
-                                force.set(false);
-                                tone.set("ok");
-                                notice.set("Lead saved.".to_owned());
-                                first.set(String::new());
-                                last.set(String::new());
-                                email.set(String::new());
-                                phone.set(String::new());
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::leads_api::create_lead(&token, body).await {
+                                        Ok(_) => {
+                                            open.set(false);
+                                            force.set(false);
+                                            tone.set("ok");
+                                            notice.set("Lead saved.".to_owned());
+                                            first.set(String::new());
+                                            last.set(String::new());
+                                            email.set(String::new());
+                                            phone.set(String::new());
+                                            reload.with_mut(|tick| *tick += 1);
+                                            counts.bump();
+                                        }
+                                        Err(error) => {
+                                            if error.status == 409 {
+                                                force.set(true);
+                                                tone.set("warn");
+                                            } else {
+                                                tone.set("error");
+                                            }
+                                            notice.set(error.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
                             },
                             "Create lead"
                         }
                         SecondaryButton { onclick: move |_| open.set(false), "Cancel" }
                     }
                 }
+            }
+            LeadBoard {
+                leads: loaded.clone(),
+                on_open: move |id: String| {
+                    nav.push(Route::MarketingLead { id });
+                },
+                on_error: move |message: String| {
+                    tone.set("error");
+                    notice.set(message);
+                },
             }
             div { class: "card",
                 h3 { class: "card-title", "Import" }
@@ -197,12 +267,6 @@ pub fn MarketingLeads() -> Element {
                     "Import CSV"
                 }
             }
-            RecordTable {
-                columns: headers_owned(),
-                rows: table_rows,
-                empty: "No leads yet.".to_owned(),
-                on_open: move |id: String| { nav.push(Route::MarketingLead { id }); },
-            }
         }
     }
 }
@@ -215,8 +279,12 @@ fn headers_owned() -> Vec<String> {
 pub fn MarketingLead(id: String) -> Element {
     let store = use_workspace();
     let nav = navigator();
+    let auth = crate::hooks::use_auth::use_auth();
+    let counts = crate::leads_api::use_new_lead_refresh();
     use_audit_view(format!("lead {id}"));
-    let mut loaded = use_signal(String::new);
+    let mut ready = use_signal(|| false);
+    let mut missing = use_signal(|| false);
+    let mut saving = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
     let mut email = use_signal(String::new);
@@ -236,50 +304,108 @@ pub fn MarketingLead(id: String) -> Element {
     let record_id = use_signal(|| id.clone());
 
     use_effect(use_reactive!(|id| {
-        if loaded.peek().as_str() == id.as_str() {
-            return;
-        }
         let ws = store.peek_clone();
-        if let Some(lead) = ws.leads.iter().find(|l| l.id == id) {
-            first.set(lead.first_name.clone());
-            last.set(lead.last_name.clone());
-            email.set(lead.email.clone());
-            phone.set(lead.phone.clone());
-            source.set(lead.source.clone());
+        if let Some(lead) = ws.leads.iter().find(|lead| lead.id == id) {
             interest.set(lead.interest.clone());
-            stage.set(lead.stage.clone());
-            officer.set(lead.assigned_to.clone());
             schedule.set(lead.schedule.clone());
-            fsw.set(lead.fsw);
-            next_officer.set(lead.assigned_to.clone());
         }
-        loaded.set(id.clone());
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            missing.set(true);
+            return;
+        };
+        let id = id.clone();
+        spawn(async move {
+            match crate::leads_api::get_lead(&token, &id).await {
+                Ok(row) => {
+                    first.set(row.first_name);
+                    last.set(row.last_name);
+                    email.set(row.email);
+                    phone.set(row.phone);
+                    source.set(row.source);
+                    stage.set(row.stage);
+                    let assigned = row.assigned_to.unwrap_or_default();
+                    officer.set(assigned.clone());
+                    next_officer.set(assigned);
+                    fsw.set(row.is_fsw);
+                    ready.set(true);
+                    missing.set(false);
+                }
+                Err(_) => missing.set(true),
+            }
+        });
     }));
 
     let ws = store.snapshot();
-    let Some(lead) = ws.leads.iter().find(|l| l.id == id).cloned() else {
-        return rsx! {
-            section { class: "portal-stack",
-                h1 { class: "page-title", "Lead not found" }
-                button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::MarketingLeads {}); }, "Back to leads" }
-            }
-        };
-    };
+    if !ready() {
+        if missing() {
+            return rsx! {
+                section { class: "portal-stack",
+                    h1 { class: "page-title", "Lead not found" }
+                    button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::MarketingLeads {}); }, "Back to leads" }
+                }
+            };
+        }
+        return rsx! { p { class: "page-sub", "Loading lead." } };
+    }
+    let lead = ws.leads.iter().find(|lead| lead.id == id).cloned().unwrap_or_else(|| Lead {
+        id: id.clone(),
+        first_name: first(),
+        last_name: last(),
+        email: email(),
+        phone: phone(),
+        source: source(),
+        interest: interest(),
+        stage: stage(),
+        fsw: fsw(),
+        form_id: None,
+        assigned_to: officer(),
+        schedule: schedule(),
+        score: 0,
+        client_id: None,
+        comments: Vec::new(),
+        history: Vec::new(),
+        engagements: Vec::new(),
+        created_on: String::new(),
+    });
     let officers = case_officers(&ws);
     let stages: Vec<(String, String)> = crate::state::LEAD_STAGES
         .iter()
         .map(|s| (s.to_string(), s.to_string()))
         .collect();
-    let sources: Vec<(String, String)> = [
-        "Facebook", "Website", "Walk-in", "Referral", "Event", "Web form",
-    ]
-    .into_iter()
-    .map(|s| (s.to_owned(), s.to_owned()))
-    .collect();
+    let sources = crate::leads_api::source_options();
 
     rsx! {
         section { class: "portal-stack",
             button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::MarketingLeads {}); }, "Back to leads" }
+            SecondaryButton {
+                disabled: saving(),
+                onclick: move |_| {
+                    if saving() {
+                        return;
+                    }
+                    let Some(token) = auth.session().map(|session| session.access_token) else {
+                        tone.set("error");
+                        notice.set("Sign in to continue.".to_owned());
+                        return;
+                    };
+                    let id = record_id();
+                    saving.set(true);
+                    spawn(async move {
+                        match crate::leads_api::delete_lead(&token, &id).await {
+                            Ok(()) => {
+                                counts.bump();
+                                nav.push(Route::MarketingLeads {});
+                            }
+                            Err(error) => {
+                                tone.set("error");
+                                notice.set(error.message);
+                                saving.set(false);
+                            }
+                        }
+                    });
+                },
+                "Delete lead"
+            }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
@@ -296,32 +422,63 @@ pub fn MarketingLead(id: String) -> Element {
                     CheckField { label: "FSW lead".to_owned(), checked: fsw(), on_change: move |v| fsw.set(v) }
                 }
                 PrimaryButton {
+                    disabled: saving(),
                     onclick: move |_| {
-                        let current = record_id();
-                        let dupes = store.map(|ws| ws.find_lead_dupes(&email(), &phone(), Some(&current)));
-                        if !dupes.is_empty() && !force() {
-                            force.set(true);
-                            tone.set("warn");
-                            notice.set(format!("Possible duplicate: {}. Press Save again to keep this record.", dupes.join(", ")));
+                        if saving() {
                             return;
                         }
+                        if first().trim().is_empty() || last().trim().is_empty() || email().trim().is_empty() {
+                            tone.set("error");
+                            notice.set("First name, last name, and email are required.".to_owned());
+                            return;
+                        }
+                        let Some(token) = auth.session().map(|session| session.access_token) else {
+                            tone.set("error");
+                            notice.set("Sign in to continue.".to_owned());
+                            return;
+                        };
                         let id = record_id();
-                        store.update(move |ws| {
-                            if let Some(row) = ws.leads.iter_mut().find(|l| l.id == id) {
-                                row.first_name = first().trim().to_owned();
-                                row.last_name = last().trim().to_owned();
-                                row.email = email().trim().to_owned();
-                                row.phone = phone().trim().to_owned();
-                                row.source = source();
-                                row.interest = interest();
-                                row.stage = stage();
-                                row.schedule = schedule();
-                                row.fsw = fsw();
+                        store.update({
+                            let id = id.clone();
+                            move |ws| {
+                                if let Some(row) = ws.leads.iter_mut().find(|lead| lead.id == id) {
+                                    row.interest = interest();
+                                    row.schedule = schedule();
+                                }
                             }
-                            ws.audit("changed", &format!("updated lead {id}"));
                         });
-                        tone.set("ok");
-                        notice.set("Lead updated.".to_owned());
+                        let body = serde_json::json!({
+                            "first_name": first().trim(),
+                            "last_name": last().trim(),
+                            "email": email().trim(),
+                            "phone": phone().trim(),
+                            "source": source(),
+                            "stage": stage(),
+                            "is_fsw": fsw(),
+                            "confirm_duplicate": force(),
+                        });
+                        saving.set(true);
+                        spawn(async move {
+                            match crate::leads_api::patch_lead(&token, &id, body).await {
+                                Ok(_) => {
+                                    counts.bump();
+                                    force.set(false);
+                                    tone.set("ok");
+                                    notice.set("Lead updated.".to_owned());
+                                }
+                                Err(error) => {
+                                    if error.status == 409 {
+                                        force.set(true);
+                                        tone.set("warn");
+                                        notice.set(format!("{}. Press Save again to keep this record.", error.message));
+                                    } else {
+                                        tone.set("error");
+                                        notice.set(error.message);
+                                    }
+                                }
+                            }
+                            saving.set(false);
+                        });
                     },
                     "Save"
                 }
@@ -330,16 +487,48 @@ pub fn MarketingLead(id: String) -> Element {
                     SelectField { label: "Case officer".to_owned(), value: officer(), options: officers.clone(), on_input: move |v| officer.set(v) }
                 }
                 SecondaryButton {
+                    disabled: saving(),
                     onclick: move |_| {
+                        if saving() {
+                            return;
+                        }
+                        let chosen = officer();
+                        if !chosen.is_empty() && !crate::leads_api::is_staff_id(&chosen) {
+                            tone.set("error");
+                            notice.set("That officer is not on this branch.".to_owned());
+                            return;
+                        }
+                        let Some(token) = auth.session().map(|session| session.access_token) else {
+                            tone.set("error");
+                            notice.set("Sign in to continue.".to_owned());
+                            return;
+                        };
                         let id = record_id();
-                        store.update(move |ws| {
-                            if let Some(row) = ws.leads.iter_mut().find(|l| l.id == id) {
-                                row.assigned_to = officer();
+                        let assigned = if chosen.is_empty() {
+                            serde_json::Value::Null
+                        } else {
+                            serde_json::Value::String(chosen)
+                        };
+                        saving.set(true);
+                        spawn(async move {
+                            match crate::leads_api::patch_lead(
+                                &token,
+                                &id,
+                                serde_json::json!({ "assigned_to": assigned }),
+                            )
+                            .await
+                            {
+                                Ok(_) => {
+                                    tone.set("ok");
+                                    notice.set("Assignment saved.".to_owned());
+                                }
+                                Err(error) => {
+                                    tone.set("error");
+                                    notice.set(error.message);
+                                }
                             }
-                            ws.audit("changed", &format!("assigned lead {id}"));
+                            saving.set(false);
                         });
-                        tone.set("ok");
-                        notice.set("Assignment saved.".to_owned());
                     },
                     "Save assignment"
                 }

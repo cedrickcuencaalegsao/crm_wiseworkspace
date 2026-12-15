@@ -2,7 +2,8 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
 use crate::access::use_access;
-use crate::state::use_workspace;
+use crate::routes::Route;
+use crate::state::{group_items, live_stat, series_points, use_dashboard, LiveStat};
 use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
 
 use crate::components::area_chart::AreaChart;
@@ -564,27 +565,31 @@ fn write_stored(key: &str, value: &str) {
     }
 }
 
-fn stat_by_id(id: &str) -> Option<&'static StatDef> {
-    STATS
-        .iter()
-        .find(|stat: &&StatDef| -> bool { stat.id == id })
+const CARD_IDS: [&str; 4] = [
+    CLOSED_REVENUE_ID,
+    WIN_RATE_ID,
+    OPEN_PIPELINE_ID,
+    AVG_DEAL_SIZE_ID,
+];
+
+fn known_id(id: &str) -> Option<&'static str> {
+    CARD_IDS.into_iter().find(|known| *known == id)
 }
 
 fn normalize_order(saved: Option<&str>) -> Vec<&'static str> {
     let mut order: Vec<&'static str> = Vec::new();
     if let Some(text) = saved {
         for raw in text.split(',') {
-            let id: &str = raw.trim();
-            if let Some(stat) = stat_by_id(id) {
-                if !order.contains(&stat.id) {
-                    order.push(stat.id);
+            if let Some(id) = known_id(raw.trim()) {
+                if !order.contains(&id) {
+                    order.push(id);
                 }
             }
         }
     }
-    for stat in STATS {
-        if !order.contains(&stat.id) {
-            order.push(stat.id);
+    for id in CARD_IDS {
+        if !order.contains(&id) {
+            order.push(id);
         }
     }
     order
@@ -593,8 +598,7 @@ fn normalize_order(saved: Option<&str>) -> Vec<&'static str> {
 /// Prefer Open Pipeline on first visit so Sales does not open on a revenue twin of Overview.
 fn initial_active() -> &'static str {
     read_stored(ACTIVE_KEY)
-        .and_then(|id: String| -> Option<&'static StatDef> { stat_by_id(id.trim()) })
-        .map(|stat: &StatDef| -> &'static str { stat.id })
+        .and_then(|id: String| known_id(id.trim()))
         .unwrap_or(OPEN_PIPELINE_ID)
 }
 
@@ -674,26 +678,32 @@ pub fn SalesDashboard() -> Element {
         write_stored(ACTIVE_KEY, id);
     });
 
-    let cards: Vec<&'static StatDef> = order
+    let dash = use_dashboard("sales");
+    let model = dash.read();
+    let stats = [
+        live_stat(&model, CLOSED_REVENUE_ID, "Closed Revenue", icons::CHART_COLUMN, StatAccent::Blue),
+        live_stat(&model, WIN_RATE_ID, "Win Rate", icons::BADGE_CHECK, StatAccent::Teal),
+        live_stat(&model, OPEN_PIPELINE_ID, "Open Pipeline", icons::BRIEFCASE, StatAccent::Orange),
+        live_stat(&model, AVG_DEAL_SIZE_ID, "Avg Deal Size", icons::TRENDING_UP, StatAccent::Purple),
+    ];
+    let cards: Vec<LiveStat> = order
         .read()
         .iter()
-        .filter_map(|id: &&'static str| -> Option<&'static StatDef> { stat_by_id(id) })
+        .filter_map(|id| stats.iter().find(|stat| stat.id == *id).cloned())
         .collect();
 
     let count: usize = cards.len();
     let active_index: usize = cards
         .iter()
-        .position(|stat: &&'static StatDef| -> bool { stat.id == active_id() })
+        .position(|stat| stat.id == active_id())
         .unwrap_or(0);
-    let deck: Vec<(&'static StatDef, usize, bool)> = cards
+    let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
-        .map(
-            |(index, stat): (usize, &&'static StatDef)| -> (&'static StatDef, usize, bool) {
-                let pos: usize = deck_position(index, active_index, count);
-                (*stat, pos, count > DECK_VISIBLE && pos == count - 1)
-            },
-        )
+        .map(|(index, stat)| {
+            let pos = deck_position(index, active_index, count);
+            (stat.clone(), pos, count > DECK_VISIBLE && pos == count - 1)
+        })
         .collect();
 
     let drag: f64 = swipe_dx();
@@ -712,298 +722,216 @@ pub fn SalesDashboard() -> Element {
     let show_pipeline: bool = active_id() == OPEN_PIPELINE_ID;
     let show_avg_deal: bool = active_id() == AVG_DEAL_SIZE_ID;
 
-    let labels: Vec<String> = MONTHS
-        .iter()
-        .map(|m: &&str| -> String { m.to_string() })
-        .collect();
-    let full_labels: Vec<String> = MONTHS_FULL
-        .iter()
-        .map(|m: &&str| -> String { m.to_string() })
-        .collect();
-    let totals: Vec<f64> = monthly_closed_totals();
-    let product_series: Vec<ChartSeries> = PRODUCT_LINES
-        .iter()
-        .map(|p: &ProductLine| -> ChartSeries {
-            ChartSeries::new(p.name, p.color, p.monthly.to_vec())
-        })
-        .collect();
-    let closed_trend: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Closed Revenue",
+    let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
+    let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
+    let colors = [
+        "var(--chart-blue)",
+        "var(--chart-purple)",
+        "var(--chart-orange)",
+        "var(--chart-teal)",
         "var(--chart-navy)",
-        totals.clone(),
-    )];
-    let money_axis: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_compact_currency(v) });
-    let money_tip: Callback<f64, String> = Callback::new(|v: f64| -> String { format_currency(v) });
-
-    let deals: Vec<Transaction> = SAMPLE_DEALS
+    ];
+    let products = group_items(&model, "products");
+    let product_series: Vec<ChartSeries> = products
         .iter()
-        .map(|t: &SampleDeal| -> Transaction {
-            let p: &ProductLine = &PRODUCT_LINES[t.product];
-            Transaction {
-                client: t.client.to_string(),
-                service: t.service.to_string(),
-                department: p.name.to_string(),
-                department_color: p.color.to_string(),
-                amount: t.amount,
-                date: t.date.to_string(),
-                status: t.status,
-            }
+        .enumerate()
+        .map(|(index, item)| {
+            ChartSeries::new(
+                &item.name,
+                colors[index % colors.len()],
+                if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() },
+            )
         })
         .collect();
-    let closers: Vec<AgentRevenue> = SAMPLE_CLOSERS
-        .iter()
-        .map(|a: &SampleCloser| -> AgentRevenue {
-            let p: &ProductLine = &PRODUCT_LINES[a.product];
-            AgentRevenue {
-                name: a.name.to_string(),
-                department: p.name.to_string(),
-                department_color: p.color.to_string(),
-                revenue: a.revenue,
-            }
-        })
-        .collect();
-
-    let last_total: f64 = totals.last().copied().unwrap_or(0.0);
-    let prev_total: f64 = if totals.len() >= 2 {
-        totals[totals.len() - 2]
-    } else {
-        0.0
-    };
-    let closed_change_pct: f64 = if prev_total > 0.0 {
-        (last_total / prev_total - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let closed_footer: String = if closed_change_pct >= 0.0 {
+    let totals = series_points(&model, "closed");
+    let closed_trend: Vec<ChartSeries> = vec![ChartSeries::new("Closed Revenue", "var(--chart-navy)", totals.clone())];
+    let money_axis: Callback<f64, String> = Callback::new(|value| format_compact_currency(value));
+    let money_tip: Callback<f64, String> = Callback::new(|value| format_currency(value));
+    let last_total = totals.last().copied().unwrap_or(0.0);
+    let prev_total = if totals.len() >= 2 { totals[totals.len() - 2] } else { 0.0 };
+    let closed_change_pct = if prev_total > 0.0 { (last_total / prev_total - 1.0) * 100.0 } else { 0.0 };
+    let closed_footer = if closed_change_pct >= 0.0 {
         format!("Trending up by {closed_change_pct:.1}% this month")
     } else {
         format!("Trending down by {:.1}% this month", -closed_change_pct)
     };
-    let closed_footer_icon: &'static str = if closed_change_pct >= 0.0 {
-        icons::TRENDING_UP
-    } else {
-        icons::TRENDING_DOWN
-    };
-    let top_product: Option<&ProductLine> =
-        PRODUCT_LINES
-            .iter()
-            .max_by(|a: &&ProductLine, b: &&ProductLine| {
-                a.monthly[11]
-                    .partial_cmp(&b.monthly[11])
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let product_footer: String = match top_product {
-        Some(p) if last_total > 0.0 => format!(
-            "{} leads with {:.0}% of December closed revenue",
-            p.name,
-            p.monthly[11] / last_total * 100.0
-        ),
+    let closed_footer_icon: &'static str = if closed_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let top_product = products.iter().max_by(|left, right| {
+        let left_last = left.points.last().copied().unwrap_or(left.value);
+        let right_last = right.points.last().copied().unwrap_or(right.value);
+        left_last.partial_cmp(&right_last).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let product_footer = match top_product {
+        Some(item) if last_total > 0.0 => {
+            let share = item.points.last().copied().unwrap_or(item.value);
+            format!("{} leads with {:.0}% of this month's closed revenue", item.name, share / last_total * 100.0)
+        }
         _ => String::new(),
     };
-
-    // Win rate panel.
-    let win_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Win Rate",
-        "var(--chart-teal)",
-        WIN_RATE_MONTHLY.to_vec(),
-    )];
-    let pct_axis: Callback<f64, String> = Callback::new(|v: f64| -> String { format!("{v:.0}%") });
-    let pct_tip: Callback<f64, String> = Callback::new(|v: f64| -> String { format!("{v:.1}%") });
-    let win_dec: f64 = WIN_RATE_MONTHLY[11];
-    let win_nov: f64 = WIN_RATE_MONTHLY[10];
-    let win_delta: f64 = win_dec - win_nov;
-    let win_footer: String = if win_delta >= 0.0 {
-        format!("Up by {win_delta:.1} points vs November")
+    let deals: Vec<Transaction> = model.activity.iter().map(|row| Transaction {
+        client: row.client.clone(),
+        service: row.service.clone(),
+        department: row.method.clone(),
+        department_color: "var(--chart-blue)".into(),
+        amount: row.amount,
+        date: row.date.clone(),
+        status: match row.status.as_str() {
+            "refunded" => TxStatus::Refunded,
+            "pending" => TxStatus::Pending,
+            _ => TxStatus::Paid,
+        },
+    }).collect();
+    let closers: Vec<AgentRevenue> = model.people.iter().filter(|person| person.role == "closer").map(|person| AgentRevenue {
+        name: person.name.clone(),
+        department: person.label.clone(),
+        department_color: "var(--chart-blue)".into(),
+        revenue: person.amount,
+    }).collect();
+    let win_points = series_points(&model, "win-rate");
+    let win_series: Vec<ChartSeries> = vec![ChartSeries::new("Win Rate", "var(--chart-teal)", win_points.clone())];
+    let pct_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}%"));
+    let pct_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}%"));
+    let win_dec = win_points.last().copied().unwrap_or(0.0);
+    let win_nov = if win_points.len() >= 2 { win_points[win_points.len() - 2] } else { 0.0 };
+    let win_delta = win_dec - win_nov;
+    let win_footer = if win_delta >= 0.0 {
+        format!("Up by {win_delta:.1} points vs last month")
     } else {
-        format!("Down by {:.1} points vs November", -win_delta)
+        format!("Down by {:.1} points vs last month", -win_delta)
     };
-    let win_footer_icon: &'static str = if win_delta >= 0.0 {
-        icons::TRENDING_UP
-    } else {
-        icons::TRENDING_DOWN
-    };
-    let funnel_stages: Vec<FunnelStage> = WIN_STAGES
-        .iter()
-        .map(|s: &WinStage| -> FunnelStage { FunnelStage::new(s.name, s.step, s.count, s.color) })
-        .collect();
-    let funnel_new: f64 = WIN_STAGES
-        .first()
-        .map(|s: &WinStage| -> f64 { s.count })
-        .unwrap_or(0.0);
-    let funnel_won: f64 = WIN_STAGES
-        .last()
-        .map(|s: &WinStage| -> f64 { s.count })
-        .unwrap_or(0.0);
-    let funnel_footer: String = if funnel_new > 0.0 {
-        format!(
-            "{:.0}% of opportunities closed won",
-            funnel_won / funnel_new * 100.0
-        )
+    let win_footer_icon: &'static str = if win_delta >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let funnel_order = ["new", "contacted", "qualified", "converted", "lost"];
+    let funnel_colors = ["var(--chart-purple)", "var(--chart-blue)", "var(--chart-orange)", "var(--chart-teal)", "var(--chart-navy)"];
+    let funnel_rows = group_items(&model, "funnel");
+    let funnel_stages: Vec<FunnelStage> = funnel_order.iter().enumerate().map(|(index, status)| {
+        let value = funnel_rows.iter().find(|item| item.name == *status).map(|item| item.value).unwrap_or(0.0);
+        FunnelStage::new(status, status, value, funnel_colors[index])
+    }).collect();
+    let funnel_new = funnel_stages.first().map(|stage| stage.value).unwrap_or(0.0);
+    let funnel_won = funnel_stages.iter().rev().find(|stage| stage.name == "converted").map(|stage| stage.value).unwrap_or(0.0);
+    let funnel_footer = if funnel_new > 0.0 {
+        format!("{:.0}% of opportunities closed won", funnel_won / funnel_new * 100.0)
     } else {
         String::new()
     };
-    let funnel_footer_note: String = format!(
-        "Percents of {} December opportunities",
-        format_compact_number(funnel_new)
-    );
-    let opportunities: Vec<Lead> = SAMPLE_OPPORTUNITIES
-        .iter()
-        .map(|o: &SampleOpportunity| -> Lead {
-            let p: &ProductLine = &PRODUCT_LINES[o.product];
-            Lead {
-                name: o.name.to_string(),
-                interest: o.interest.to_string(),
-                source: p.name.to_string(),
-                source_color: p.color.to_string(),
-                assigned_to: o.owner.to_string(),
-                received: o.received.to_string(),
-                status: o.status,
-            }
-        })
-        .collect();
-    let wins_by_agent: Vec<AgentConversions> = SAMPLE_WINS
-        .iter()
-        .map(|w: &SampleWins| -> AgentConversions {
-            let p: &ProductLine = &PRODUCT_LINES[w.product];
-            AgentConversions {
-                name: w.name.to_string(),
-                department: p.name.to_string(),
-                department_color: p.color.to_string(),
-                converted_count: w.converted_count,
-            }
-        })
-        .collect();
-
-    // Open pipeline panel.
-    let pipeline_total: f64 = PIPELINE_STAGES
-        .iter()
-        .map(|s: &PipelineStage| -> f64 { s.value })
-        .sum();
-    let pipeline_segments: Vec<RadialSegment> = PIPELINE_STAGES
-        .iter()
-        .map(|s: &PipelineStage| -> RadialSegment { RadialSegment::new(s.name, s.value, s.color) })
-        .collect();
-    let top_pipeline: Option<&PipelineStage> =
-        PIPELINE_STAGES
-            .iter()
-            .max_by(|a: &&PipelineStage, b: &&PipelineStage| {
-                a.value
-                    .partial_cmp(&b.value)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let pipeline_radial_footer: String = match top_pipeline {
-        Some(s) if pipeline_total > 0.0 => format!(
-            "{} holds {:.0}% of open pipeline",
-            s.name,
-            s.value / pipeline_total * 100.0
-        ),
+    let funnel_footer_note = format!("Percents of {} opportunities", format_compact_number(funnel_new));
+    let opportunities: Vec<Lead> = model.leads.iter().map(|lead| Lead {
+        name: lead.name.clone(),
+        interest: lead.interest.clone(),
+        source: lead.source.clone(),
+        source_color: "var(--chart-blue)".into(),
+        assigned_to: lead.owner.clone(),
+        received: lead.received.clone(),
+        status: match lead.status.as_str() {
+            "contacted" => LeadStatus::Contacted,
+            "qualified" | "converted" => LeadStatus::Qualified,
+            "lost" => LeadStatus::Lost,
+            _ => LeadStatus::New,
+        },
+    }).collect();
+    let wins_by_agent: Vec<AgentConversions> = model.people.iter().filter(|person| person.role == "converter").map(|person| AgentConversions {
+        name: person.name.clone(),
+        department: person.label.clone(),
+        department_color: "var(--chart-teal)".into(),
+        converted_count: person.count.max(0) as u32,
+    }).collect();
+    let pipeline_rows = group_items(&model, "pipeline-stages");
+    let pipeline_total: f64 = pipeline_rows.iter().map(|item| item.value).sum();
+    let pipeline_segments: Vec<RadialSegment> = pipeline_rows.iter().enumerate().map(|(index, item)| {
+        RadialSegment::new(&item.name, item.value, colors[index % colors.len()])
+    }).collect();
+    let top_pipeline = pipeline_rows.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let pipeline_radial_footer = match top_pipeline {
+        Some(item) if pipeline_total > 0.0 => format!("{} holds {:.0}% of open pipeline", item.name, item.value / pipeline_total * 100.0),
         _ => String::new(),
     };
-    let pipeline_radial_note: String =
-        format!("Percents of {}", format_compact_currency(pipeline_total));
-    let pipeline_trend: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Open Pipeline",
-        "var(--chart-orange)",
-        PIPELINE_MONTHLY.to_vec(),
-    )];
+    let pipeline_radial_note = format!("Percents of {}", format_compact_currency(pipeline_total));
+    let pipeline_points = series_points(&model, "pipeline");
+    let pipeline_trend: Vec<ChartSeries> = vec![ChartSeries::new("Open Pipeline", "var(--chart-orange)", pipeline_points.clone())];
     let pipeline_vs_closed: Vec<ChartSeries> = vec![
-        ChartSeries::new("Pipeline", "var(--chart-orange)", PIPELINE_MONTHLY.to_vec()),
-        ChartSeries::new("Closed", "var(--chart-blue)", CLOSED_MONTHLY.to_vec()),
+        ChartSeries::new("Pipeline", "var(--chart-orange)", pipeline_points.clone()),
+        ChartSeries::new("Closed", "var(--chart-blue)", totals.clone()),
     ];
-    let pipe_dec: f64 = PIPELINE_MONTHLY[11];
-    let pipe_nov: f64 = PIPELINE_MONTHLY[10];
-    let pipe_change_pct: f64 = if pipe_nov > 0.0 {
-        (pipe_dec / pipe_nov - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let pipeline_trend_footer: String = if pipe_change_pct >= 0.0 {
+    let pipe_dec = pipeline_points.last().copied().unwrap_or(0.0);
+    let pipe_nov = if pipeline_points.len() >= 2 { pipeline_points[pipeline_points.len() - 2] } else { 0.0 };
+    let pipe_change_pct = if pipe_nov > 0.0 { (pipe_dec / pipe_nov - 1.0) * 100.0 } else { 0.0 };
+    let pipeline_trend_footer = if pipe_change_pct >= 0.0 {
         format!("Trending up by {pipe_change_pct:.1}% this month")
     } else {
         format!("Trending down by {:.1}% this month", -pipe_change_pct)
     };
-    let pipeline_trend_icon: &'static str = if pipe_change_pct >= 0.0 {
-        icons::TRENDING_UP
+    let pipeline_trend_icon: &'static str = if pipe_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let closed_dec = totals.last().copied().unwrap_or(0.0);
+    let pipeline_bar_footer = format!("{} open vs {} closed this month", format_compact_currency(pipe_dec), format_compact_currency(closed_dec));
+    let pipe_products = group_items(&model, "pipeline-products");
+    let product_labels: Vec<String> = if pipe_products.is_empty() {
+        products.iter().map(|item| item.name.clone()).collect()
     } else {
-        icons::TRENDING_DOWN
+        pipe_products.iter().map(|item| item.name.clone()).collect()
     };
-    let pipeline_bar_footer: String = format!(
-        "{} open vs {} closed in December",
-        format_compact_currency(pipe_dec),
-        format_compact_currency(CLOSED_MONTHLY[11])
-    );
     let pipeline_by_product: Vec<ChartSeries> = vec![ChartSeries::new(
         "Open Pipeline",
         "var(--chart-orange)",
-        PIPELINE_BY_PRODUCT.to_vec(),
+        pipe_products.iter().map(|item| item.value).collect(),
     )];
-    let pipeline_product_total: f64 = PIPELINE_BY_PRODUCT.iter().sum();
-    let top_pipe_product_idx: usize = PIPELINE_BY_PRODUCT
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(i, _): (usize, &f64)| -> usize { i })
-        .unwrap_or(0);
-    let pipeline_product_footer: String = if pipeline_product_total > 0.0 {
-        format!(
-            "{} holds {:.0}% of open pipeline",
-            PRODUCT_LINES[top_pipe_product_idx].name,
-            PIPELINE_BY_PRODUCT[top_pipe_product_idx] / pipeline_product_total * 100.0
-        )
-    } else {
-        String::new()
-    };
-
-    // Avg deal size panel.
-    let product_labels: Vec<String> = PRODUCT_LINES
-        .iter()
-        .map(|p: &ProductLine| -> String { p.name.to_string() })
-        .collect();
+    let pipeline_product_total: f64 = pipe_products.iter().map(|item| item.value).sum();
+    let pipeline_product_footer = pipe_products.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal)).map(|item| {
+        if pipeline_product_total > 0.0 {
+            format!("{} holds {:.0}% of open pipeline", item.name, item.value / pipeline_product_total * 100.0)
+        } else {
+            String::new()
+        }
+    }).unwrap_or_default();
+    let avg_products = group_items(&model, "avg-products");
+    let avg_labels: Vec<String> = avg_products.iter().map(|item| item.name.clone()).collect();
     let avg_by_product: Vec<ChartSeries> = vec![ChartSeries::new(
         "Avg Deal Size",
         "var(--chart-purple)",
-        AVG_DEAL_BY_PRODUCT.to_vec(),
+        avg_products.iter().map(|item| item.value).collect(),
     )];
-    let avg_trend: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Avg Deal Size",
-        "var(--chart-purple)",
-        AVG_DEAL_MONTHLY.to_vec(),
-    )];
-    let avg_dec: f64 = AVG_DEAL_MONTHLY[11];
-    let avg_nov: f64 = AVG_DEAL_MONTHLY[10];
-    let avg_change_pct: f64 = if avg_nov > 0.0 {
-        (avg_dec / avg_nov - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let avg_trend_footer: String = if avg_change_pct >= 0.0 {
+    let avg_points = series_points(&model, "avg-deal");
+    let avg_trend: Vec<ChartSeries> = vec![ChartSeries::new("Avg Deal Size", "var(--chart-purple)", avg_points.clone())];
+    let avg_dec = avg_points.last().copied().unwrap_or(0.0);
+    let avg_nov = if avg_points.len() >= 2 { avg_points[avg_points.len() - 2] } else { 0.0 };
+    let avg_change_pct = if avg_nov > 0.0 { (avg_dec / avg_nov - 1.0) * 100.0 } else { 0.0 };
+    let avg_trend_footer = if avg_change_pct >= 0.0 {
         format!("Trending up by {avg_change_pct:.1}% this month")
     } else {
         format!("Trending down by {:.1}% this month", -avg_change_pct)
     };
-    let avg_trend_icon: &'static str = if avg_change_pct >= 0.0 {
-        icons::TRENDING_UP
+    let avg_trend_icon: &'static str = if avg_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let avg_product_footer = avg_products.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal)).map(|item| {
+        format!("{} has the highest average at {}", item.name, format_currency(item.value))
+    }).unwrap_or_default();
+    if avg_labels.len() > product_labels.len() {
+        // Avg deal bars use their own labels when the product mix differs.
+    }
+    let product_labels = if avg_products.len() > pipe_products.len() && pipe_products.is_empty() {
+        avg_labels.clone()
+    } else if pipe_products.is_empty() {
+        avg_labels
     } else {
-        icons::TRENDING_DOWN
+        product_labels
     };
-    let top_avg_idx: usize = AVG_DEAL_BY_PRODUCT
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(i, _): (usize, &f64)| -> usize { i })
-        .unwrap_or(0);
-    let avg_product_footer: String = format!(
-        "{} has the highest average at {}",
-        PRODUCT_LINES[top_avg_idx].name,
-        format_currency(AVG_DEAL_BY_PRODUCT[top_avg_idx])
+    let manager = use_access().sales_manager;
+    let work = DepartmentWork::from_dashboard(
+        "Team rankings",
+        &model,
+        &[
+            ("Leads", Route::SalesLeads {}),
+            ("Pipeline", Route::SalesPipeline {}),
+            ("Clients", Route::SalesClients {}),
+            ("Proposals", Route::SalesProposals {}),
+            ("Appointments", Route::SalesAppointments {}),
+            ("Follow-ups", Route::SalesFollowUps {}),
+            ("Lookups", Route::SalesLookups {}),
+            ("Approvals", Route::SalesApprovals {}),
+            ("Rankings", Route::SalesRankings {}),
+        ],
+        &["Approvals", "Rankings"],
+        manager,
     );
 
-    let work = DepartmentWork::sales(&use_workspace().snapshot(), use_access().sales_manager);
 
     rsx! {
         section { class: "page page--sales",
@@ -1277,7 +1205,7 @@ pub fn SalesDashboard() -> Element {
                         description: "Open deal value by product line right now",
                         tag: "Placeholder data",
                         labels: product_labels.clone(),
-                        full_labels: PRODUCT_LINES.iter().map(|p| p.name.to_string()).collect::<Vec<_>>(),
+                        full_labels: product_labels.clone(),
                         series: pipeline_by_product,
                         format_value: money_axis,
                         format_tooltip: money_tip,
@@ -1309,8 +1237,8 @@ pub fn SalesDashboard() -> Element {
                         title: "Avg Deal Size by Product",
                         description: "Average closed deal value per product line, December 2026",
                         tag: "Placeholder data",
-                        labels: product_labels,
-                        full_labels: PRODUCT_LINES.iter().map(|p| p.name.to_string()).collect::<Vec<_>>(),
+                        labels: product_labels.clone(),
+                        full_labels: product_labels,
                         series: avg_by_product,
                         format_value: money_axis,
                         format_tooltip: money_tip,

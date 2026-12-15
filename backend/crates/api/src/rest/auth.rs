@@ -8,12 +8,15 @@ use axum::{
 };
 use serde::Deserialize;
 
-use auth::{LoginCommand, LoginResponse};
+use auth::{LoginCommand, LoginResponse, SessionFailure};
 
 use crate::ApiState;
 
 pub(super) fn routes() -> Router<Arc<ApiState>> {
-    Router::new().route("/login", post(login))
+    Router::new()
+        .route("/login", post(login))
+        .route("/refresh", post(refresh))
+        .route("/logout", post(logout))
 }
 
 #[derive(Deserialize)]
@@ -22,6 +25,12 @@ struct LoginRequest {
     email: Option<String>,
     #[serde(default)]
     password: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RefreshTokenRequest {
+    #[serde(default)]
+    refresh_token: String,
 }
 
 #[derive(serde::Serialize)]
@@ -67,4 +76,34 @@ async fn login(
             }),
         )),
     }
+}
+
+async fn refresh(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<RefreshTokenRequest>,
+) -> Result<Json<LoginResponse>, (StatusCode, Json<ErrorBody>)> {
+    match state.login.refresh(body.refresh_token).await {
+        Ok(response) => Ok(Json(response)),
+        Err(failure) => Err(session_error(failure)),
+    }
+}
+
+async fn logout(
+    State(state): State<Arc<ApiState>>,
+    Json(body): Json<RefreshTokenRequest>,
+) -> Result<StatusCode, (StatusCode, Json<ErrorBody>)> {
+    match state.login.logout(body.refresh_token).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(failure) => Err(session_error(failure)),
+    }
+}
+
+fn session_error(failure: SessionFailure) -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::from_u16(failure.status_code()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        Json(ErrorBody {
+            error: failure.code(),
+            message: failure.message(),
+        }),
+    )
 }

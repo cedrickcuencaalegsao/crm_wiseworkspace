@@ -1,7 +1,10 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
-use crate::state::use_workspace;
+use crate::routes::Route;
+use crate::state::{
+    group_items, live_stat, restore_active, restore_order, use_dashboard, LiveStat,
+};
 use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
 
 use crate::components::area_chart::AreaChart;
@@ -104,9 +107,9 @@ const STATS: &[StatDef] = &[
 ];
 
 const DOCUMENTS_RECEIVED_ID: &str = "documents-received";
-const FILE_COMPLETION_ID: &str = "file-completion";
-const PENDING_REVIEW_ID: &str = "pending-review";
-const AVG_COLLECTION_TIME_ID: &str = "avg-collection-time";
+const FILE_COMPLETION_ID: &str = "pending-uploads";
+const PENDING_REVIEW_ID: &str = "expiring-documents";
+const AVG_COLLECTION_TIME_ID: &str = "failed-uploads";
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -578,31 +581,29 @@ fn stat_by_id(id: &str) -> Option<&'static StatDef> {
 }
 
 fn normalize_order(saved: Option<&str>) -> Vec<&'static str> {
-    let mut order: Vec<&'static str> = Vec::new();
-    if let Some(text) = saved {
-        for raw in text.split(',') {
-            let id: &str = raw.trim();
-            if let Some(stat) = stat_by_id(id) {
-                if !order.contains(&stat.id) {
-                    order.push(stat.id);
-                }
-            }
-        }
-    }
-    for stat in STATS {
-        if !order.contains(&stat.id) {
-            order.push(stat.id);
-        }
-    }
-    order
+    restore_order(
+        saved,
+        &[
+            DOCUMENTS_RECEIVED_ID,
+            FILE_COMPLETION_ID,
+            PENDING_REVIEW_ID,
+            AVG_COLLECTION_TIME_ID,
+        ],
+    )
 }
 
 /// Prefer File Completion on first visit so Documentation does not open on a count twin of Overview.
 fn initial_active() -> &'static str {
-    read_stored(ACTIVE_KEY)
-        .and_then(|id: String| -> Option<&'static StatDef> { stat_by_id(id.trim()) })
-        .map(|stat: &StatDef| -> &'static str { stat.id })
-        .unwrap_or(FILE_COMPLETION_ID)
+    restore_active(
+        read_stored(ACTIVE_KEY),
+        &[
+            DOCUMENTS_RECEIVED_ID,
+            FILE_COMPLETION_ID,
+            PENDING_REVIEW_ID,
+            AVG_COLLECTION_TIME_ID,
+        ],
+        DOCUMENTS_RECEIVED_ID,
+    )
 }
 
 fn move_card(order: &mut Vec<&'static str>, from: &str, to: &str) {
@@ -709,26 +710,29 @@ pub fn DocumentationDashboard() -> Element {
         write_stored(ACTIVE_KEY, id);
     });
 
-    let cards: Vec<&'static StatDef> = order
+    let dash = use_dashboard("documentation");
+    let model = dash.read();
+    let stats = [
+        live_stat(&model, DOCUMENTS_RECEIVED_ID, "Documents Received", icons::FILE_TEXT, StatAccent::Blue),
+        live_stat(&model, FILE_COMPLETION_ID, "Pending Uploads", icons::FILE_TEXT, StatAccent::Orange),
+        live_stat(&model, PENDING_REVIEW_ID, "Expiring", icons::CALENDAR, StatAccent::Teal),
+        live_stat(&model, AVG_COLLECTION_TIME_ID, "Failed Uploads", icons::CIRCLE_ALERT, StatAccent::Purple),
+    ];
+    let cards: Vec<LiveStat> = order
         .read()
         .iter()
-        .filter_map(|id: &&'static str| -> Option<&'static StatDef> { stat_by_id(id) })
+        .filter_map(|id| stats.iter().find(|stat| stat.id == *id).cloned())
         .collect();
 
     let count: usize = cards.len();
-    let active_index: usize = cards
-        .iter()
-        .position(|stat: &&'static StatDef| -> bool { stat.id == active_id() })
-        .unwrap_or(0);
-    let deck: Vec<(&'static StatDef, usize, bool)> = cards
+    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
-        .map(
-            |(index, stat): (usize, &&'static StatDef)| -> (&'static StatDef, usize, bool) {
-                let pos: usize = deck_position(index, active_index, count);
-                (*stat, pos, count > DECK_VISIBLE && pos == count - 1)
-            },
-        )
+        .map(|(index, stat)| {
+            let pos = deck_position(index, active_index, count);
+            (stat.clone(), pos, count > DECK_VISIBLE && pos == count - 1)
+        })
         .collect();
 
     let drag: f64 = swipe_dx();
@@ -747,203 +751,87 @@ pub fn DocumentationDashboard() -> Element {
     let show_pending: bool = active_id() == PENDING_REVIEW_ID;
     let show_days: bool = active_id() == AVG_COLLECTION_TIME_ID;
 
-    let labels: Vec<String> = MONTHS
-        .iter()
-        .map(|month: &&str| -> String { month.to_string() })
-        .collect();
-    let full_labels: Vec<String> = MONTHS_FULL
-        .iter()
-        .map(|month: &&str| -> String { month.to_string() })
-        .collect();
-    let type_labels: Vec<String> = DOC_TYPES
-        .iter()
-        .map(|doc: &DocType| -> String { doc.name.to_string() })
-        .collect();
-    let received_totals: Vec<f64> = monthly_received();
-    let type_series: Vec<ChartSeries> = DOC_TYPES
-        .iter()
-        .map(|doc: &DocType| -> ChartSeries {
-            ChartSeries::new(doc.name, doc.color, doc.monthly.to_vec())
-        })
-        .collect();
-    let received_trend: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Documents Received",
-        "var(--chart-blue)",
-        received_totals.clone(),
-    )];
-    let count_axis: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format_compact_number(value) });
-    let count_tip: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0}") });
-    let pct_axis: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0}%") });
-    let pct_tip: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.1}%") });
-    let days_axis: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0}") });
-    let days_tip: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.1} days") });
-
-    let last_received: f64 = received_totals.last().copied().unwrap_or(0.0);
-    let prev_received: f64 = if received_totals.len() >= 2 {
-        received_totals[received_totals.len() - 2]
-    } else {
-        0.0
-    };
-    let received_change_pct: f64 = if prev_received > 0.0 {
-        (last_received / prev_received - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let (received_footer, received_footer_icon) = trend_footer(received_change_pct);
-    let top_type: Option<&DocType> = DOC_TYPES.iter().max_by(|a: &&DocType, b: &&DocType| {
-        a.monthly[11]
-            .partial_cmp(&b.monthly[11])
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let type_footer: String = match top_type {
-        Some(doc) if last_received > 0.0 => format!(
-            "{} leads with {:.0}% of December documents",
-            doc.name,
-            doc.monthly[11] / last_received * 100.0
-        ),
-        _ => String::new(),
-    };
-
-    let completion_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "File Completion",
-        "var(--chart-teal)",
-        COMPLETION_RATE_MONTHLY.to_vec(),
-    )];
-    let completion_delta: f64 = COMPLETION_RATE_MONTHLY[11] - COMPLETION_RATE_MONTHLY[10];
-    let (completion_footer, completion_footer_icon) = points_footer(completion_delta, "points");
-    let funnel_stages: Vec<FunnelStage> = FUNNEL_STEPS
-        .iter()
-        .map(|step: &FunnelStep| -> FunnelStage {
-            FunnelStage::new(step.name, step.step, step.count, step.color)
-        })
-        .collect();
-    let funnel_requested: f64 = FUNNEL_STEPS
-        .first()
-        .map(|step: &FunnelStep| -> f64 { step.count })
-        .unwrap_or(0.0);
-    let funnel_complete: f64 = FUNNEL_STEPS
-        .last()
-        .map(|step: &FunnelStep| -> f64 { step.count })
-        .unwrap_or(0.0);
-    let funnel_footer: String = if funnel_requested > 0.0 {
-        format!(
-            "{:.1}% of requested files are complete",
-            funnel_complete / funnel_requested * 100.0
-        )
-    } else {
-        String::new()
-    };
-    let funnel_footer_note: String = format!(
-        "Percents of {} December requests",
-        format_compact_number(funnel_requested)
+    let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
+    let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
+    let colors = ["var(--chart-blue)", "var(--chart-purple)", "var(--chart-orange)", "var(--chart-teal)", "var(--chart-navy)"];
+    let card_points = |id: &str| model.cards.iter().find(|card| card.id == id).map(|card| card.points.clone()).filter(|points| !points.is_empty()).unwrap_or_else(|| vec![0.0; 12]);
+    let types = group_items(&model, "doc-types");
+    let type_labels: Vec<String> = types.iter().map(|item| item.name.clone()).collect();
+    let type_series: Vec<ChartSeries> = types.iter().enumerate().map(|(index, item)| {
+        let mut points = vec![0.0; 12];
+        if let Some(last) = points.last_mut() { *last = item.value; }
+        ChartSeries::new(&item.name, colors[index % colors.len()], points)
+    }).collect();
+    let received_totals = card_points(DOCUMENTS_RECEIVED_ID);
+    let received_trend = vec![ChartSeries::new("Documents received", "var(--chart-blue)", received_totals.clone())];
+    let count_axis: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let count_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let pct_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}%"));
+    let pct_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}%"));
+    let days_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let days_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}"));
+    let last_received = received_totals.last().copied().unwrap_or(0.0);
+    let prev_received = if received_totals.len() >= 2 { received_totals[received_totals.len() - 2] } else { 0.0 };
+    let received_change_pct = if prev_received > 0.0 { (last_received / prev_received - 1.0) * 100.0 } else { 0.0 };
+    let received_footer = if received_change_pct >= 0.0 { format!("Trending up by {received_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -received_change_pct) };
+    let received_footer_icon: &'static str = if received_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let top_type = types.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let type_total: f64 = types.iter().map(|item| item.value).sum();
+    let type_footer = match top_type { Some(item) if type_total > 0.0 => format!("{} is {:.0}% of documents", item.name, item.value / type_total * 100.0), _ => String::new() };
+    let statuses = group_items(&model, "doc-status");
+    let stored = statuses.iter().find(|item| item.name == "stored").map(|item| item.value).unwrap_or(0.0);
+    let completion = if type_total > 0.0 { stored / type_total * 100.0 } else { 0.0 };
+    let completion_series = vec![ChartSeries::new("Stored", "var(--chart-teal)", vec![completion; 12])];
+    let completion_footer = format!("{completion:.0}% of documents are stored");
+    let completion_footer_icon: &'static str = icons::BADGE_CHECK;
+    let funnel_stages: Vec<FunnelStage> = statuses.iter().enumerate().map(|(index, item)| FunnelStage::new(&item.name, "in", item.value, colors[index % colors.len()])).collect();
+    let funnel_footer = String::new();
+    let funnel_footer_note = format!("{} document statuses", statuses.len());
+    let pending_points = card_points(FILE_COMPLETION_ID);
+    let pending_series = vec![ChartSeries::new("Pending uploads", "var(--chart-orange)", pending_points.clone())];
+    let pending_total: f64 = pending_points.last().copied().unwrap_or(0.0);
+    let pending_footer = format!("{pending_total:.0} uploads still in progress");
+    let pending_prev = if pending_points.len() >= 2 { pending_points[pending_points.len() - 2] } else { 0.0 };
+    let pending_change_pct = if pending_prev > 0.0 { (pending_total / pending_prev - 1.0) * 100.0 } else { 0.0 };
+    let pending_trend_footer = if pending_change_pct >= 0.0 { format!("Up by {pending_change_pct:.1}%") } else { format!("Down by {:.1}%", -pending_change_pct) };
+    let pending_trend_icon: &'static str = if pending_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let expiring_points = card_points(PENDING_REVIEW_ID);
+    let days_series = vec![ChartSeries::new("Expiring", "var(--chart-teal)", expiring_points.clone())];
+    let days_delta = expiring_points.last().copied().unwrap_or(0.0) - if expiring_points.len() >= 2 { expiring_points[expiring_points.len() - 2] } else { 0.0 };
+    let days_footer = if days_delta >= 0.0 { format!("Expiring documents up by {days_delta:.0}") } else { format!("Expiring documents down by {:.0}", -days_delta) };
+    let days_footer_icon: &'static str = if days_delta <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
+    let days_segments: Vec<RadialSegment> = types.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let days_mix_footer = top_type.map(|item| format!("{} is the most common type", item.name)).unwrap_or_default();
+    let days_mix_note = format!("{} documents on file", format_compact_number(type_total));
+    let days_by_type = vec![ChartSeries::new("Documents", "var(--chart-blue)", types.iter().map(|item| item.value).collect())];
+    let days_type_footer = days_mix_footer.clone();
+    let filed: Vec<Approval> = model.activity.iter().map(|row| Approval {
+        client: row.client.clone(), visa_type: row.service.clone(), destination: row.method.clone(), destination_color: "var(--chart-blue)".into(), officer: row.owner.clone(), processing_days: row.amount.max(0.0) as u32, approved: row.date.clone(),
+    }).collect();
+    let completed = filed.clone();
+    let received_officers: Vec<OfficerCaseload> = model.people.iter().map(|person| OfficerCaseload {
+        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-blue)".into(), open_count: person.count.max(0) as u32,
+    }).collect();
+    let review_officers = received_officers.clone();
+    let completed_by_officer: Vec<AgentConversions> = model.people.iter().map(|person| AgentConversions {
+        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-teal)".into(), converted_count: person.count.max(0) as u32,
+    }).collect();
+    let queue: Vec<AttentionItem> = model.activity.iter().map(|row| AttentionItem {
+        client: row.client.clone(), visa_type: row.service.clone(), stage: row.method.clone(), days_in_stage: row.amount.max(0.0) as u32, due: row.date.clone(),
+        priority: match row.status.as_str() { "overdue" => AttentionPriority::Overdue, "due_soon" => AttentionPriority::DueSoon, _ => AttentionPriority::Waiting },
+    }).collect();
+    let work = DepartmentWork::from_dashboard(
+        "Documents by type",
+        &model,
+        &[
+            ("Clients", Route::DocumentationClients {}),
+            ("Documents", Route::DocumentationDocuments {}),
+            ("Stages", Route::DocumentationStages {}),
+            ("Reminders", Route::DocumentationReminders {}),
+        ],
+        &[],
+        true,
     );
-
-    let pending_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Pending Review",
-        "var(--chart-orange)",
-        PENDING_BY_TYPE.to_vec(),
-    )];
-    let pending_total: f64 = PENDING_BY_TYPE.iter().sum();
-    let top_pending_index: usize = PENDING_BY_TYPE
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(index, _): (usize, &f64)| -> usize { index })
-        .unwrap_or(0);
-    let pending_footer: String = if pending_total > 0.0 {
-        format!(
-            "{} holds {:.0}% of the review queue",
-            DOC_TYPES[top_pending_index].name,
-            PENDING_BY_TYPE[top_pending_index] / pending_total * 100.0
-        )
-    } else {
-        String::new()
-    };
-    let pending_dec: f64 = PENDING_MONTHLY[11];
-    let pending_nov: f64 = PENDING_MONTHLY[10];
-    let pending_change_pct: f64 = if pending_nov > 0.0 {
-        (pending_dec / pending_nov - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let (pending_trend_footer, pending_trend_icon) = trend_footer(pending_change_pct);
-
-    let days_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Avg Collection Time",
-        "var(--chart-purple)",
-        COLLECTION_DAYS_MONTHLY.to_vec(),
-    )];
-    let days_delta: f64 = COLLECTION_DAYS_MONTHLY[11] - COLLECTION_DAYS_MONTHLY[10];
-    let (days_footer, days_footer_icon) = points_footer(days_delta, "days");
-    let doc_days: Vec<f64> = DOC_TYPES
-        .iter()
-        .enumerate()
-        .map(|(index, doc): (usize, &DocType)| -> f64 { doc.monthly[11] * DAYS_BY_TYPE[index] })
-        .collect();
-    let doc_days_total: f64 = doc_days.iter().sum();
-    let days_segments: Vec<RadialSegment> = DOC_TYPES
-        .iter()
-        .enumerate()
-        .map(|(index, doc): (usize, &DocType)| -> RadialSegment {
-            RadialSegment::new(doc.name, doc_days[index], doc.color)
-        })
-        .collect();
-    let top_days_index: usize = doc_days
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(index, _): (usize, &f64)| -> usize { index })
-        .unwrap_or(0);
-    let days_mix_footer: String = if doc_days_total > 0.0 {
-        format!(
-            "{} accounts for {:.0}% of collection days",
-            DOC_TYPES[top_days_index].name,
-            doc_days[top_days_index] / doc_days_total * 100.0
-        )
-    } else {
-        String::new()
-    };
-    let weighted_days: f64 = if last_received > 0.0 {
-        doc_days_total / last_received
-    } else {
-        0.0
-    };
-    let days_mix_note: String = format!("Weighted average is {weighted_days:.1} days");
-    let days_by_type: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Average Days",
-        "var(--chart-purple)",
-        DAYS_BY_TYPE.to_vec(),
-    )];
-    let slowest_index: usize = DAYS_BY_TYPE
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(index, _): (usize, &f64)| -> usize { index })
-        .unwrap_or(0);
-    let days_type_footer: String = format!(
-        "{} is slowest at {:.1} days",
-        DOC_TYPES[slowest_index].name, DAYS_BY_TYPE[slowest_index]
-    );
-
-    let filed: Vec<Approval> = files_from(&FILED_FILES);
-    let completed: Vec<Approval> = files_from(&COMPLETED_FILES);
-    let received_officers: Vec<OfficerCaseload> = officers_by(|officer: &Officer| officer.received);
-    let review_officers: Vec<OfficerCaseload> = officers_by(|officer: &Officer| officer.pending);
-    let completed_by_officer: Vec<AgentConversions> = completions_by_officer();
-    let queue: Vec<AttentionItem> = review_items();
-    let work = DepartmentWork::documentation(&use_workspace().snapshot());
 
     rsx! {
         section { class: "page page--documentation",

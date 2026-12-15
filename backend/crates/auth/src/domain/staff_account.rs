@@ -143,6 +143,23 @@ impl StaffAccount {
         Ok(self.authenticated_view())
     }
 
+    /// A refresh keeps the session when the account is active and not locked.
+    /// It does not check the password or MFA again.
+    pub(crate) fn can_continue_session(
+        &self,
+        now: OffsetDateTime,
+    ) -> Result<AuthenticatedStaff, LoginRejection> {
+        if let Some(until) = self.locked_until {
+            if until > now {
+                return Err(LoginRejection::Locked { until });
+            }
+        }
+        if self.status != AccountStatus::Active {
+            return Err(LoginRejection::Inactive);
+        }
+        Ok(self.authenticated_view())
+    }
+
     fn primary_assignment(&self) -> Option<&Assignment> {
         self.assignments
             .iter()
@@ -306,6 +323,41 @@ mod tests {
         assert_eq!(account.failed_login_count(), 2);
         assert_eq!(account.last_login_at(), None);
         assert_eq!(account.locked_until(), None);
+    }
+
+    #[test]
+    fn refresh_keeps_an_active_session_without_a_password() {
+        let now = now();
+        let account = account(AccountStatus::Active, true, 2, None, "admin");
+
+        let view = account.can_continue_session(now).unwrap();
+
+        assert_eq!(view.audience, Audience::Admin);
+        assert_eq!(view.role, "admin");
+        assert_eq!(account.failed_login_count(), 2);
+        assert_eq!(account.last_login_at(), None);
+    }
+
+    #[test]
+    fn refresh_rejects_a_locked_or_inactive_account() {
+        let now = now();
+        let locked = account(
+            AccountStatus::Active,
+            false,
+            5,
+            Some(now + LOCKOUT_DURATION),
+            "case_officer",
+        );
+        assert!(matches!(
+            locked.can_continue_session(now),
+            Err(LoginRejection::Locked { .. })
+        ));
+
+        let suspended = account(AccountStatus::Suspended, false, 0, None, "case_officer");
+        assert_eq!(
+            suspended.can_continue_session(now).unwrap_err(),
+            LoginRejection::Inactive
+        );
     }
 
     #[test]

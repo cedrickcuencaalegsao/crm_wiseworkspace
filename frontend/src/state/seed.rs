@@ -772,6 +772,7 @@ pub fn seed() -> Workspace {
         documents,
         tasks,
         calendar,
+        absences: Vec::new(),
         notifications,
         threads,
         staff,

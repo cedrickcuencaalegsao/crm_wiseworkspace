@@ -53,17 +53,19 @@ async fn main() {
         cfg.redis.password, cfg.redis.host, cfg.redis.port
     );
     let redis_client = redis::Client::open(redis_url).expect("invalid redis settings");
-    let redis = ConnectionManager::new(redis_client)
+    let redis = ConnectionManager::new(redis_client.clone())
         .await
         .expect("cannot connect to Redis");
+    let live = api::sse::LiveHub::start(redis_client);
 
-    let login = auth::StaffLogin::new(db.clone(), cfg.auth.jwt_secret.clone());
+    let login = auth::StaffLogin::new(db.clone(), cfg.auth.jwt_secret.clone(), redis.clone());
 
     let state = Arc::new(api::ApiState {
         app_name: cfg.app.name.clone(),
         instance: env::var("INSTANCE_NAME").unwrap_or_else(|_| "local".into()),
         db,
         redis,
+        live,
         login,
     });
 

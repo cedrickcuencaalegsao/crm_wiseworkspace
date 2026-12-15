@@ -8,7 +8,7 @@ use crate::components::line_chart::{
 use crate::components::recent_transactions::{RecentTransactions, Transaction, TxStatus};
 use crate::components::stat_card::{StatAccent, StatCard};
 use crate::routes::Route;
-use crate::state::{format_money, use_workspace, CURRENCIES};
+use crate::state::{group_items, series_points, use_dashboard};
 use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
 
 const MONTHS: [&str; 12] = [
@@ -26,68 +26,61 @@ fn month_index(date: &str) -> Option<usize> {
 #[component]
 pub fn FinanceDashboard() -> Element {
     let nav = navigator();
-    let ws = use_workspace().snapshot();
+    let dash = use_dashboard("finance");
+    let model = dash.read();
     let mut active = use_signal(|| "collected");
-    let mut monthly = vec![0.0; 12];
-    let mut by_currency = vec![0.0; CURRENCIES.len()];
-    let mut refunds = 0.0;
-    let mut collected = 0.0;
-    for payment in &ws.payments {
-        let major = payment.amount as f64 / 100.0;
-        if payment.kind == "refund" {
-            refunds += major;
-            continue;
-        }
-        collected += major;
-        if let Some(index) = month_index(&payment.at) {
-            monthly[index] += major;
-        }
-        if let Some(index) = CURRENCIES.iter().position(|c| *c == payment.currency) {
-            by_currency[index] += major;
-        }
-    }
-    let outstanding: f64 = ws
-        .invoices
-        .iter()
-        .map(|i| (i.total - i.paid).max(0) as f64 / 100.0)
-        .sum();
-    let expiring = ws.contracts.iter().filter(|c| c.renewal_alert).count();
+    let monthly = series_points(&model, "collected");
+    let currencies = group_items(&model, "currencies");
+    let by_currency: Vec<f64> = currencies.iter().map(|item| item.value).collect();
+    let card_value = |id: &str| {
+        model
+            .cards
+            .iter()
+            .find(|card| card.id == id)
+            .map(|card| (card.value.clone(), card.change.clone(), card.points.clone()))
+            .unwrap_or_else(|| ("0".into(), "0% from last month".into(), vec![0.0; 12]))
+    };
+    let (collected_value, collected_change, collected_points) = card_value("collected");
+    let (outstanding_value, outstanding_change, outstanding_points) = card_value("outstanding");
+    let (refunds_value, refunds_change, refunds_points) = card_value("refunds");
+    let (expiring_value, expiring_change, expiring_points) = card_value("expiring");
+    let collected = monthly.last().copied().unwrap_or(0.0);
     let cards = [
         (
             "collected",
             "Collected",
-            format_currency(collected),
-            "+ from recorded payments",
+            collected_value,
+            collected_change,
             icons::TRENDING_UP,
             StatAccent::Blue,
-            monthly.clone(),
+            if collected_points.is_empty() { monthly.clone() } else { collected_points },
         ),
         (
             "outstanding",
             "Outstanding",
-            format_currency(outstanding),
-            "open on invoices",
+            outstanding_value,
+            outstanding_change,
             icons::GAUGE,
             StatAccent::Orange,
-            vec![outstanding; 12],
+            outstanding_points,
         ),
         (
             "refunds",
             "Refunds",
-            format_currency(refunds),
-            "refunded this year",
+            refunds_value,
+            refunds_change,
             icons::REFRESH_CW,
             StatAccent::Teal,
-            vec![refunds; 12],
+            refunds_points,
         ),
         (
             "expiring",
             "Renewals",
-            expiring.to_string(),
-            "contracts flagged",
+            expiring_value,
+            expiring_change,
             icons::FILE_TEXT,
             StatAccent::Purple,
-            vec![expiring as f64; 12],
+            expiring_points,
         ),
     ];
     let series = vec![ChartSeries::new(
@@ -95,55 +88,57 @@ pub fn FinanceDashboard() -> Element {
         "var(--chart-blue)",
         monthly.clone(),
     )];
-    let currency_labels: Vec<String> = CURRENCIES.iter().map(|c| c.to_string()).collect();
+    let currency_labels: Vec<String> = currencies.iter().map(|item| item.name.clone()).collect();
     let currency_series = vec![ChartSeries::new(
         "Collected",
         "var(--chart-teal)",
         by_currency,
     )];
     let labels: Vec<String> = MONTHS.iter().map(|m| m.to_string()).collect();
-    let rankings: Vec<TableRowLite> = {
-        let mut rows: Vec<(String, i64)> = Vec::new();
-        for payment in ws.payments.iter().filter(|p| p.kind != "refund") {
-            if let Some(row) = rows.iter_mut().find(|r| r.0 == payment.currency) {
-                row.1 += payment.amount;
-            } else {
-                rows.push((payment.currency.clone(), payment.amount));
-            }
-        }
-        rows.sort_by(|a, b| b.1.cmp(&a.1));
-        rows.into_iter()
-            .enumerate()
-            .map(|(index, (currency, amount))| TableRowLite {
-                rank: index + 1,
-                label: currency.clone(),
-                value: format_money(amount, &currency),
-            })
-            .collect()
-    };
-    let recent: Vec<Transaction> = ws
-        .payments
+    let rankings: Vec<TableRowLite> = model
+        .ranks
+        .iter()
+        .enumerate()
+        .map(|(index, rank)| TableRowLite {
+            rank: index + 1,
+            label: rank.label.clone(),
+            value: rank.value.clone(),
+        })
+        .collect();
+    let recent: Vec<Transaction> = model
+        .activity
         .iter()
         .take(8)
-        .map(|p| Transaction {
-            client: ws.client_name(&p.client_id),
-            service: "Confirmed proposal".into(),
-            department: "Finance".into(),
+        .map(|row| Transaction {
+            client: row.client.clone(),
+            service: row.service.clone(),
+            department: row.method.clone(),
             department_color: "var(--chart-blue)".into(),
-            amount: if p.kind == "refund" {
-                -(p.amount as f64) / 100.0
-            } else {
-                p.amount as f64 / 100.0
-            },
-            date: p.at.clone(),
-            status: if p.kind == "refund" {
+            amount: row.amount,
+            date: row.date.clone(),
+            status: if row.status == "refunded" {
                 TxStatus::Refunded
+            } else if row.status == "pending" {
+                TxStatus::Pending
             } else {
                 TxStatus::Paid
             },
         })
         .collect();
-    let work = DepartmentWork::finance(&ws);
+    let work = DepartmentWork::from_dashboard(
+        "Collected by currency",
+        &model,
+        &[
+            ("Client lookup", Route::FinanceClients {}),
+            ("Payments", Route::FinancePayments {}),
+            ("Contracts", Route::FinanceContracts {}),
+            ("Invoices", Route::FinanceInvoices {}),
+            ("Renewals", Route::FinanceRenewals {}),
+            ("Revenue", Route::FinanceReports {}),
+        ],
+        &[],
+        true,
+    );
 
     rsx! {
         section { class: "page page--finance",

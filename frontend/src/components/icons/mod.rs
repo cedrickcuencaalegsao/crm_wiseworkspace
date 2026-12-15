@@ -50,3 +50,5 @@ pub const GAUGE: &str = include_str!("../../../assets/icons/gauge.svg");
 pub const TIMER: &str = include_str!("../../../assets/icons/timer.svg");
 pub const CIRCLE_ALERT: &str = include_str!("../../../assets/icons/circle-alert.svg");
 pub const REFRESH_CW: &str = include_str!("../../../assets/icons/refresh-cw.svg");
+pub const USER: &str = include_str!("../../../assets/icons/user.svg");
+pub const LOG_OUT: &str = include_str!("../../../assets/icons/log-out.svg");

@@ -1,5 +1,8 @@
+pub mod graphql;
 pub mod middleware;
 pub mod rest;
+pub mod sse;
+pub mod websocket;
 
 pub use middleware::guard;
 pub use rest::router;
@@ -14,5 +17,6 @@ pub struct ApiState {
     pub instance: String,
     pub db: PgPool,
     pub redis: ConnectionManager,
+    pub live: sse::LiveHub,
     pub login: auth::StaffLogin,
 }

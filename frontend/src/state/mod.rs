@@ -1,6 +1,12 @@
+mod dashboards;
+pub mod idb;
 mod model;
 mod seed;
 
+pub use dashboards::{
+    group_items, live_stat, restore_active, restore_order, series_points, use_dashboard, Dashboard,
+    LiveStat,
+};
 pub use model::*;
 
 use dioxus::prelude::*;

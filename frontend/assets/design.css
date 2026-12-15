@@ -302,6 +302,7 @@ body {
 .rail-btn:focus-visible,
 .round-btn:focus-visible,
 .shell-user:focus-visible,
+.shell-account-item:focus-visible,
 .shell-search-filter:focus-visible,
 .nav-link:focus-visible,
 .shell-drawer-close:focus-visible,
@@ -362,46 +363,21 @@ body {
 }
 .shell--marketing {
   --shell-frame: #3b2a6e;
-  --dept-accent: var(--chart-purple);
 }
 .shell--sales {
   --shell-frame: #16306e;
-  --dept-accent: var(--chart-blue);
 }
 .shell--finance {
   --shell-frame: #0e3a40;
-  --dept-accent: var(--chart-teal);
 }
 .shell--documentation {
   --shell-frame: #4a3018;
-  --dept-accent: var(--chart-orange);
 }
 .shell.is-department .shell-frame {
   background: var(--shell-frame);
 }
 .shell.is-department .shell-bell-dot {
   box-shadow: 0 0 0 2px var(--shell-frame);
-}
-.shell-dept {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  flex: 0 0 auto;
-  padding: 0 var(--space-2) var(--space-1);
-}
-.shell-dept-bar {
-  display: block;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--dept-accent, var(--white));
-}
-.shell-dept-name {
-  margin: 0;
-  color: var(--white);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* Sidebar (links: see 5.5) */
@@ -1262,6 +1238,7 @@ body {
 
 /* ---------- 5.4 Icon buttons: module rail + topbar round buttons ---------- */
 .rail-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1285,6 +1262,21 @@ body {
 .rail-btn.is-active {
   background: var(--blue);
   color: var(--white);
+}
+.rail-count {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--badge-error);
+  color: var(--white);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .round-btn {
@@ -1469,6 +1461,18 @@ body {
 .nav-link.is-active .nav-badge-read {
   border-color: var(--white);
 }
+.nav-count {
+  flex: 0 0 auto;
+  min-width: 1.25rem;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--badge-error);
+  color: var(--white);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.25rem;
+  text-align: center;
+}
 
 /* ---------- 5.6 Topbar: greeting + actions (and the unused search box) ---------- */
 .shell-greeting {
@@ -1626,6 +1630,62 @@ body {
   box-shadow: 0 0 0 2px var(--navy-deep);
 }
 
+/* Notification that just arrived. Sits above the page and goes away on its own. */
+.note-toasts {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(360px, calc(100vw - 32px));
+}
+.note-toast {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--orange);
+  border-radius: var(--radius-xl);
+  background: var(--white);
+  box-shadow: var(--shadow-md);
+}
+.note-toast-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--navy);
+  text-align: left;
+  cursor: pointer;
+}
+.note-toast-open strong {
+  font-size: 14px;
+}
+.note-toast-open span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.note-toast-close {
+  flex: 0 0 auto;
+  width: 36px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  cursor: pointer;
+}
+.note-toast-close:hover,
+.note-toast-open:hover {
+  background: var(--orange-50);
+}
+
 /* User block: avatar, name, role, chevron */
 .shell-user {
   display: inline-flex;
@@ -1639,6 +1699,7 @@ body {
   font-family: var(--font);
   text-align: left;
   cursor: pointer;
+  anchor-name: --account-chip;
   transition:
     background-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
@@ -1678,6 +1739,54 @@ body {
   font-size: var(--fs-xs);
   color: var(--on-dark-muted);
   white-space: nowrap;
+}
+
+/* Account menu under the user chip. A popover so it sits above the page
+   even though the topbar animation leaves a transform on the bar. */
+.shell-account-menu {
+  position: fixed;
+  position-anchor: --account-chip;
+  inset: auto;
+  top: calc(anchor(bottom) + var(--space-2));
+  right: anchor(right);
+  left: auto;
+  bottom: auto;
+  z-index: var(--z-drawer);
+  flex-direction: column;
+  min-width: 180px;
+  margin: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xl);
+  background: var(--white);
+  box-shadow: var(--shadow-md);
+}
+.shell-account-menu:popover-open {
+  display: flex;
+}
+.shell-account-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--navy);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.shell-account-item:hover {
+  background: var(--surface-hover);
+}
+.shell-account-item-danger {
+  color: var(--tone-error-fg);
 }
 
 /* ---------- 5.7 Owly speech bubble (auth pages) ---------- */
@@ -2956,6 +3065,277 @@ html::-webkit-scrollbar-thumb:hover,
   border-radius: var(--radius-md);
   background: var(--white);
 }
+.lead-board-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.lead-board-bar .page-header {
+  margin-bottom: 0;
+}
+.lead-board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.lead-board-search {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 360px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+}
+.lead-board-search-icon {
+  display: inline-flex;
+  color: var(--muted);
+}
+.lead-board-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.officer-stack {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+}
+.officer-stack-btn,
+.officer-stack-more {
+  margin-left: -8px;
+  padding: 0;
+  border: 2px solid var(--white);
+  border-radius: var(--radius-circle);
+  background: var(--white);
+  cursor: pointer;
+}
+.officer-stack-btn.is-active {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+.officer-stack-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  color: var(--navy);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+.lead-kanban {
+  align-items: start;
+}
+.lead-kanban .kanban-col {
+  --lead-accent: var(--blue);
+  --lead-wash: var(--blue-50);
+  background: var(--lead-wash);
+  border-radius: var(--radius-xl);
+}
+.lead-kanban .kanban-col[data-stage="new"] {
+  --lead-accent: var(--blue);
+  --lead-wash: var(--blue-50);
+}
+.lead-kanban .kanban-col[data-stage="contacted"] {
+  --lead-accent: var(--purple);
+  --lead-wash: var(--purple-50);
+}
+.lead-kanban .kanban-col[data-stage="qualified"] {
+  --lead-accent: var(--orange);
+  --lead-wash: var(--orange-50);
+}
+.lead-kanban .kanban-col[data-stage="converted"] {
+  --lead-accent: var(--teal);
+  --lead-wash: var(--teal-50);
+}
+.lead-kanban .kanban-col[data-stage="lost"] {
+  --lead-accent: var(--tone-error-fg);
+  --lead-wash: var(--tone-error-bg);
+}
+.lead-kanban .kanban-col-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-kanban .kanban-col-head strong::before {
+  content: "";
+  width: 16px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--lead-accent);
+}
+.lead-kanban .kanban-col-count {
+  min-width: 22px;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--lead-accent);
+  text-align: center;
+}
+.lead-kanban .lead-card {
+  border-left: 3px solid var(--lead-accent);
+  box-shadow: var(--shadow-xs);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.lead-kanban .lead-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.lead-kanban .kanban-col.is-over {
+  outline: 2px dashed var(--lead-accent);
+  outline-offset: -2px;
+}
+.lead-kanban .kanban-empty {
+  margin: auto 0;
+  padding: var(--space-3) var(--space-2);
+  text-align: center;
+}
+.lead-fab {
+  position: fixed;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  /* Above the board, under the scrim (--z-scrim) and the drawer (--z-drawer). */
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: var(--blue);
+  color: var(--white);
+  font-family: var(--font);
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+}
+.lead-fab:hover {
+  background: var(--blue-light);
+}
+.lead-fab:active {
+  background: var(--blue-dark);
+}
+.lead-fab:focus-visible {
+  outline: var(--ring-sm);
+  outline-offset: var(--ring-offset);
+}
+.lead-modal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--scrim-bg);
+}
+.lead-modal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(640px, 100%);
+  max-height: min(90vh, 100%);
+  overflow: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  color: var(--navy);
+  box-shadow: var(--shadow-lg);
+}
+.lead-modal:focus {
+  outline: none;
+}
+.lead-modal-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+.lead-modal-actions {
+  margin-top: var(--space-1);
+}
+@media (max-width: 720px) {
+  .lead-fab {
+    right: var(--space-4);
+    bottom: var(--space-4);
+  }
+}
+.kanban-col.is-over {
+  outline: 2px dashed var(--blue);
+  outline-offset: -2px;
+}
+.kanban-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.kanban-col-count {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+.kanban-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.lead-card {
+  cursor: grab;
+}
+.lead-card:active {
+  cursor: grabbing;
+}
+.lead-card-top,
+.lead-card-foot,
+.lead-card-officer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-card-top {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.lead-card-name {
+  min-width: 0;
+}
+.lead-card-interest,
+.lead-card-meta {
+  margin: 0;
+}
+.lead-card-interest {
+  font-size: var(--fs-sm);
+}
+.lead-card-meta,
+.lead-card-officer {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.lead-card-stage {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-xs);
+}
 .steps {
   display: flex;
   flex-wrap: wrap;
@@ -2989,6 +3369,12 @@ html::-webkit-scrollbar-thumb:hover,
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+}
+.cal-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 .cal {
   position: relative;
@@ -3101,6 +3487,12 @@ html::-webkit-scrollbar-thumb:hover,
 .cal-mini-day:hover,
 .cal-yday:hover {
   background: var(--white-a08);
+}
+button.cal-mcell-num {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
 }
 .cal-mini-num,
 .cal-year-num,
@@ -3323,12 +3715,78 @@ html::-webkit-scrollbar-thumb:hover,
 .cal-weekday {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 2px;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-1);
+}
+.cal-weekday-name,
+.cal-weekday-num {
+  align-self: center;
+}
+.cal-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.cal-notice {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  font: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cal-notice.is-full {
+  background: var(--tone-warning-bg);
+  color: var(--tone-warning-fg);
+}
+.cal-notice.is-absent {
+  background: var(--tone-error-bg);
+  color: var(--tone-error-fg);
+  cursor: pointer;
+}
+.cal-absent-pick {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 1px 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--white);
+  color: var(--navy);
+  font: inherit;
+  font-size: var(--fs-2xs);
+}
+.cal-absent-toggle {
+  width: 100%;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--tone-error-fg);
+  font: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  text-align: left;
 }
 .cal-weekday.is-today {
   background: var(--blue-50);
+}
+.cal-weekday.is-absent,
+.cal-weekday.is-today.is-absent {
+  background: var(--tone-error-bg);
+  box-shadow: inset 0 -2px 0 var(--tone-error-fg);
 }
 .cal-weekday-name {
   font-size: var(--fs-2xs);
@@ -3382,6 +3840,14 @@ html::-webkit-scrollbar-thumb:hover,
 .cal-slot:hover,
 .cal-daycol.is-today .cal-slot:hover {
   background: var(--blue-100);
+}
+.cal-daycol.is-absent .cal-slot,
+.cal-daycol.is-today.is-absent .cal-slot,
+.cal-daycol.is-absent .cal-slot:hover {
+  background: var(--tone-error-bg);
+}
+.cal-daycol.is-absent {
+  box-shadow: inset 2px 0 0 var(--tone-error-fg);
 }
 .cal-block {
   position: absolute;
@@ -3459,8 +3925,17 @@ html::-webkit-scrollbar-thumb:hover,
 .cal-mcell.is-today {
   background: var(--blue-50);
 }
+.cal-mcell.is-absent,
+.cal-mcell.is-today.is-absent {
+  background: var(--tone-error-bg);
+  box-shadow: inset 0 0 0 1px var(--tone-error-border);
+}
 .cal-mcell:hover {
   background: var(--surface-hover);
+}
+.cal-mcell.is-absent:hover,
+.cal-mcell.is-today.is-absent:hover {
+  background: var(--tone-error-bg);
 }
 .cal-pill {
   display: block;
@@ -4024,6 +4499,9 @@ html::-webkit-scrollbar-thumb:hover,
 .rail-btn:nth-child(6) {
   animation-delay: 0.3s;
 }
+.rail-btn:nth-child(7) {
+  animation-delay: 0.35s;
+}
 
 /* Logo, then nav items slide in from the left */
 .shell-brand {
@@ -4077,6 +4555,19 @@ html::-webkit-scrollbar-thumb:hover,
 /* Page content fades up (runs again on every page) */
 .shell-content > * {
   animation: shell-fade-up 0.45s ease-out 0.3s both;
+}
+/* Leads must not transform: that box would trap the fixed Add lead button
+   at the bottom of a long board. Opacity does not create a containing block. */
+@keyframes lead-page-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.shell-content > .lead-page {
+  animation: lead-page-fade 0.45s ease-out 0.3s both;
 }
 
 /* Stat card sparkline draws in, then its area fades in */
@@ -4222,6 +4713,10 @@ html::-webkit-scrollbar-thumb:hover,
 
   .shell-content:has(.cal) {
     overflow: auto;
+  }
+  .cal-page {
+    flex: none;
+    min-height: auto;
   }
   .cal {
     grid-template-columns: 1fr;
@@ -4444,6 +4939,7 @@ html::-webkit-scrollbar-thumb:hover,
   .nav-subicon,
   .round-btn,
   .shell-user,
+  .shell-account-item,
   .shell-search-filter,
   .shell-search input,
   .shell-sidebar,
