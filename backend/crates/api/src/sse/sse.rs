@@ -4,8 +4,11 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
     extract::State,
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
-    response::sse::{Event, KeepAlive, Sse},
+    http::{header, header::AUTHORIZATION, HeaderMap, HeaderName, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse,
+    },
     routing::get,
     Router,
 };
@@ -59,7 +62,7 @@ pub fn routes() -> Router<Arc<ApiState>> {
 async fn events(
     State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
-) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>>, StatusCode> {
+) -> Result<impl IntoResponse, StatusCode> {
     let Some(token) = bearer(&headers) else {
         return Err(StatusCode::UNAUTHORIZED);
     };
@@ -71,9 +74,16 @@ async fn events(
         let Ok(payload) = item else {
             return None;
         };
-        Some(Ok(Event::default().event("refresh").data(payload)))
+        Some(Ok::<_, Infallible>(Event::default().event("refresh").data(payload)))
     });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new()))
+    let body = Sse::new(stream).keep_alive(KeepAlive::new());
+    Ok((
+        [
+            (header::CACHE_CONTROL, "no-cache"),
+            (HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
+        body,
+    ))
 }
 
 pub(crate) async fn publish_refresh(redis: &ConnectionManager) {

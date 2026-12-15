@@ -1,8 +1,9 @@
 //! Server-sent lead refresh and the notification socket.
 
 use dioxus::prelude::*;
-use futures::channel::oneshot;
-use gloo_timers::callback::Timeout;
+use futures::channel::{mpsc, oneshot};
+use futures::future::{select, Either};
+use futures::StreamExt;
 use gloo_timers::future::TimeoutFuture;
 use serde::Deserialize;
 use wasm_bindgen::prelude::Closure;
@@ -74,13 +75,7 @@ async fn event_loop(token: String, mine: u64, generation: Signal<u64>, mut refre
         if *generation.peek() != mine {
             return;
         }
-        let stayed = read_events(&token, || {
-            let mut refresh = refresh;
-            later(move || {
-                refresh.with_mut(|tick| *tick = tick.saturating_add(1));
-            });
-        })
-        .await;
+        let stayed = read_events(&token, &mut refresh).await;
         if *generation.peek() != mine {
             return;
         }
@@ -110,7 +105,7 @@ async fn socket_loop(
     }
 }
 
-async fn read_events(token: &str, mut on_leads: impl FnMut()) -> bool {
+async fn read_events(token: &str, refresh: &mut Signal<u32>) -> bool {
     let Some(reader) = open_event_stream(token).await else {
         return false;
     };
@@ -135,7 +130,7 @@ async fn read_events(token: &str, mut on_leads: impl FnMut()) -> bool {
         buf.push_str(&String::from_utf8_lossy(&raw));
         for (event, data) in take_events(&mut buf) {
             if event == "refresh" && resource_is_leads(&data) {
-                on_leads();
+                refresh.with_mut(|tick| *tick = tick.saturating_add(1));
             }
         }
     }
@@ -206,6 +201,7 @@ async fn read_socket(
         return false;
     };
     let (sender, receiver) = oneshot::channel::<()>();
+    let (messages, mut incoming) = mpsc::unbounded::<String>();
     let mut sender = Some(sender);
     let on_close = Closure::wrap(Box::new(move || {
         if let Some(sender) = sender.take() {
@@ -217,12 +213,22 @@ async fn read_socket(
         let Some(text) = event.data().as_string() else {
             return;
         };
-        let notes = notes;
-        let toasts = toasts;
-        later(move || apply_message(&text, notes, toasts));
+        let _ = messages.unbounded_send(text);
     }) as Box<dyn FnMut(MessageEvent)>);
     socket.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
-    let _ = receiver.await;
+    let mut close = receiver;
+    loop {
+        let next = incoming.next();
+        futures::pin_mut!(next);
+        match select(close, next).await {
+            Either::Left(_) => break,
+            Either::Right((Some(text), pending_close)) => {
+                close = pending_close;
+                apply_message(&text, notes, toasts);
+            }
+            Either::Right((None, _)) => break,
+        }
+    }
     socket.set_onmessage(None);
     socket.set_onclose(None);
     let _ = socket.close();
@@ -271,11 +277,6 @@ fn apply_message(text: &str, mut notes: Signal<Vec<LiveNote>>, mut toasts: Signa
             toasts.with_mut(|rows| rows.retain(|row| row.id != toast_id));
         });
     }
-}
-
-/// Runs after the current Dioxus turn so a live message cannot re-enter the runtime.
-fn later(update: impl FnOnce() + 'static) {
-    Timeout::new(0, update).forget();
 }
 
 fn socket_url(path: &str) -> String {
