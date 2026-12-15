@@ -9,6 +9,7 @@ pub mod funnel_chart;
 pub mod hyperlink;
 pub mod icons;
 pub mod layout;
+pub mod lead_board;
 pub mod lead_conversions;
 pub mod line_chart;
 pub mod needs_attention;

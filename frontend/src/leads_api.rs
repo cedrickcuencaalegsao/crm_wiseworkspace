@@ -1,0 +1,284 @@
+//! Lead reads from `leadBoard`, and lead writes through `/api/leads`.
+
+use dioxus::prelude::*;
+use serde::Deserialize;
+
+/// Bumped after a lead is created, moved, or deleted so the shell refetches the count.
+#[derive(Clone, Copy)]
+pub struct NewLeadRefresh {
+    tick: Signal<u32>,
+}
+
+impl NewLeadRefresh {
+    pub fn bump(self) {
+        let mut tick = self.tick;
+        tick.with_mut(|tick| *tick = tick.saturating_add(1));
+    }
+
+    /// Current refresh generation. Reading it subscribes the caller.
+    pub fn generation(self) -> u32 {
+        (self.tick)()
+    }
+}
+
+pub fn provide_new_lead_refresh(tick: Signal<u32>) {
+    use_context_provider(|| NewLeadRefresh { tick });
+}
+
+pub fn use_new_lead_refresh() -> NewLeadRefresh {
+    use_context()
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardLead {
+    pub id: String,
+    pub lead_no: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub phone: String,
+    pub source: String,
+    pub stage: String,
+    pub is_fsw: bool,
+    pub score: i32,
+    #[serde(default)]
+    pub assigned_to: String,
+    #[serde(default)]
+    pub assignee_name: String,
+    pub created_on: String,
+}
+
+impl BoardLead {
+    pub fn name(&self) -> String {
+        format!("{} {}", self.first_name, self.last_name)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct LeadRecord {
+    pub id: String,
+    pub lead_no: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub phone: String,
+    pub source: String,
+    pub stage: String,
+    pub is_fsw: bool,
+    pub score: i32,
+    #[serde(default)]
+    pub assigned_to: Option<String>,
+    #[serde(default)]
+    pub assignee_name: String,
+    pub created_at: String,
+}
+
+impl LeadRecord {
+    pub fn name(&self) -> String {
+        format!("{} {}", self.first_name, self.last_name)
+    }
+}
+
+pub struct ApiFailure {
+    pub status: u16,
+    pub message: String,
+}
+
+pub const SOURCES: &[&str] = &[
+    "Facebook",
+    "Walk-in",
+    "Education fair",
+    "Referral",
+    "Website",
+    "TikTok",
+    "Partner school",
+    "Seminar",
+];
+
+const BOARD_QUERY: &str = "query { leadBoard { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdOn } }";
+const COUNT_QUERY: &str = "query { newLeadCount }";
+
+pub fn source_options() -> Vec<(String, String)> {
+    SOURCES
+        .iter()
+        .map(|name| ((*name).to_owned(), (*name).to_owned()))
+        .collect()
+}
+
+/// True when `value` is a staff UUID the lead API will accept.
+pub fn is_staff_id(value: &str) -> bool {
+    let mut groups = value.trim().split('-');
+    for width in [8, 4, 4, 4, 12] {
+        let Some(group) = groups.next() else {
+            return false;
+        };
+        if group.len() != width || !group.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return false;
+        }
+    }
+    groups.next().is_none()
+}
+
+pub async fn fetch_board(token: &str) -> Result<Vec<BoardLead>, String> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/graphql"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "query": BOARD_QUERY }))
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "The lead board could not be read.".to_owned())?;
+    if let Some(message) = body
+        .get("errors")
+        .and_then(|errors| errors.as_array())
+        .and_then(|errors| errors.first())
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+    {
+        return Err(message.to_owned());
+    }
+    let rows = body
+        .get("data")
+        .and_then(|data| data.get("leadBoard"))
+        .cloned()
+        .ok_or_else(|| "The lead board could not be read.".to_owned())?;
+    serde_json::from_value(rows).map_err(|_| "The lead board could not be read.".to_owned())
+}
+
+pub async fn fetch_new_lead_count(token: &str) -> Result<u32, String> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/graphql"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "query": COUNT_QUERY }))
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "The new-lead count could not be read.".to_owned())?;
+    if let Some(message) = body
+        .get("errors")
+        .and_then(|errors| errors.as_array())
+        .and_then(|errors| errors.first())
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+    {
+        return Err(message.to_owned());
+    }
+    let count = body
+        .get("data")
+        .and_then(|data| data.get("newLeadCount"))
+        .and_then(|count| count.as_i64())
+        .ok_or_else(|| "The new-lead count could not be read.".to_owned())?;
+    Ok(u32::try_from(count).unwrap_or(0))
+}
+
+pub async fn create_lead(token: &str, body: serde_json::Value) -> Result<LeadRecord, ApiFailure> {
+    send(reqwest::Method::POST, token, "/api/leads", Some(body)).await
+}
+
+pub async fn get_lead(token: &str, id: &str) -> Result<LeadRecord, ApiFailure> {
+    send(
+        reqwest::Method::GET,
+        token,
+        &format!("/api/leads/{id}"),
+        None,
+    )
+    .await
+}
+
+pub async fn patch_lead(
+    token: &str,
+    id: &str,
+    body: serde_json::Value,
+) -> Result<LeadRecord, ApiFailure> {
+    send(
+        reqwest::Method::PATCH,
+        token,
+        &format!("/api/leads/{id}"),
+        Some(body),
+    )
+    .await
+}
+
+pub async fn delete_lead(token: &str, id: &str) -> Result<(), ApiFailure> {
+    let response = reqwest::Client::new()
+        .delete(crate::api_url(&format!("/api/leads/{id}")))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| unreachable_failure())?;
+    if response.status().is_success() {
+        return Ok(());
+    }
+    Err(failure_from(response).await)
+}
+
+async fn send(
+    method: reqwest::Method,
+    token: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<LeadRecord, ApiFailure> {
+    let request = reqwest::Client::new()
+        .request(method, crate::api_url(path))
+        .bearer_auth(token);
+    let request = if let Some(body) = body {
+        request.json(&body)
+    } else {
+        request
+    };
+    let response = request.send().await.map_err(|_| unreachable_failure())?;
+    if !response.status().is_success() {
+        return Err(failure_from(response).await);
+    }
+    response.json().await.map_err(|_| ApiFailure {
+        status: 500,
+        message: "The lead could not be read.".to_owned(),
+    })
+}
+
+async fn failure_from(response: reqwest::Response) -> ApiFailure {
+    let status = response.status().as_u16();
+    let message = response
+        .json::<ErrorBody>()
+        .await
+        .map(|body| body.message)
+        .unwrap_or_else(|_| fallback(status));
+    ApiFailure { status, message }
+}
+
+fn unreachable_failure() -> ApiFailure {
+    ApiFailure {
+        status: 0,
+        message: "Can't reach the server. Please try again.".to_owned(),
+    }
+}
+
+fn fallback(status: u16) -> String {
+    match status {
+        401 => "Sign in to continue.".to_owned(),
+        403 => "You cannot change leads.".to_owned(),
+        404 => "Lead not found.".to_owned(),
+        409 => "Possible duplicate.".to_owned(),
+        _ => "Something went wrong.".to_owned(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ErrorBody {
+    #[serde(default)]
+    message: String,
+}

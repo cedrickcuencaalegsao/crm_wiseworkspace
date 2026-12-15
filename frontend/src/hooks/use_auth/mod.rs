@@ -1,10 +1,18 @@
 use dioxus::prelude::*;
+use gloo_timers::future::TimeoutFuture;
 use serde::{Deserialize, Serialize};
+use wasm_bindgen::JsCast;
 
 use crate::access::Access;
 use crate::routes::Route;
 
-const SESSION_KEY: &str = "wise.session";
+const ACTIVE_KEY: &str = "wise.active";
+const LEGACY_SESSION_KEY: &str = "wise.session";
+const LEGACY_WORKSPACE_KEY: &str = "wise.workspace";
+/// Refresh this long before the access token expires.
+const REFRESH_SKEW_MS: i64 = 30_000;
+/// Retry a refresh that failed because the server could not be reached.
+const REFRESH_RETRY_MS: u32 = 15_000;
 
 /// Tokens and profile from `POST /api/auth/login`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -14,6 +22,9 @@ pub struct Session {
     pub expires_in: i64,
     pub refresh_token: String,
     pub staff: StaffProfile,
+    /// Unix time in milliseconds when `access_token` expires. Missing on older saved sessions.
+    #[serde(default)]
+    pub expires_at: i64,
 }
 
 impl Session {
@@ -44,6 +55,14 @@ pub struct Assignment {
     pub department_id: String,
     pub branch_id: String,
     pub is_primary: bool,
+}
+
+/// Portal account remembered in this tab. The client door is still mocked, so this
+/// holds the email only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientSession {
+    pub id: String,
+    pub email: String,
 }
 
 #[derive(Clone, Debug)]
@@ -77,17 +96,80 @@ struct ErrorBody {
     message: String,
 }
 
+/// Tagged slot so a client record cannot be read as a staff session.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind")]
+enum StoredAccount {
+    #[serde(rename = "staff")]
+    Staff { session: Session },
+    #[serde(rename = "client")]
+    Client { email: String },
+}
+
+struct LoadedAccount {
+    session: Option<Session>,
+    client: Option<ClientSession>,
+}
+
+/// Whether a staff session is ready for the dashboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AuthStatus {
+    /// A stored access token is expired and a refresh is in flight.
+    Restoring,
+    /// A staff access token is current.
+    SignedIn,
+    /// No staff session. A client portal record may still be present.
+    SignedOut,
+}
+
+/// Why `POST /api/auth/refresh` did not return a session.
+enum RefreshFailure {
+    /// The server rejected the refresh token.
+    Rejected,
+    /// No response, or a response that is not a rejection.
+    Unreachable,
+}
+
 /// Handle to the signed-in session. `App` provides it; pages get it with `use_auth()`.
 #[derive(Clone, Copy)]
 pub struct Auth {
     session: Signal<Option<Session>>,
+    client: Signal<Option<ClientSession>>,
+    status: Signal<AuthStatus>,
+    /// Bumped whenever a refresh is scheduled or the session is cleared.
+    refresh_gen: Signal<u64>,
+    /// The boot refresh is armed once, even if `App` renders again.
+    booted: Signal<bool>,
 }
 
 /// Load any session already in this tab and share it with every page below.
 pub fn use_auth_provider() -> Auth {
-    use_context_provider(|| Auth {
-        session: Signal::new(load_session()),
-    })
+    let loaded = load_account();
+    let expired = loaded.session.as_ref().is_some_and(access_token_expired);
+    let initial = if expired {
+        AuthStatus::Restoring
+    } else if loaded.session.is_some() {
+        AuthStatus::SignedIn
+    } else {
+        AuthStatus::SignedOut
+    };
+    let pending = loaded.session.clone();
+    let auth = use_context_provider(|| Auth {
+        session: Signal::new(loaded.session),
+        client: Signal::new(loaded.client),
+        status: Signal::new(initial),
+        refresh_gen: Signal::new(0),
+        booted: Signal::new(false),
+    });
+    let already_booted = *auth.booted.peek();
+    if !already_booted {
+        let mut booted = auth.booted;
+        booted.set(true);
+        if let Some(session) = pending {
+            auth.arm_refresh(session);
+        }
+    }
+    auth
 }
 
 /// Get the auth handle from a page rendered under `use_auth_provider()`.
@@ -95,10 +177,33 @@ pub fn use_auth() -> Auth {
     use_context::<Auth>()
 }
 
+/// `wise.workspace.{user_id}` for the signed-in person.
+pub fn workspace_storage_key(user_id: &str) -> String {
+    format!("wise.workspace.{user_id}")
+}
+
 impl Auth {
-    /// The session stored for this tab, if someone is signed in.
+    /// The staff session stored for this tab, if a workspace account is signed in.
     pub fn session(&self) -> Option<Session> {
         self.session.read().clone()
+    }
+
+    /// The portal session stored for this tab, if a client is signed in.
+    pub fn client(&self) -> Option<ClientSession> {
+        self.client.read().clone()
+    }
+
+    /// Staff session state. `Restoring` means the shell must stay blank.
+    pub fn status(&self) -> AuthStatus {
+        *self.status.read()
+    }
+
+    /// Storage id of whoever is signed in: `staff:{id}` or `client:{email}`.
+    pub fn user_id(&self) -> Option<String> {
+        if let Some(session) = self.session.read().as_ref() {
+            return Some(staff_user_id(&session.staff.id));
+        }
+        self.client.read().as_ref().map(|client| client.id.clone())
     }
 
     /// Post email and password to `POST /api/auth/login` and keep the session.
@@ -107,11 +212,106 @@ impl Auth {
     /// (`Session::home`). When this returns invalid credentials, the sign-in
     /// doors try the client portal.
     pub async fn sign_in(&self, email: String, password: String) -> Result<Session, AuthError> {
-        let session = post_login(email, password).await?;
-        store_session(&session);
+        let mut session = post_login(email, password).await?;
+        crate::state::idb::allow();
+        stamp_expiry(&mut session);
+        let id = staff_user_id(&session.staff.id);
+        store_account(
+            &id,
+            &StoredAccount::Staff {
+                session: session.clone(),
+            },
+        );
+        set_active(&id);
+        let mut client = self.client;
+        client.set(None);
         let mut slot = self.session;
         slot.set(Some(session.clone()));
+        let mut status = self.status;
+        status.set(AuthStatus::SignedIn);
+        self.arm_refresh(session.clone());
         Ok(session)
+    }
+
+    /// Remember a client portal sign-in in this tab. The server door is still mocked.
+    pub fn sign_in_client(&self, email: String) {
+        let email = email.trim().to_lowercase();
+        if email.is_empty() {
+            return;
+        }
+        let id = client_user_id(&email);
+        store_account(
+            &id,
+            &StoredAccount::Client {
+                email: email.clone(),
+            },
+        );
+        set_active(&id);
+        self.cancel_refresh();
+        let mut slot = self.session;
+        slot.set(None);
+        let mut client = self.client;
+        client.set(Some(ClientSession { id, email }));
+        let mut status = self.status;
+        status.set(AuthStatus::SignedOut);
+    }
+
+    /// Drop this person's session and sign them out.
+    ///
+    /// A staff refresh token is revoked on the server. IndexedDB, sessionStorage,
+    /// localStorage, and page cookies are cleared even when that request fails.
+    /// A client portal sign-in has nothing to revoke.
+    pub fn sign_out(&self) {
+        let refresh = self
+            .session
+            .read()
+            .as_ref()
+            .map(|session| session.refresh_token.clone())
+            .filter(|token| !token.is_empty());
+        if let Some(refresh_token) = refresh {
+            spawn(async move {
+                let _ = post_logout(&refresh_token).await;
+            });
+        }
+        self.clear_local();
+    }
+
+    fn clear_local(&self) {
+        crate::state::idb::block();
+        clear_web_storage();
+        clear_cookies();
+        self.cancel_refresh();
+        let mut slot = self.session;
+        slot.set(None);
+        let mut client = self.client;
+        client.set(None);
+        let mut status = self.status;
+        status.set(AuthStatus::SignedOut);
+        spawn(async {
+            crate::state::idb::clear().await;
+        });
+    }
+
+    /// Schedule a refresh for `session`, or run one now when the access token is due.
+    fn arm_refresh(&self, session: Session) {
+        let generation = self.cancel_refresh();
+        let auth = *self;
+        let delay = refresh_delay_ms(&session);
+        let refresh_token = session.refresh_token;
+        spawn(async move {
+            if delay > 0 {
+                TimeoutFuture::new(delay).await;
+            }
+            refresh_if_current(auth, refresh_token, generation).await;
+        });
+    }
+
+    /// Invalidate any refresh that has not finished yet. Returns the new generation.
+    fn cancel_refresh(&self) -> u64 {
+        let next = self.refresh_gen.peek().saturating_add(1);
+        let mut gen = self.refresh_gen;
+        gen.set(next);
+        next
     }
 }
 
@@ -149,6 +349,127 @@ async fn post_login(email: String, password: String) -> Result<Session, AuthErro
     Err(AuthError::Rejected { message })
 }
 
+async fn post_refresh(refresh_token: &str) -> Result<Session, RefreshFailure> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/auth/refresh"))
+        .json(&serde_json::json!({ "refresh_token": refresh_token }))
+        .send()
+        .await
+        .map_err(|_| RefreshFailure::Unreachable)?;
+    let status = response.status();
+    if status.as_u16() == 401 || status.as_u16() == 403 {
+        return Err(RefreshFailure::Rejected);
+    }
+    if !status.is_success() {
+        return Err(RefreshFailure::Unreachable);
+    }
+    response
+        .json::<Session>()
+        .await
+        .map_err(|_| RefreshFailure::Unreachable)
+}
+
+async fn post_logout(refresh_token: &str) -> Result<(), ()> {
+    reqwest::Client::new()
+        .post(crate::api_url("/api/auth/logout"))
+        .json(&serde_json::json!({ "refresh_token": refresh_token }))
+        .send()
+        .await
+        .map(|_| ())
+        .map_err(|_| ())
+}
+
+async fn refresh_if_current(auth: Auth, refresh_token: String, generation: u64) {
+    if !generation_is(auth, generation) || !session_is(auth, &refresh_token) {
+        return;
+    }
+    match post_refresh(&refresh_token).await {
+        Ok(mut session) => {
+            if !generation_is(auth, generation) || !session_is(auth, &refresh_token) {
+                return;
+            }
+            crate::state::idb::allow();
+            stamp_expiry(&mut session);
+            let id = staff_user_id(&session.staff.id);
+            store_account(
+                &id,
+                &StoredAccount::Staff {
+                    session: session.clone(),
+                },
+            );
+            set_active(&id);
+            let mut slot = auth.session;
+            slot.set(Some(session.clone()));
+            let mut status = auth.status;
+            status.set(AuthStatus::SignedIn);
+            auth.arm_refresh(session);
+        }
+        Err(RefreshFailure::Rejected) => {
+            logout_if_current(auth, &refresh_token, generation);
+        }
+        Err(RefreshFailure::Unreachable) => {
+            if !generation_is(auth, generation) || !session_is(auth, &refresh_token) {
+                return;
+            }
+            let expired = auth
+                .session
+                .peek()
+                .as_ref()
+                .is_some_and(access_token_expired);
+            if expired {
+                logout_if_current(auth, &refresh_token, generation);
+                return;
+            }
+            let refresh_token = refresh_token.clone();
+            spawn(async move {
+                TimeoutFuture::new(REFRESH_RETRY_MS).await;
+                refresh_if_current(auth, refresh_token, generation).await;
+            });
+        }
+    }
+}
+
+fn logout_if_current(auth: Auth, refresh_token: &str, generation: u64) {
+    if generation_is(auth, generation) && session_is(auth, refresh_token) {
+        auth.clear_local();
+    }
+}
+
+fn generation_is(auth: Auth, generation: u64) -> bool {
+    *auth.refresh_gen.peek() == generation
+}
+
+fn session_is(auth: Auth, refresh_token: &str) -> bool {
+    auth.session
+        .peek()
+        .as_ref()
+        .is_some_and(|current| current.refresh_token == refresh_token)
+}
+
+fn access_token_expired(session: &Session) -> bool {
+    session.expires_at == 0 || session.expires_at <= now_ms()
+}
+
+fn refresh_delay_ms(session: &Session) -> u32 {
+    let remaining = session
+        .expires_at
+        .saturating_sub(now_ms())
+        .saturating_sub(REFRESH_SKEW_MS);
+    if remaining <= 0 {
+        0
+    } else {
+        u32::try_from(remaining).unwrap_or(u32::MAX)
+    }
+}
+
+fn stamp_expiry(session: &mut Session) {
+    session.expires_at = now_ms().saturating_add(session.expires_in.saturating_mul(1000));
+}
+
+fn now_ms() -> i64 {
+    js_sys::Date::now() as i64
+}
+
 fn fallback_message(status: reqwest::StatusCode) -> String {
     if status.as_u16() == 401 {
         "Invalid email or password.".to_owned()
@@ -157,20 +478,140 @@ fn fallback_message(status: reqwest::StatusCode) -> String {
     }
 }
 
+fn staff_user_id(staff_id: &str) -> String {
+    format!("staff:{staff_id}")
+}
+
+fn client_user_id(email: &str) -> String {
+    format!("client:{}", email.trim().to_lowercase())
+}
+
+fn session_storage_key(user_id: &str) -> String {
+    format!("wise.session.{user_id}")
+}
+
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok()?
 }
 
-fn load_session() -> Option<Session> {
-    let raw = storage()?.get_item(SESSION_KEY).ok()??;
-    serde_json::from_str(&raw).ok()
+fn clear_web_storage() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    if let Ok(Some(storage)) = window.session_storage() {
+        let _ = storage.clear();
+    }
+    if let Ok(Some(storage)) = window.local_storage() {
+        let _ = storage.clear();
+    }
 }
 
-fn store_session(session: &Session) {
+fn clear_cookies() {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Ok(document) = document.dyn_into::<web_sys::HtmlDocument>() else {
+        return;
+    };
+    let Ok(cookie) = document.cookie() else {
+        return;
+    };
+    for part in cookie.split(';') {
+        let name = part.split('=').next().unwrap_or("").trim();
+        if name.is_empty() {
+            continue;
+        }
+        let _ = document.set_cookie(&format!(
+            "{name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"
+        ));
+    }
+}
+
+fn load_account() -> LoadedAccount {
+    migrate_legacy();
+    let Some(storage) = storage() else {
+        return LoadedAccount {
+            session: None,
+            client: None,
+        };
+    };
+    let Ok(Some(active)) = storage.get_item(ACTIVE_KEY) else {
+        return LoadedAccount {
+            session: None,
+            client: None,
+        };
+    };
+    let Ok(Some(raw)) = storage.get_item(&session_storage_key(&active)) else {
+        return LoadedAccount {
+            session: None,
+            client: None,
+        };
+    };
+    match serde_json::from_str::<StoredAccount>(&raw) {
+        Ok(StoredAccount::Staff { session }) => LoadedAccount {
+            session: Some(session),
+            client: None,
+        },
+        Ok(StoredAccount::Client { email }) => LoadedAccount {
+            session: None,
+            client: Some(ClientSession { id: active, email }),
+        },
+        Err(_) => LoadedAccount {
+            session: None,
+            client: None,
+        },
+    }
+}
+
+/// Move the old single-key session and workspace under `staff:{id}`.
+fn migrate_legacy() {
     let Some(storage) = storage() else {
         return;
     };
-    if let Ok(raw) = serde_json::to_string(session) {
-        let _ = storage.set_item(SESSION_KEY, &raw);
+    let Ok(Some(raw)) = storage.get_item(LEGACY_SESSION_KEY) else {
+        return;
+    };
+    let Ok(session) = serde_json::from_str::<Session>(&raw) else {
+        let _ = storage.remove_item(LEGACY_SESSION_KEY);
+        return;
+    };
+    let id = staff_user_id(&session.staff.id);
+    let session_key = session_storage_key(&id);
+    let missing_session = storage.get_item(&session_key).ok().flatten().is_none();
+    if missing_session {
+        if let Ok(tagged) = serde_json::to_string(&StoredAccount::Staff { session }) {
+            if storage.set_item(&session_key, &tagged).is_err() {
+                return;
+            }
+        } else {
+            return;
+        }
+    }
+    let workspace_key = workspace_storage_key(&id);
+    if let Ok(Some(workspace)) = storage.get_item(LEGACY_WORKSPACE_KEY) {
+        let missing_workspace = storage.get_item(&workspace_key).ok().flatten().is_none();
+        if missing_workspace && storage.set_item(&workspace_key, &workspace).is_err() {
+            return;
+        }
+        let _ = storage.remove_item(LEGACY_WORKSPACE_KEY);
+    }
+    if storage.get_item(ACTIVE_KEY).ok().flatten().is_none() {
+        let _ = storage.set_item(ACTIVE_KEY, &id);
+    }
+    let _ = storage.remove_item(LEGACY_SESSION_KEY);
+}
+
+fn store_account(user_id: &str, account: &StoredAccount) {
+    let Some(storage) = storage() else {
+        return;
+    };
+    if let Ok(raw) = serde_json::to_string(account) {
+        let _ = storage.set_item(&session_storage_key(user_id), &raw);
+    }
+}
+
+fn set_active(user_id: &str) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(ACTIVE_KEY, user_id);
     }
 }

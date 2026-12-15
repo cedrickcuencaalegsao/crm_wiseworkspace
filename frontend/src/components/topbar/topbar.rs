@@ -1,6 +1,8 @@
 use dioxus::prelude::*;
 
 use crate::components::icons::{self, Icon};
+use crate::hooks::use_auth::{use_auth, Session};
+use crate::routes::Route;
 
 /// Placeholder until the session gives us the real user's initials.
 const USER_INITIALS: &str = "CA";
@@ -8,8 +10,6 @@ const USER_INITIALS: &str = "CA";
 const USER_NAME: &str = "Cedrick";
 /// Placeholder until the session gives us the real user's role.
 const USER_ROLE: &str = "Admin";
-/// Placeholder until there is a notifications API: true shows the unread dot on the bell.
-const HAS_UNREAD: bool = true;
 /// Placeholder: the period the dashboard numbers cover. Display only for now.
 const DATE_RANGE: &str = "Jan 1 - Dec 31, 2026";
 
@@ -17,17 +17,39 @@ const DATE_RANGE: &str = "Jan 1 - Dec 31, 2026";
 /// the light content panel: hamburger (small screens), search, date range, bell,
 /// messages, help and the user block.
 ///
-/// Only the hamburger does something today (it opens the sidebar drawer through
-/// `on_menu`). Search, filter, date range, bell, messages, help and the user block
-/// are still display only. Styles are in design.css (.shell-topbar and friends).
+/// The hamburger opens the sidebar drawer through `on_menu`. The bell opens
+/// notifications. The user chip opens an account menu: My profile is a
+/// placeholder, and Log out signs out. Search, filter, date range, messages,
+/// and help are still display only. Styles are in design.css (.shell-topbar
+/// and friends).
 #[component]
 pub fn Topbar(
     /// True while the sidebar drawer is open (small screens); used for aria-expanded.
     #[props(default)]
     drawer_open: bool,
+    /// True when the signed-in person has an unread notification.
+    #[props(default)]
+    has_unread: bool,
     /// Called when the hamburger is pressed.
     on_menu: EventHandler<()>,
 ) -> Element {
+    let auth = use_auth();
+    let nav = navigator();
+    let mut menu_open = use_signal(|| false);
+    let profile = auth.session().map(|session| account_label(&session));
+    let name = profile
+        .as_ref()
+        .map(|label| label.name.clone())
+        .unwrap_or_else(|| USER_NAME.to_owned());
+    let role = profile
+        .as_ref()
+        .map(|label| label.role.clone())
+        .unwrap_or_else(|| USER_ROLE.to_owned());
+    let initials = profile
+        .as_ref()
+        .map(|label| label.initials.clone())
+        .unwrap_or_else(|| USER_INITIALS.to_owned());
+
     rsx! {
         header { class: "shell-topbar",
             button {
@@ -69,9 +91,12 @@ pub fn Topbar(
                     r#type: "button",
                     class: "round-btn shell-bell",
                     title: "Notifications",
-                    "aria-label": if HAS_UNREAD { "Notifications, you have unread notifications" } else { "Notifications" },
+                    "aria-label": if has_unread { "Notifications, you have unread notifications" } else { "Notifications" },
+                    onclick: move |_| {
+                        nav.push(Route::Notifications {});
+                    },
                     Icon { svg: icons::BELL, size: 18 }
-                    if HAS_UNREAD {
+                    if has_unread {
                         span { class: "shell-bell-dot", "aria-hidden": "true" }
                     }
                 }
@@ -89,19 +114,100 @@ pub fn Topbar(
                     "aria-label": "Help",
                     Icon { svg: icons::CIRCLE_HELP, size: 18 }
                 }
-                button {
-                    r#type: "button",
-                    class: "shell-user",
-                    title: "Your account",
-                    "aria-label": "Your account, {USER_NAME}, {USER_ROLE}",
-                    span { class: "shell-user-avatar", "aria-hidden": "true", "{USER_INITIALS}" }
-                    span { class: "shell-user-text",
-                        span { class: "shell-user-name", "{USER_NAME}" }
-                        span { class: "shell-user-role", "{USER_ROLE}" }
+                div { class: "shell-account",
+                    button {
+                        r#type: "button",
+                        class: "shell-user",
+                        title: "Account",
+                        "aria-label": "Account menu, {name}, {role}",
+                        "aria-haspopup": "menu",
+                        "aria-expanded": "{menu_open}",
+                        "aria-controls": "account-menu",
+                        popovertarget: "account-menu",
+                        span { class: "shell-user-avatar", "aria-hidden": "true", "{initials}" }
+                        span { class: "shell-user-text",
+                            span { class: "shell-user-name", "{name}" }
+                            span { class: "shell-user-role", "{role}" }
+                        }
+                        Icon { svg: icons::CHEVRON_DOWN, size: 14 }
                     }
-                    Icon { svg: icons::CHEVRON_DOWN, size: 14 }
+                    div {
+                        id: "account-menu",
+                        class: "shell-account-menu",
+                        popover: "auto",
+                        role: "menu",
+                        "aria-label": "Account",
+                        ontoggle: move |_: ToggleEvent| {
+                            menu_open.set(!menu_open());
+                        },
+                        button {
+                            r#type: "button",
+                            class: "shell-account-item",
+                            role: "menuitem",
+                            popovertarget: "account-menu",
+                            popovertargetaction: "hide",
+                            Icon { svg: icons::USER, size: 16 }
+                            "My profile"
+                        }
+                        button {
+                            r#type: "button",
+                            class: "shell-account-item shell-account-item-danger",
+                            role: "menuitem",
+                            popovertarget: "account-menu",
+                            popovertargetaction: "hide",
+                            onclick: move |_: MouseEvent| {
+                                auth.sign_out();
+                                nav.replace(Route::Landing {});
+                            },
+                            Icon { svg: icons::LOG_OUT, size: 16 }
+                            "Log out"
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+struct AccountLabel {
+    name: String,
+    role: String,
+    initials: String,
+}
+
+fn account_label(session: &Session) -> AccountLabel {
+    let first = session.staff.first_name.trim();
+    let last = session.staff.last_name.trim();
+    let combined = format!("{first} {last}");
+    let name = if combined.trim().is_empty() {
+        session.staff.email.clone()
+    } else {
+        combined.trim().to_owned()
+    };
+    let mut parts = name.split_whitespace();
+    let first_char = parts.next().and_then(|word| word.chars().next());
+    let second_char = parts.next().and_then(|word| word.chars().next());
+    let initials = match (first_char, second_char) {
+        (Some(first), Some(second)) => format!("{first}{second}").to_uppercase(),
+        (Some(first), None) => first.to_uppercase().to_string(),
+        _ => USER_INITIALS.to_owned(),
+    };
+    let role = if session.staff.audience == "admin" {
+        "Admin".to_owned()
+    } else {
+        session
+            .staff
+            .assignments
+            .iter()
+            .find(|assignment| assignment.is_primary)
+            .or_else(|| session.staff.assignments.first())
+            .map(|assignment| assignment.role.replace('_', " "))
+            .filter(|role| !role.is_empty())
+            .unwrap_or_else(|| "Staff".to_owned())
+    };
+    AccountLabel {
+        name,
+        role,
+        initials,
     }
 }

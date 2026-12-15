@@ -275,6 +275,71 @@ pub struct CalendarItem {
     pub kind: String,
 }
 
+/// A case officer marked out for one date. Set by an admin.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Absence {
+    pub officer: String,
+    pub date: String,
+}
+
+const WORK_START: u32 = 8 * 60;
+const WORK_END: u32 = 17 * 60;
+const OPENING: u32 = 30;
+
+fn clock_minutes(hhmm: &str) -> u32 {
+    let mut parts = hhmm.split(':');
+    let hours: u32 = parts
+        .next()
+        .and_then(|part| part.parse().ok())
+        .unwrap_or(0)
+        .min(23);
+    let minutes: u32 = parts
+        .next()
+        .and_then(|part| part.parse().ok())
+        .unwrap_or(0)
+        .min(59);
+    hours * 60 + minutes
+}
+
+/// True when `officer` has no 30-minute opening left between 08:00 and 17:00.
+/// Rows with an empty officer are ignored.
+fn schedule_is_full(items: &[CalendarItem], officer: &str, date: &str) -> bool {
+    if officer.is_empty() {
+        return false;
+    }
+    let mut spans: Vec<(u32, u32)> = items
+        .iter()
+        .filter(|item| item.officer == officer && item.date == date)
+        .filter_map(|item| {
+            let start = clock_minutes(&item.start).max(WORK_START);
+            let end = clock_minutes(&item.end).min(WORK_END);
+            (end > start).then_some((start, end))
+        })
+        .collect();
+    if spans.is_empty() {
+        return false;
+    }
+    spans.sort_by_key(|span| span.0);
+    let mut merged: Vec<(u32, u32)> = Vec::new();
+    for (start, end) in spans {
+        if let Some(last) = merged.last_mut() {
+            if start <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        merged.push((start, end));
+    }
+    let mut cursor = WORK_START;
+    for (start, end) in merged {
+        if start.saturating_sub(cursor) >= OPENING {
+            return false;
+        }
+        cursor = cursor.max(end);
+    }
+    WORK_END.saturating_sub(cursor) < OPENING
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Notification {
     pub id: String,
@@ -413,6 +478,9 @@ pub struct Workspace {
     pub documents: Vec<Document>,
     pub tasks: Vec<Task>,
     pub calendar: Vec<CalendarItem>,
+    /// Case officers marked out. Missing on workspaces saved before absences existed.
+    #[serde(default)]
+    pub absences: Vec<Absence>,
     pub notifications: Vec<Notification>,
     pub threads: Vec<ChatThread>,
     pub staff: Vec<StaffUser>,
@@ -479,6 +547,37 @@ impl Workspace {
         );
     }
 
+    /// True when `officer` has no 30-minute opening left between 08:00 and 17:00.
+    pub fn officer_is_full(&self, officer: &str, date: &str) -> bool {
+        schedule_is_full(&self.calendar, officer, date)
+    }
+
+    pub fn is_absent(&self, officer: &str, date: &str) -> bool {
+        self.absences
+            .iter()
+            .any(|row| row.officer == officer && row.date == date)
+    }
+
+    pub fn mark_absent(&mut self, officer: &str, date: &str) {
+        if officer.is_empty() || date.is_empty() || self.is_absent(officer, date) {
+            return;
+        }
+        self.absences.push(Absence {
+            officer: officer.to_owned(),
+            date: date.to_owned(),
+        });
+        self.audit("changed", &format!("marked {officer} absent on {date}"));
+    }
+
+    pub fn clear_absent(&mut self, officer: &str, date: &str) {
+        let before = self.absences.len();
+        self.absences
+            .retain(|row| row.officer != officer || row.date != date);
+        if self.absences.len() != before {
+            self.audit("changed", &format!("cleared absence for {officer} on {date}"));
+        }
+    }
+
     pub fn staff_name(&self, id: &str) -> String {
         self.staff
             .iter()
@@ -503,7 +602,9 @@ impl Workspace {
     }
 
     pub fn portal_client(&self) -> Option<&Client> {
-        self.clients.iter().find(|client| client.id == PORTAL_CLIENT_ID)
+        self.clients
+            .iter()
+            .find(|client| client.id == PORTAL_CLIENT_ID)
     }
 
     pub fn client_name(&self, id: &str) -> String {
@@ -867,18 +968,15 @@ impl Workspace {
         if item.start >= item.end {
             return Err("The end time must be after the start time.".to_owned());
         }
-        if !item.officer.is_empty() {
-            if let Some(hit) = self.calendar.iter().find(|other| {
+        if !item.officer.is_empty()
+            && self.calendar.iter().any(|other| {
                 other.officer == item.officer
                     && other.date == item.date
                     && item.start < other.end
                     && item.end > other.start
-            }) {
-                let title = hit.title.clone();
-                let start = hit.start.clone();
-                let end = hit.end.clone();
-                return Err(format!("Conflicts with {title} ({start}–{end})."));
-            }
+            })
+        {
+            return Err("That time is already booked.".to_owned());
         }
         self.calendar.insert(0, item);
         self.audit("changed", "booked an appointment");
@@ -1315,5 +1413,58 @@ impl Workspace {
         });
         self.audit("changed", &format!("client message in {thread_id}"));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slot(officer: &str, start: &str, end: &str) -> CalendarItem {
+        CalendarItem {
+            id: format!("{officer}-{start}"),
+            title: "Booked".into(),
+            date: "2026-12-16".into(),
+            start: start.into(),
+            end: end.into(),
+            officer: officer.into(),
+            client_id: String::new(),
+            kind: "team".into(),
+        }
+    }
+
+    #[test]
+    fn an_empty_day_is_open() {
+        assert!(!schedule_is_full(&[], "ST-0003", "2026-12-16"));
+    }
+
+    #[test]
+    fn a_thirty_minute_gap_stays_open() {
+        let items = vec![
+            slot("ST-0003", "08:00", "12:00"),
+            slot("ST-0003", "12:30", "17:00"),
+        ];
+        assert!(!schedule_is_full(&items, "ST-0003", "2026-12-16"));
+    }
+
+    #[test]
+    fn a_covered_day_is_full() {
+        let items = vec![
+            slot("ST-0003", "08:00", "12:00"),
+            slot("ST-0003", "12:20", "17:00"),
+        ];
+        assert!(schedule_is_full(&items, "ST-0003", "2026-12-16"));
+    }
+
+    #[test]
+    fn another_officers_bookings_do_not_count() {
+        let items = vec![slot("ST-0004", "08:00", "17:00")];
+        assert!(!schedule_is_full(&items, "ST-0003", "2026-12-16"));
+    }
+
+    #[test]
+    fn an_empty_officer_is_never_full() {
+        let items = vec![slot("", "08:00", "17:00")];
+        assert!(!schedule_is_full(&items, "", "2026-12-16"));
     }
 }

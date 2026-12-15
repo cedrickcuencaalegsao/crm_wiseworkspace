@@ -1,6 +1,10 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
+use crate::state::{
+    group_items, live_stat, restore_active, restore_order, series_points, use_dashboard, LiveStat,
+};
+
 use crate::components::approvals_by_officer::{ApprovalsByOfficer, OfficerApprovals};
 use crate::components::area_chart::AreaChart;
 use crate::components::bar_chart::BarChart;
@@ -1315,42 +1319,22 @@ fn write_stored(key: &str, value: &str) {
     }
 }
 
-/// The card with this id, if it still exists.
-fn stat_by_id(id: &str) -> Option<&'static StatDef> {
-    STATS
-        .iter()
-        .find(|stat: &&StatDef| -> bool { stat.id == id })
-}
+const CARD_IDS: [&str; 5] = [
+    REVENUE_ID,
+    LEADS_ID,
+    APPLICATIONS_ID,
+    APPROVED_ID,
+    PERFORMANCE_ID,
+];
 
-/// Turns a saved order into a valid one: unknown or repeated ids are dropped,
-/// and cards that are not in the saved order (e.g. newly added cards) go at the end
-/// in their default order. Missing or empty saved data gives the default order.
+/// Turns a saved order into a valid one: unknown or repeated ids are dropped.
 fn normalize_order(saved: Option<&str>) -> Vec<&'static str> {
-    let mut order: Vec<&'static str> = Vec::new();
-    if let Some(text) = saved {
-        for raw in text.split(',') {
-            let id: &str = raw.trim();
-            if let Some(stat) = stat_by_id(id) {
-                if !order.contains(&stat.id) {
-                    order.push(stat.id);
-                }
-            }
-        }
-    }
-    for stat in STATS {
-        if !order.contains(&stat.id) {
-            order.push(stat.id);
-        }
-    }
-    order
+    restore_order(saved, &CARD_IDS)
 }
 
-/// The saved active card if it still exists, otherwise the first card (Total Revenue).
+/// The saved active card if it still exists, otherwise Total Revenue.
 fn initial_active() -> &'static str {
-    read_stored(ACTIVE_KEY)
-        .and_then(|id: String| -> Option<&'static StatDef> { stat_by_id(id.trim()) })
-        .map(|stat: &StatDef| -> &'static str { stat.id })
-        .unwrap_or(STATS[0].id)
+    restore_active(read_stored(ACTIVE_KEY), &CARD_IDS, REVENUE_ID)
 }
 
 /// Moves `from` to the position of `to` (the other cards shift over).
@@ -1450,28 +1434,30 @@ pub fn Dashboard() -> Element {
         write_stored(ACTIVE_KEY, id);
     });
 
-    let cards: Vec<&'static StatDef> = order
+    let dash = use_dashboard("overview");
+    let model = dash.read();
+    let stats = [
+        live_stat(&model, REVENUE_ID, "Total Revenue", icons::CHART_COLUMN, StatAccent::Blue),
+        live_stat(&model, LEADS_ID, "New Leads", icons::USERS, StatAccent::Purple),
+        live_stat(&model, APPLICATIONS_ID, "Active Applications", icons::FILE_TEXT, StatAccent::Orange),
+        live_stat(&model, APPROVED_ID, "Approved Visas", icons::BADGE_CHECK, StatAccent::Teal),
+        live_stat(&model, PERFORMANCE_ID, "System Performance", icons::ACTIVITY, StatAccent::Teal),
+    ];
+    let cards: Vec<LiveStat> = order
         .read()
         .iter()
-        .filter_map(|id: &&'static str| -> Option<&'static StatDef> { stat_by_id(id) })
+        .filter_map(|id| stats.iter().find(|stat| stat.id == *id).cloned())
         .collect();
 
-    // Phone deck: each card with its place in the pile and whether it is the
-    // card that waits off screen (only when some cards are hidden anyway).
     let count: usize = cards.len();
-    let active_index: usize = cards
-        .iter()
-        .position(|stat: &&'static StatDef| -> bool { stat.id == active_id() })
-        .unwrap_or(0);
-    let deck: Vec<(&'static StatDef, usize, bool)> = cards
+    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
-        .map(
-            |(index, stat): (usize, &&'static StatDef)| -> (&'static StatDef, usize, bool) {
-                let pos: usize = deck_position(index, active_index, count);
-                (*stat, pos, count > DECK_VISIBLE && pos == count - 1)
-            },
-        )
+        .map(|(index, stat)| {
+            let pos = deck_position(index, active_index, count);
+            (stat.clone(), pos, count > DECK_VISIBLE && pos == count - 1)
+        })
         .collect();
 
     // While a swipe is in progress the grid tells the CSS which way and how far.
@@ -1493,528 +1479,159 @@ pub fn Dashboard() -> Element {
     let show_approved: bool = active_id() == APPROVED_ID;
     let show_performance: bool = active_id() == PERFORMANCE_ID;
 
-    let labels: Vec<String> = MONTHS
-        .iter()
-        .map(|m: &&str| -> String { m.to_string() })
-        .collect();
-    let full_labels: Vec<String> = MONTHS_FULL
-        .iter()
-        .map(|m: &&str| -> String { m.to_string() })
-        .collect();
-    let totals: Vec<f64> = monthly_totals();
-    let dept_series: Vec<ChartSeries> = DEPARTMENTS
-        .iter()
-        .map(|d: &Department| -> ChartSeries {
-            ChartSeries::new(d.name, d.color, d.monthly.to_vec())
-        })
-        .collect();
-    let total_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Total Revenue",
-        "var(--chart-navy)",
-        totals.clone(),
-    )];
-    let axis_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_compact_currency(v) });
-    let tip_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_currency(v) });
-
-    // Recent Transactions and Top Agents (SAMPLE DATA). Department name and color
-    // come from DEPARTMENTS so they always match the Revenue by Department chart.
-    let transactions: Vec<Transaction> = SAMPLE_TRANSACTIONS
-        .iter()
-        .map(|t: &SampleTransaction| -> Transaction {
-            let d: &Department = &DEPARTMENTS[t.dept];
-            Transaction {
-                client: t.client.to_string(),
-                service: t.service.to_string(),
-                department: d.name.to_string(),
-                department_color: d.color.to_string(),
-                amount: t.amount,
-                date: t.date.to_string(),
-                status: t.status,
-            }
-        })
-        .collect();
-    let agents: Vec<AgentRevenue> = SAMPLE_AGENTS
-        .iter()
-        .map(|a: &SampleAgent| -> AgentRevenue {
-            let d: &Department = &DEPARTMENTS[a.dept];
-            AgentRevenue {
-                name: a.name.to_string(),
-                department: d.name.to_string(),
-                department_color: d.color.to_string(),
-                revenue: a.revenue,
-            }
-        })
-        .collect();
-
-    // New Leads panel (PLACEHOLDER / SAMPLE DATA): one line per lead source and a
-    // funnel of the December leads.
-    let lead_series: Vec<ChartSeries> = LEAD_SOURCES
-        .iter()
-        .map(|s: &LeadSource| -> ChartSeries {
-            ChartSeries::new(s.name, s.color, s.monthly.to_vec())
-        })
-        .collect();
-    let leads_axis_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_compact_number(v) });
-    let leads_tip_format: Callback<f64, String> = Callback::new(|v: f64| -> String {
-        if v.fract() == 0.0 {
-            format!("{:.0}", v)
-        } else {
-            format_compact_number(v)
-        }
-    });
-    let leads_dec_total: f64 = LEAD_SOURCES
-        .iter()
-        .map(|s: &LeadSource| -> f64 { s.monthly[11] })
-        .sum();
-    let top_source: Option<&LeadSource> =
-        LEAD_SOURCES
-            .iter()
-            .max_by(|a: &&LeadSource, b: &&LeadSource| {
-                a.monthly[11]
-                    .partial_cmp(&b.monthly[11])
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let source_footer: String = match top_source {
-        Some(s) if leads_dec_total > 0.0 => format!(
-            "{} leads with {:.0}% of December leads",
-            s.name,
-            s.monthly[11] / leads_dec_total * 100.0
-        ),
+    let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
+    let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
+    let colors = ["var(--chart-blue)", "var(--chart-purple)", "var(--chart-orange)", "var(--chart-teal)", "var(--chart-navy)"];
+    let totals = series_points(&model, "revenue");
+    let methods = group_items(&model, "methods");
+    let dept_series: Vec<ChartSeries> = methods.iter().enumerate().map(|(index, item)| {
+        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
+    }).collect();
+    let total_series = vec![ChartSeries::new("Total Revenue", "var(--chart-navy)", totals.clone())];
+    let axis_format: Callback<f64, String> = Callback::new(|value| format_compact_currency(value));
+    let tip_format: Callback<f64, String> = Callback::new(|value| format_currency(value));
+    let transactions: Vec<Transaction> = model.activity.iter().filter(|row| row.status == "paid" || row.status == "pending" || row.status == "refunded").take(10).map(|row| Transaction {
+        client: row.client.clone(),
+        service: row.service.clone(),
+        department: row.method.clone(),
+        department_color: "var(--chart-blue)".into(),
+        amount: row.amount,
+        date: row.date.clone(),
+        status: match row.status.as_str() { "refunded" => TxStatus::Refunded, "pending" => TxStatus::Pending, _ => TxStatus::Paid },
+    }).collect();
+    let agents: Vec<AgentRevenue> = model.people.iter().filter(|person| person.role == "agent").map(|person| AgentRevenue {
+        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-blue)".into(), revenue: person.amount,
+    }).collect();
+    let sources = group_items(&model, "sources");
+    let lead_series: Vec<ChartSeries> = sources.iter().enumerate().map(|(index, item)| {
+        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
+    }).collect();
+    let leads_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let leads_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let leads_dec_total: f64 = sources.iter().map(|item| item.points.last().copied().unwrap_or(0.0)).sum();
+    let top_source = sources.iter().max_by(|left, right| left.points.last().unwrap_or(&0.0).partial_cmp(right.points.last().unwrap_or(&0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    let source_footer = match top_source {
+        Some(item) if leads_dec_total > 0.0 => format!("{} leads with {:.0}% of this month", item.name, item.points.last().copied().unwrap_or(0.0) / leads_dec_total * 100.0),
         _ => String::new(),
     };
-    let funnel_stages: Vec<FunnelStage> = LEAD_FUNNEL
-        .iter()
-        .map(|s: &LeadFunnelStage| -> FunnelStage {
-            FunnelStage::new(s.name, s.step, s.count, s.color)
-        })
-        .collect();
-    let funnel_new: f64 = LEAD_FUNNEL
-        .first()
-        .map(|s: &LeadFunnelStage| -> f64 { s.count })
-        .unwrap_or(0.0);
-    let funnel_converted: f64 = LEAD_FUNNEL
-        .last()
-        .map(|s: &LeadFunnelStage| -> f64 { s.count })
-        .unwrap_or(0.0);
-    let funnel_footer: String = if funnel_new > 0.0 {
-        format!(
-            "{:.0}% of December leads became clients",
-            funnel_converted / funnel_new * 100.0
-        )
-    } else {
-        String::new()
-    };
-    let funnel_footer_note: String = format!(
-        "Percents of {} new leads",
-        format_compact_number(funnel_new)
-    );
-
-    // Recent Leads and Conversions by Agent (SAMPLE DATA). Source name and color
-    // come from LEAD_SOURCES so they always match the New Leads by Source chart;
-    // department name and color come from DEPARTMENTS like the other agent lists.
-    let leads: Vec<Lead> = SAMPLE_LEADS
-        .iter()
-        .map(|l: &SampleLead| -> Lead {
-            let s: &LeadSource = &LEAD_SOURCES[l.source];
-            Lead {
-                name: l.name.to_string(),
-                interest: l.interest.to_string(),
-                source: s.name.to_string(),
-                source_color: s.color.to_string(),
-                assigned_to: l.agent.to_string(),
-                received: l.received.to_string(),
-                status: l.status,
-            }
-        })
-        .collect();
-    let lead_conversions: Vec<AgentConversions> = SAMPLE_LEAD_CONVERSIONS
-        .iter()
-        .map(|a: &SampleLeadConversions| -> AgentConversions {
-            let d: &Department = &DEPARTMENTS[a.dept];
-            AgentConversions {
-                name: a.name.to_string(),
-                department: d.name.to_string(),
-                department_color: d.color.to_string(),
-                converted_count: a.converted_count,
-            }
-        })
-        .collect();
-
-    // Applications panel (PLACEHOLDER / SAMPLE DATA).
-    let stage_total: f64 = APPLICATION_STAGES
-        .iter()
-        .map(|s: &ApplicationStage| -> f64 { s.count })
-        .sum();
-    let stage_segments: Vec<RadialSegment> = APPLICATION_STAGES
-        .iter()
-        .map(|s: &ApplicationStage| -> RadialSegment {
-            RadialSegment::new(s.full, s.count, s.color)
-        })
-        .collect();
-    let apps_axis_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_compact_number(v) });
-    let apps_tip_format: Callback<f64, String> = Callback::new(|v: f64| -> String {
-        if v.fract() == 0.0 {
-            format!("{:.0}", v)
-        } else {
-            format_compact_number(v)
-        }
-    });
-    let trend_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Active Applications",
-        "var(--chart-orange)",
-        ACTIVE_APPLICATIONS_TREND.to_vec(),
-    )];
-    let top_stage: Option<&ApplicationStage> =
-        APPLICATION_STAGES
-            .iter()
-            .max_by(|a: &&ApplicationStage, b: &&ApplicationStage| {
-                a.count
-                    .partial_cmp(&b.count)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let stage_footer: String = match top_stage {
-        Some(s) if stage_total > 0.0 => format!(
-            "{} holds {:.0}% of active volume",
-            s.full,
-            s.count / stage_total * 100.0
-        ),
-        _ => String::new(),
-    };
-    let stage_footer_note: String = format!(
-        "Percents of {} active applications",
-        format_compact_number(stage_total)
-    );
-    let last_apps: f64 = ACTIVE_APPLICATIONS_TREND.last().copied().unwrap_or(0.0);
-    let prev_apps: f64 = if ACTIVE_APPLICATIONS_TREND.len() >= 2 {
-        ACTIVE_APPLICATIONS_TREND[ACTIVE_APPLICATIONS_TREND.len() - 2]
-    } else {
-        0.0
-    };
-    let apps_change_pct: f64 = if prev_apps > 0.0 {
-        (last_apps / prev_apps - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let apps_trend_footer: String = if apps_change_pct >= 0.0 {
-        format!("Trending up by {apps_change_pct:.1}% this month")
-    } else {
-        format!("Trending down by {:.1}% this month", -apps_change_pct)
-    };
-    let apps_trend_footer_icon: &'static str = if apps_change_pct >= 0.0 {
-        icons::TRENDING_UP
-    } else {
-        icons::TRENDING_DOWN
-    };
-    let attention_items: Vec<AttentionItem> = SAMPLE_ATTENTION
-        .iter()
-        .map(|a: &SampleAttention| -> AttentionItem {
-            AttentionItem {
-                client: a.client.to_string(),
-                visa_type: a.visa_type.to_string(),
-                stage: a.stage.to_string(),
-                days_in_stage: a.days_in_stage,
-                due: a.due.to_string(),
-                priority: a.priority,
-            }
-        })
-        .collect();
-    let officers: Vec<OfficerCaseload> = SAMPLE_OFFICERS
-        .iter()
-        .map(|o: &SampleOfficer| -> OfficerCaseload {
-            let d: &Department = &DEPARTMENTS[o.dept];
-            OfficerCaseload {
-                name: o.name.to_string(),
-                department: d.name.to_string(),
-                department_color: d.color.to_string(),
-                open_count: o.open_count,
-            }
-        })
-        .collect();
-
-    // Approved Visas panel (PLACEHOLDER DATA): one area series per destination country.
-    let approved_series: Vec<ChartSeries> = VISA_COUNTRIES
-        .iter()
-        .map(|c: &VisaCountry| -> ChartSeries {
-            ChartSeries::new(c.name, c.color, c.monthly.to_vec())
-        })
-        .collect();
-    let approved_axis_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_compact_number(v) });
-    let approved_tip_format: Callback<f64, String> = Callback::new(|v: f64| -> String {
-        if v.fract() == 0.0 {
-            format!("{:.0}", v)
-        } else {
-            format_compact_number(v)
-        }
-    });
-    let approved_dec_total: f64 = VISA_COUNTRIES
-        .iter()
-        .map(|c: &VisaCountry| -> f64 { c.monthly[11] })
-        .sum();
-    let approved_nov_total: f64 = VISA_COUNTRIES
-        .iter()
-        .map(|c: &VisaCountry| -> f64 { c.monthly[10] })
-        .sum();
-    let approved_change_pct: f64 = if approved_nov_total > 0.0 {
-        (approved_dec_total / approved_nov_total - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let approved_footer: String = if approved_change_pct >= 0.0 {
-        format!("Trending up by {approved_change_pct:.1}% this month")
-    } else {
-        format!("Trending down by {:.1}% this month", -approved_change_pct)
-    };
-    let approved_footer_icon: &'static str = if approved_change_pct >= 0.0 {
-        icons::TRENDING_UP
-    } else {
-        icons::TRENDING_DOWN
-    };
-    let top_country: Option<&VisaCountry> =
-        VISA_COUNTRIES
-            .iter()
-            .max_by(|a: &&VisaCountry, b: &&VisaCountry| {
-                a.monthly[11]
-                    .partial_cmp(&b.monthly[11])
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let approved_footer_note: String = match top_country {
-        Some(c) if approved_dec_total > 0.0 => format!(
-            "{} leads with {:.0}% of December approvals",
-            c.name,
-            c.monthly[11] / approved_dec_total * 100.0
-        ),
-        _ => "Example numbers, not live data".to_string(),
-    };
-
-    // Grouped bar chart: monthly Approved (sum of countries) vs Applications.
-    let approved_monthly: Vec<f64> = (0..12)
-        .map(|month: usize| -> f64 {
-            VISA_COUNTRIES
-                .iter()
-                .map(|c: &VisaCountry| -> f64 { c.monthly[month] })
-                .sum()
-        })
-        .collect();
-    let bar_series: Vec<ChartSeries> = vec![
-        ChartSeries::new("Approved", "#264dcd", approved_monthly),
-        ChartSeries::new(
-            "Applications",
-            "#ea7a12",
-            ACTIVE_APPLICATIONS_TREND.to_vec(),
-        ),
+    let funnel_order = ["new", "contacted", "qualified", "converted", "lost"];
+    let funnel_rows = group_items(&model, "funnel");
+    let funnel_stages: Vec<FunnelStage> = funnel_order.iter().enumerate().map(|(index, status)| {
+        let value = funnel_rows.iter().find(|item| item.name == *status).map(|item| item.value).unwrap_or(0.0);
+        FunnelStage::new(status, status, value, colors[index])
+    }).collect();
+    let funnel_new = funnel_stages.first().map(|stage| stage.value).unwrap_or(0.0);
+    let funnel_converted = funnel_stages.iter().find(|stage| stage.name == "converted").map(|stage| stage.value).unwrap_or(0.0);
+    let funnel_footer = if funnel_new > 0.0 { format!("{:.0}% of leads converted", funnel_converted / funnel_new * 100.0) } else { String::new() };
+    let funnel_footer_note = format!("Percents of {} leads", format_compact_number(funnel_new));
+    let leads: Vec<Lead> = model.leads.iter().map(|lead| Lead {
+        name: lead.name.clone(), interest: lead.interest.clone(), source: lead.source.clone(), source_color: "var(--chart-purple)".into(), assigned_to: lead.owner.clone(), received: lead.received.clone(),
+        status: match lead.status.as_str() { "contacted" => LeadStatus::Contacted, "qualified" | "converted" => LeadStatus::Qualified, "lost" => LeadStatus::Lost, _ => LeadStatus::New },
+    }).collect();
+    let lead_conversions: Vec<AgentConversions> = model.people.iter().filter(|person| person.role == "converter").map(|person| AgentConversions {
+        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-teal)".into(), converted_count: person.count.max(0) as u32,
+    }).collect();
+    let stages = group_items(&model, "stages");
+    let stage_total: f64 = stages.iter().map(|item| item.value).sum();
+    let stage_segments: Vec<RadialSegment> = stages.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let apps_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let apps_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let app_points = series_points(&model, "applications");
+    let trend_series = vec![ChartSeries::new("Active Applications", "var(--chart-orange)", app_points.clone())];
+    let top_stage = stages.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let stage_footer = match top_stage { Some(item) if stage_total > 0.0 => format!("{} holds {:.0}% of active volume", item.name, item.value / stage_total * 100.0), _ => String::new() };
+    let stage_footer_note = format!("Percents of {} active applications", format_compact_number(stage_total));
+    let last_apps = app_points.last().copied().unwrap_or(0.0);
+    let prev_apps = if app_points.len() >= 2 { app_points[app_points.len() - 2] } else { 0.0 };
+    let apps_change_pct = if prev_apps > 0.0 { (last_apps / prev_apps - 1.0) * 100.0 } else { 0.0 };
+    let apps_trend_footer = if apps_change_pct >= 0.0 { format!("Trending up by {apps_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -apps_change_pct) };
+    let apps_trend_footer_icon: &'static str = if apps_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let attention_items: Vec<AttentionItem> = model.activity.iter().filter(|row| matches!(row.status.as_str(), "overdue" | "due_soon" | "waiting")).map(|row| AttentionItem {
+        client: row.client.clone(), visa_type: row.service.clone(), stage: row.method.clone(), days_in_stage: row.amount.max(0.0) as u32, due: row.date.clone(),
+        priority: match row.status.as_str() { "overdue" => AttentionPriority::Overdue, "due_soon" => AttentionPriority::DueSoon, _ => AttentionPriority::Waiting },
+    }).collect();
+    let officers: Vec<OfficerCaseload> = model.people.iter().filter(|person| person.role == "officer").map(|person| OfficerCaseload {
+        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-orange)".into(), open_count: person.count.max(0) as u32,
+    }).collect();
+    let countries = group_items(&model, "countries");
+    let approved_series: Vec<ChartSeries> = countries.iter().enumerate().map(|(index, item)| {
+        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
+    }).collect();
+    let approved_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let approved_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let visa_points = series_points(&model, "visas");
+    let approved_dec_total = visa_points.last().copied().unwrap_or(0.0);
+    let approved_nov_total = if visa_points.len() >= 2 { visa_points[visa_points.len() - 2] } else { 0.0 };
+    let approved_change_pct = if approved_nov_total > 0.0 { (approved_dec_total / approved_nov_total - 1.0) * 100.0 } else { 0.0 };
+    let approved_footer = if approved_change_pct >= 0.0 { format!("Trending up by {approved_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -approved_change_pct) };
+    let approved_footer_icon: &'static str = if approved_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let top_country = countries.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let approved_footer_note = match top_country { Some(item) => format!("{} is the largest destination", item.name), None => String::new() };
+    let bar_series = vec![
+        ChartSeries::new("Approved", "var(--chart-teal)", visa_points.clone()),
+        ChartSeries::new("Applications", "var(--chart-orange)", app_points.clone()),
     ];
-    let bar_footer: String = format!(
-        "{} approvals vs {} active applications in December",
-        format_compact_number(approved_dec_total),
-        format_compact_number(ACTIVE_APPLICATIONS_TREND[11])
-    );
-
-    // Recent Approvals and Approvals by Officer (SAMPLE DATA). Destination name and
-    // color come from VISA_COUNTRIES so they always match the area chart; department
-    // name and color come from DEPARTMENTS like the other officer lists.
-    let approvals: Vec<Approval> = SAMPLE_APPROVALS
-        .iter()
-        .map(|a: &SampleApproval| -> Approval {
-            let c: &VisaCountry = &VISA_COUNTRIES[a.country];
-            Approval {
-                client: a.client.to_string(),
-                visa_type: a.visa_type.to_string(),
-                destination: c.name.to_string(),
-                destination_color: c.color.to_string(),
-                officer: a.officer.to_string(),
-                processing_days: a.processing_days,
-                approved: a.approved.to_string(),
-            }
-        })
-        .collect();
-    let officer_approvals: Vec<OfficerApprovals> = SAMPLE_OFFICER_APPROVALS
-        .iter()
-        .map(|o: &SampleOfficerApprovals| -> OfficerApprovals {
-            let d: &Department = &DEPARTMENTS[o.dept];
-            OfficerApprovals {
-                name: o.name.to_string(),
-                department: d.name.to_string(),
-                department_color: d.color.to_string(),
-                approved_count: o.approved_count,
-            }
-        })
-        .collect();
-
-    // System Performance panel (PLACEHOLDER / SAMPLE DATA).
-    let resource_labels: Vec<String> = RESOURCE_HOURS
-        .iter()
-        .map(|h: &&str| -> String { h.to_string() })
-        .collect();
-    let resource_full_labels: Vec<String> = RESOURCE_HOURS_FULL
-        .iter()
-        .map(|h: &&str| -> String { h.to_string() })
-        .collect();
-    let resource_series: Vec<ChartSeries> = SERVER_RESOURCES
-        .iter()
-        .map(|r: &ServerResource| -> ChartSeries {
-            ChartSeries::new(r.name, r.color, r.hourly.to_vec())
-        })
-        .collect();
-    let resource_axis_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format!("{v:.0}%") });
-    let resource_tip_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format!("{v:.1}%") });
-    let cpu: &ServerResource = &SERVER_RESOURCES[0];
-    let (cpu_peak, cpu_peak_idx): (f64, usize) = cpu
-        .hourly
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(i, v): (usize, &f64)| -> (f64, usize) { (*v, i) })
-        .unwrap_or((0.0, 0));
-    let resource_footer: String = format!(
-        "CPU peaked at {cpu_peak:.0}% at {}",
-        RESOURCE_HOURS_FULL[cpu_peak_idx]
-    );
-
-    let log_series: Vec<ChartSeries> = LOG_VOLUMES
-        .iter()
-        .map(|s: &LogVolumeSeries| -> ChartSeries {
-            ChartSeries::new(s.name, s.color, s.monthly.to_vec())
-        })
-        .collect();
-    let log_axis_format: Callback<f64, String> =
-        Callback::new(|v: f64| -> String { format_compact_number(v) });
-    let log_tip_format: Callback<f64, String> = Callback::new(|v: f64| -> String {
-        if v.fract() == 0.0 {
-            format!("{:.0}", v)
-        } else {
-            format_compact_number(v)
-        }
-    });
-    let errors_dec: f64 = LOG_VOLUMES[0].monthly[11];
-    let errors_nov: f64 = LOG_VOLUMES[0].monthly[10];
-    let errors_change_pct: f64 = if errors_nov > 0.0 {
-        (errors_dec / errors_nov - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let log_footer: String = if errors_change_pct <= 0.0 {
-        format!("Errors down by {:.1}% this month", -errors_change_pct)
-    } else {
-        format!("Errors up by {errors_change_pct:.1}% this month")
-    };
-    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 {
-        icons::TRENDING_DOWN
-    } else {
-        icons::TRENDING_UP
-    };
-    let log_footer_note: String = format!(
-        "{} errors, {} warns, {} info in December",
-        format_compact_number(errors_dec),
-        format_compact_number(LOG_VOLUMES[1].monthly[11]),
-        format_compact_number(LOG_VOLUMES[2].monthly[11])
-    );
-
-    let fix_retry_series: Vec<ChartSeries> = vec![
-        ChartSeries::new("Errors Fixed", "#0d9488", ERRORS_FIXED_MONTHLY.to_vec()),
-        ChartSeries::new("Retries", "#ea7a12", RETRIES_MONTHLY.to_vec()),
+    let bar_footer = format!("{} approved and {} opened this month", format_compact_number(approved_dec_total), format_compact_number(last_apps));
+    let approvals: Vec<Approval> = model.activity.iter().filter(|row| row.status == "approved").map(|row| Approval {
+        client: row.client.clone(), visa_type: row.service.clone(), destination: row.method.clone(), destination_color: "var(--chart-teal)".into(), officer: row.owner.clone(), processing_days: row.amount.max(0.0) as u32, approved: row.date.clone(),
+    }).collect();
+    let officer_approvals: Vec<OfficerApprovals> = model.people.iter().filter(|person| person.role == "approver").map(|person| OfficerApprovals {
+        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-blue)".into(), approved_count: person.count.max(0) as u32,
+    }).collect();
+    let resource_labels = labels.clone();
+    let resource_full_labels = full_labels.clone();
+    let resource_series = vec![
+        ChartSeries::new("Requests / sec", "var(--chart-blue)", series_points(&model, "requests")),
+        ChartSeries::new("Queued", "var(--chart-orange)", series_points(&model, "queue")),
+        ChartSeries::new("Pending", "var(--chart-purple)", series_points(&model, "pending")),
     ];
-    let fix_retry_footer: String = format!(
-        "{} fixes vs {} retries in December",
-        format_compact_number(ERRORS_FIXED_MONTHLY[11]),
-        format_compact_number(RETRIES_MONTHLY[11])
-    );
-
-    let health_segments: Vec<RadialSegment> = HEALTH_SEGMENTS
-        .iter()
-        .map(|s: &HealthSegment| -> RadialSegment { RadialSegment::new(s.name, s.value, s.color) })
-        .collect();
-    let health_total: f64 = HEALTH_SEGMENTS
-        .iter()
-        .map(|s: &HealthSegment| -> f64 { s.value })
-        .sum();
-    let top_health: Option<&HealthSegment> =
-        HEALTH_SEGMENTS
-            .iter()
-            .max_by(|a: &&HealthSegment, b: &&HealthSegment| {
-                a.value
-                    .partial_cmp(&b.value)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let health_footer: String = match top_health {
-        Some(s) if health_total > 0.0 => format!(
-            "{} accounts for {:.0}% of uptime share",
-            s.name,
-            s.value / health_total * 100.0
-        ),
-        _ => String::new(),
-    };
-    let health_footer_note: String = format!("Segments sum to {health_total:.1}% uptime");
-
-    let system_logs: Vec<SystemLog> = SAMPLE_SYSTEM_LOGS
-        .iter()
-        .map(|l: &SampleSystemLog| -> SystemLog {
-            SystemLog {
-                time: l.time.to_string(),
-                level: l.level,
-                service: l.service.to_string(),
-                message: l.message.to_string(),
-                retries: l.retries,
-            }
-        })
-        .collect();
-    let retry_hotspots: Vec<RetryHotspot> = SAMPLE_RETRY_HOTSPOTS
-        .iter()
-        .map(|h: &SampleRetryHotspot| -> RetryHotspot {
-            RetryHotspot {
-                service: h.service.to_string(),
-                category: h.category.to_string(),
-                category_color: h.color.to_string(),
-                retry_count: h.retry_count,
-                last_failure: h.last_failure.to_string(),
-            }
-        })
-        .collect();
-
-    // Footer text worked out from the revenue data above.
-    let last_total: f64 = totals.last().copied().unwrap_or(0.0);
-    let prev_total: f64 = if totals.len() >= 2 {
-        totals[totals.len() - 2]
-    } else {
-        0.0
-    };
-    let change_pct: f64 = if prev_total > 0.0 {
-        (last_total / prev_total - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let total_footer: String = if change_pct >= 0.0 {
-        format!("Trending up by {change_pct:.1}% this month")
-    } else {
-        format!("Trending down by {:.1}% this month", -change_pct)
-    };
-    let total_footer_icon: &'static str = if change_pct >= 0.0 {
-        icons::TRENDING_UP
-    } else {
-        icons::TRENDING_DOWN
-    };
-    let top_dept: Option<&Department> =
-        DEPARTMENTS
-            .iter()
-            .max_by(|a: &&Department, b: &&Department| {
-                a.monthly[11]
-                    .partial_cmp(&b.monthly[11])
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let dept_footer: String = match top_dept {
-        Some(d) if last_total > 0.0 => format!(
-            "{} leads with {:.0}% of December revenue",
-            d.name,
-            d.monthly[11] / last_total * 100.0
-        ),
+    let resource_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let resource_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.1}"));
+    let request_points = series_points(&model, "requests");
+    let (cpu_peak, cpu_peak_idx) = request_points.iter().enumerate().fold((0.0_f64, 0_usize), |(best, best_i), (index, value)| if *value > best { (*value, index) } else { (best, best_i) });
+    let resource_footer = format!("Peak request rate {} in {}", format_compact_number(cpu_peak), labels.get(cpu_peak_idx).cloned().unwrap_or_default());
+    let log_series = vec![
+        ChartSeries::new("Errors", "var(--chart-orange)", series_points(&model, "errors")),
+        ChartSeries::new("Warnings", "var(--chart-purple)", series_points(&model, "warnings")),
+    ];
+    let log_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let log_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let error_points = series_points(&model, "errors");
+    let errors_dec = error_points.last().copied().unwrap_or(0.0);
+    let errors_nov = if error_points.len() >= 2 { error_points[error_points.len() - 2] } else { 0.0 };
+    let errors_change_pct = if errors_nov > 0.0 { (errors_dec / errors_nov - 1.0) * 100.0 } else { 0.0 };
+    let log_footer = if errors_change_pct <= 0.0 { format!("Errors down by {:.1}% this month", -errors_change_pct) } else { format!("Errors up by {errors_change_pct:.1}% this month") };
+    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
+    let warn_points = series_points(&model, "warnings");
+    let log_footer_note = format!("{} errors and {} warnings this month", format_compact_number(errors_dec), format_compact_number(warn_points.last().copied().unwrap_or(0.0)));
+    let fix_retry_series = vec![
+        ChartSeries::new("Errors", "#0d9488", error_points.clone()),
+        ChartSeries::new("Requests", "#ea7a12", request_points.clone()),
+    ];
+    let fix_retry_footer = format!("{} errors and {} requests/sec this month", format_compact_number(errors_dec), format_compact_number(request_points.last().copied().unwrap_or(0.0)));
+    let health = group_items(&model, "health");
+    let health_segments: Vec<RadialSegment> = health.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let health_total: f64 = health.iter().map(|item| item.value).sum();
+    let top_health = health.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let health_footer = match top_health { Some(item) if health_total > 0.0 => format!("{} is {:.0}% of the snapshot", item.name, item.value / health_total * 100.0), _ => String::new() };
+    let health_footer_note = format!("Segments sum to {health_total:.1}");
+    let system_logs: Vec<SystemLog> = model.logs.iter().map(|log| SystemLog {
+        time: log.time.clone(),
+        level: match log.level.as_str() { "warn" => LogLevel::Warn, "info" => LogLevel::Info, _ => LogLevel::Error },
+        service: log.service.clone(), message: log.message.clone(), retries: 0,
+    }).collect();
+    let hotspots = group_items(&model, "hotspots");
+    let retry_hotspots: Vec<RetryHotspot> = hotspots.iter().enumerate().map(|(index, item)| RetryHotspot {
+        service: item.name.clone(), category: "API".into(), category_color: colors[index % colors.len()].into(), retry_count: item.value.max(0.0) as u32, last_failure: "today".into(),
+    }).collect();
+    let last_total = totals.last().copied().unwrap_or(0.0);
+    let prev_total = if totals.len() >= 2 { totals[totals.len() - 2] } else { 0.0 };
+    let change_pct = if prev_total > 0.0 { (last_total / prev_total - 1.0) * 100.0 } else { 0.0 };
+    let total_footer = if change_pct >= 0.0 { format!("Trending up by {change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -change_pct) };
+    let total_footer_icon: &'static str = if change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let top_method = methods.iter().max_by(|left, right| left.points.last().unwrap_or(&0.0).partial_cmp(right.points.last().unwrap_or(&0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    let dept_footer = match top_method {
+        Some(item) if last_total > 0.0 => format!("{} leads with {:.0}% of this month's revenue", item.name, item.points.last().copied().unwrap_or(item.value) / last_total * 100.0),
         _ => String::new(),
     };
 

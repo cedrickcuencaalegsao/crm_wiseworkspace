@@ -29,12 +29,12 @@ impl Access {
     pub fn from_session(session: Option<&crate::hooks::use_auth::Session>) -> Self {
         let Some(session) = session else {
             return Self {
-                marketing: true,
-                sales: true,
-                finance: true,
-                documentation: true,
-                admin: true,
-                sales_manager: true,
+                marketing: false,
+                sales: false,
+                finance: false,
+                documentation: false,
+                admin: false,
+                sales_manager: false,
                 signed_in: false,
                 home: Home::Overview,
             };
@@ -83,9 +83,9 @@ impl Access {
         access
     }
 
-    /// Company overview for admin and for click-through with no session.
-    /// A department assignment opens that department instead. The primary
-    /// assignment wins when a person belongs to more than one.
+    /// Company overview for an admin account. A department assignment opens
+    /// that department instead. The primary assignment wins when a person
+    /// belongs to more than one.
     pub fn home(&self) -> Route {
         match self.home {
             Home::Overview => Route::Dashboard {},
@@ -97,8 +97,11 @@ impl Access {
     }
 
     pub fn allows(&self, route: &Route) -> bool {
+        if !self.signed_in {
+            return false;
+        }
         match route {
-            Route::Dashboard {} => !self.signed_in || self.admin || self.home == Home::Overview,
+            Route::Dashboard {} => self.admin || self.home == Home::Overview,
             Route::Notifications {}
             | Route::Tasks {}
             | Route::Calendar {}

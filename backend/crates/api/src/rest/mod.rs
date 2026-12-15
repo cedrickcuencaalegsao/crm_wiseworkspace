@@ -1,4 +1,6 @@
+mod audit;
 mod auth;
+mod leads;
 mod system;
 
 use std::sync::Arc;
@@ -13,6 +15,11 @@ pub fn router() -> Router<Arc<ApiState>> {
         "/api",
         Router::new()
             .merge(system::routes())
-            .nest("/auth", auth::routes()),
+            .merge(crate::graphql::routes())
+            .merge(crate::sse::routes())
+            .merge(crate::websocket::routes())
+            .nest("/auth", auth::routes())
+            .nest("/audit", audit::routes())
+            .nest("/leads", leads::routes()),
     )
 }

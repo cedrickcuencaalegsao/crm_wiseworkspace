@@ -1,26 +1,31 @@
+use std::collections::HashSet;
+
 use dioxus::prelude::*;
 
+use crate::access::use_access;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
-use crate::components::calendar::{hour_later, CalEvent, CalendarView};
+use crate::components::calendar::{hour_later, CalEvent, CalNotice, CalendarView};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
+use crate::hooks::use_auth::use_auth;
+use crate::routes::Route;
 use crate::state::{use_workspace, CalendarItem, CHANNELS, TODAY};
 
 #[component]
 pub fn Notifications() -> Element {
-    let store = use_workspace();
-    let ws = store.snapshot();
-    let rows: Vec<TableRow> = ws
-        .notifications
+    let nav = navigator();
+    let auth = use_auth();
+    let mut notes = crate::live::use_live_notes();
+    let rows: Vec<TableRow> = notes()
         .iter()
-        .map(|n| TableRow {
-            id: n.id.clone(),
+        .map(|note| TableRow {
+            id: note.id.clone(),
             cells: vec![
-                Cell::text(n.title.clone()),
-                Cell::text(n.body.clone()),
-                Cell::text(n.at.clone()),
-                Cell::badge(if n.read { "read" } else { "new" }),
+                Cell::text(note.title.clone()),
+                Cell::text(note.body.clone()),
+                Cell::text(note.created_at.clone()),
+                Cell::badge(if note.read { "read" } else { "new" }),
             ],
         })
         .collect();
@@ -34,11 +39,28 @@ pub fn Notifications() -> Element {
                 columns: vec!["Title".into(), "Detail".into(), "When".into(), "State".into()],
                 rows,
                 on_open: move |id: String| {
-                    store.update(move |ws| {
-                        if let Some(note) = ws.notifications.iter_mut().find(|n| n.id == id) {
+                    let link = notes
+                        .peek()
+                        .iter()
+                        .find(|note| note.id == id)
+                        .map(|note| note.link.clone())
+                        .unwrap_or_default();
+                    notes.with_mut(|rows| {
+                        if let Some(note) = rows.iter_mut().find(|note| note.id == id) {
                             note.read = true;
                         }
                     });
+                    if let Some(token) = auth.session().map(|session| session.access_token) {
+                        let id = id.clone();
+                        spawn(async move {
+                            let _ = crate::live::mark_read(&token, &id).await;
+                        });
+                    }
+                    if let Some(id) = link.strip_prefix("/sales/leads/") {
+                        nav.push(Route::SalesLead { id: id.to_owned() });
+                    } else if let Some(id) = link.strip_prefix("/marketing/leads/") {
+                        nav.push(Route::MarketingLead { id: id.to_owned() });
+                    }
                 },
             }
         }
@@ -131,6 +153,11 @@ pub fn Tasks() -> Element {
 pub fn StaffCalendar() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
+    let access = use_access();
+    let staff_id = use_auth()
+        .session()
+        .map(|session| session.staff.id)
+        .unwrap_or_default();
     let mut title = use_signal(|| "Follow-up".to_owned());
     let mut date = use_signal(|| TODAY.to_owned());
     let mut start = use_signal(|| "11:00".to_owned());
@@ -142,6 +169,7 @@ pub fn StaffCalendar() -> Element {
     let events: Vec<CalEvent> = ws
         .calendar
         .iter()
+        .filter(|item| item.officer == staff_id)
         .map(|item| {
             let client = ws.client_name(&item.client_id);
             let detail = if client.is_empty() {
@@ -156,13 +184,73 @@ pub fn StaffCalendar() -> Element {
                 start: item.start.clone(),
                 end: item.end.clone(),
                 detail,
+                officer: item.officer.clone(),
             }
         })
         .collect();
+    let mut seen = HashSet::new();
+    let officers: Vec<(String, String)> = if access.admin {
+        ws.people("case_officer")
+            .into_iter()
+            .filter(|(id, _)| seen.insert(id.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let notices: Vec<CalNotice> = if access.admin {
+        ws.absences
+            .iter()
+            .filter(|row| officers.iter().any(|(id, _)| id == &row.officer))
+            .map(|row| CalNotice {
+                date: row.date.clone(),
+                officer: row.officer.clone(),
+                name: ws.staff_name(&row.officer),
+                kind: "absent".into(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let roster: Vec<CalEvent> = if access.admin {
+        ws.calendar
+            .iter()
+            .filter(|item| officers.iter().any(|(id, _)| id == &item.officer))
+            .map(|item| {
+                let client = ws.client_name(&item.client_id);
+                let detail = if client.is_empty() {
+                    item.kind.clone()
+                } else {
+                    format!("{} · {client}", item.kind)
+                };
+                CalEvent {
+                    id: item.id.clone(),
+                    title: item.title.clone(),
+                    date: item.date.clone(),
+                    start: item.start.clone(),
+                    end: item.end.clone(),
+                    detail,
+                    officer: item.officer.clone(),
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     rsx! {
+        div { class: "cal-page",
         CalendarView {
             events,
+            roster,
             composer_open,
+            notices,
+            officers,
+            on_mark_absent: move |(officer, date): (String, String)| {
+                store.update(|ws| ws.mark_absent(&officer, &date));
+            },
+            on_clear_absent: move |(officer, date): (String, String)| {
+                store.update(|ws| ws.clear_absent(&officer, &date));
+            },
+            on_focus: move |_| {},
             on_open: move |slot: Option<(String, String)>| {
                 notice.set(String::new());
                 if let Some((next_date, next_start)) = slot {
@@ -195,7 +283,7 @@ pub fn StaffCalendar() -> Element {
                             date: date(),
                             start: start(),
                             end: end(),
-                            officer: String::new(),
+                            officer: staff_id.clone(),
                             client_id: String::new(),
                             kind: kind(),
                         };
@@ -219,6 +307,7 @@ pub fn StaffCalendar() -> Element {
                     "Add to calendar"
                 }
             }
+        }
         }
     }
 }

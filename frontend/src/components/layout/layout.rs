@@ -2,14 +2,16 @@ use dioxus::prelude::*;
 
 use crate::access::{use_access, Access};
 use crate::assets::{COMPANY_LOGO, OWLY};
+use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::Topbar;
-use crate::hooks::use_auth::use_auth;
+use crate::hooks::use_auth::{use_auth, AuthStatus};
 use crate::routes::Route;
 use crate::views::portal::{use_portal_locale_provider, PortalChrome};
+use crate::views::staff::unauthorized::Unauthorized;
 
 /// What Owly says above the form on each public page.
 fn owly_greeting(route: &Route) -> &'static str {
@@ -39,7 +41,7 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         Route::SystemDashboard {} => "System performance for today.",
         Route::Notifications {} => "Updates for your departments.",
         Route::Tasks {} => "Tasks linked to leads, clients, and proposals.",
-        Route::Calendar {} => "Personal and team calendars.",
+        Route::Calendar {} => "Your schedule.",
         Route::Chats {} => "WhatsApp, Messenger, email, and SMS.",
         Route::Security {} => "Multi-factor authentication for this session.",
         Route::MarketingLeads {}
@@ -193,34 +195,51 @@ impl NavBadge {
 struct RailItem {
     label: &'static str,
     icon: &'static str,
+    /// Set only for modules that open a page. The rest stay as placeholders.
+    route: Option<Route>,
 }
 
 static RAIL: &[RailItem] = &[
     RailItem {
         label: "CRM",
         icon: icons::BRIEFCASE,
+        route: None,
+    },
+    RailItem {
+        label: "Leads",
+        icon: icons::USERS,
+        route: Some(Route::SalesLeads {}),
     },
     RailItem {
         label: "HRIS",
         icon: icons::BUILDING_2,
+        route: None,
     },
     RailItem {
         label: "Messages",
         icon: icons::MESSAGE_SQUARE,
+        route: None,
     },
     RailItem {
         label: "Files",
         icon: icons::FOLDER,
+        route: None,
     },
     RailItem {
         label: "Analytics",
         icon: icons::CHART_COLUMN,
+        route: None,
     },
     RailItem {
         label: "Settings",
         icon: icons::SETTINGS,
+        route: None,
     },
 ];
+
+fn on_sales_leads(route: &Route) -> bool {
+    matches!(route, Route::SalesLeads {} | Route::SalesLead { .. })
+}
 
 /// One entry in the sidebar. A group has children; a leaf has a route.
 #[derive(Clone, PartialEq)]
@@ -229,6 +248,8 @@ struct NavItem {
     label: String,
     icon: Option<&'static str>,
     badge: Option<NavBadge>,
+    /// Red count pill. Used for the number of new sales leads.
+    count: Option<u32>,
     route: Option<Route>,
     open_by_default: bool,
     children: Vec<NavItem>,
@@ -240,6 +261,7 @@ fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Route) -> NavI
         label: label.to_owned(),
         icon,
         badge: None,
+        count: None,
         route: Some(route),
         open_by_default: false,
         children: Vec::new(),
@@ -252,6 +274,7 @@ fn group(id: &str, label: &str, icon: &'static str, open: bool, children: Vec<Na
         label: label.to_owned(),
         icon: Some(icon),
         badge: None,
+        count: None,
         route: None,
         open_by_default: open,
         children,
@@ -880,6 +903,19 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
     menu
 }
 
+/// Puts the new-lead count on the Marketing and Sales "Leads" rows. A zero count stays hidden.
+fn stamp_new_lead_count(items: &mut [NavItem], count: u32) {
+    if count == 0 {
+        return;
+    }
+    for item in items {
+        if item.id == "sales-leads" || item.id == "mkt-leads" {
+            item.count = Some(count);
+        }
+        stamp_new_lead_count(&mut item.children, count);
+    }
+}
+
 fn shell_menu(route: &Route, access: &Access) -> Vec<NavItem> {
     match shell_department(route, access) {
         Some(department) => department_nav(department, access),
@@ -1000,6 +1036,9 @@ fn NavRow(
                         NavItemIcon { svg, nested }
                     }
                     span { class: "nav-label", "{item.label}" }
+                    if let Some(count) = item.count {
+                        span { class: "nav-count", "{count}" }
+                    }
                     if let Some(badge) = item.badge {
                         NavBadgeDot { badge }
                     }
@@ -1042,17 +1081,59 @@ fn NavRow(
 pub fn AuthenticatedLayout() -> Element {
     let route = use_route::<Route>();
     let auth = use_auth();
+    let status = auth.status();
     let access = use_access();
     let department = shell_department(&route, &access);
-    let menu = shell_menu(&route, &access);
-    let greeting_sub = shell_greeting_sub(&route);
+    let mut new_leads = use_signal(|| 0u32);
+    let count_refresh = use_signal(|| 0u32);
+    let mut notes = use_signal(Vec::<crate::live::LiveNote>::new);
+    let mut toasts = use_signal(Vec::<crate::live::LiveToast>::new);
+    let mut live_generation = use_signal(|| 0u64);
+    provide_new_lead_refresh(count_refresh);
+    crate::live::provide_live_notes(notes);
+    crate::live::provide_toasts(toasts);
+    use_effect(move || {
+        let _bump = count_refresh();
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            if let Ok(count) = leads_api::fetch_new_lead_count(&token).await {
+                new_leads.set(count);
+            }
+        });
+    });
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        let next = live_generation.peek().saturating_add(1);
+        live_generation.set(next);
+        let mine = next;
+        let generation = live_generation;
+        let refresh = count_refresh;
+        let notes = notes;
+        let toasts = toasts;
+        spawn(async move {
+            crate::live::run(token, mine, generation, refresh, notes, toasts).await;
+        });
+    });
+    let new_leads = new_leads();
+    let has_unread = notes().iter().any(|note| !note.read);
+    let toast_rows = toasts();
+    let mut menu = shell_menu(&route, &access);
+    stamp_new_lead_count(&mut menu, new_leads);
+    let greeting_sub = if access.allows(&route) {
+        shell_greeting_sub(&route)
+    } else {
+        "This page is outside your account."
+    };
     let nav = navigator();
     let mut shell_class = String::from("shell");
     if let Some(department) = department {
         shell_class.push_str(" is-department ");
         shell_class.push_str(department.class_name());
     }
-    let department_label = department.map(Department::label);
 
     let mut drawer_open = use_signal(|| false);
     let mut open_groups = use_signal(|| {
@@ -1066,15 +1147,27 @@ pub fn AuthenticatedLayout() -> Element {
         shell_class.push_str(" is-drawer-open");
     }
 
-    // On every navigation: close the drawer, refuse another department's page, and expand the active group.
-    use_effect(use_reactive!(|route| {
+    // On every navigation, and whenever the session changes: close the drawer,
+    // leave the shell when nobody is signed in, and expand the active group.
+    // A signed-in user on a forbidden route stays on that URL; the page below
+    // shows unauthorized access instead of the protected screen.
+    let effect_route = route.clone();
+    use_effect(use_reactive!(|(effect_route, status)| {
+        let route = effect_route;
         drawer_open.set(false);
+        if status == AuthStatus::Restoring {
+            return;
+        }
+        if auth.client().is_some() {
+            nav.replace(Route::ClientHome {});
+            return;
+        }
+        if status != AuthStatus::SignedIn || auth.session().is_none() {
+            nav.replace(Route::AuthUI {});
+            return;
+        }
         let access = Access::from_session(auth.session().as_ref());
         if !access.allows(&route) {
-            let home = access.home();
-            if route != home {
-                nav.replace(home);
-            }
             return;
         }
         for group in shell_menu(&route, &access) {
@@ -1089,6 +1182,10 @@ pub fn AuthenticatedLayout() -> Element {
         }
     }));
 
+    if status != AuthStatus::SignedIn || auth.session().is_none() {
+        return rsx! {};
+    }
+
     rsx! {
         div {
             class: "{shell_class}",
@@ -1097,19 +1194,111 @@ pub fn AuthenticatedLayout() -> Element {
                     drawer_open.set(false);
                 }
             },
+            if !toast_rows.is_empty() {
+                div { class: "note-toasts", role: "status", aria_live: "polite",
+                    for toast in toast_rows {
+                        {
+                            let id = toast.id.clone();
+                            let link = toast.link.clone();
+                            let title = toast.title.clone();
+                            let body = toast.body.clone();
+                            rsx! {
+                                div { key: "{id}", class: "note-toast",
+                                    button {
+                                        r#type: "button",
+                                        class: "note-toast-open",
+                                        onclick: {
+                                            let id = id.clone();
+                                            let link = link.clone();
+                                            move |_| {
+                                                toasts.with_mut(|rows| rows.retain(|row| row.id != id));
+                                                notes.with_mut(|rows| {
+                                                    if let Some(note) = rows.iter_mut().find(|note| note.id == id) {
+                                                        note.read = true;
+                                                    }
+                                                });
+                                                if let Some(token) = auth.session().map(|session| session.access_token) {
+                                                    let id = id.clone();
+                                                    spawn(async move {
+                                                        let _ = crate::live::mark_read(&token, &id).await;
+                                                    });
+                                                }
+                                                if let Some(lead) = link.strip_prefix("/sales/leads/") {
+                                                    nav.push(Route::SalesLead { id: lead.to_owned() });
+                                                } else if let Some(lead) = link.strip_prefix("/marketing/leads/") {
+                                                    nav.push(Route::MarketingLead { id: lead.to_owned() });
+                                                }
+                                            }
+                                        },
+                                        strong { "{title}" }
+                                        if !body.is_empty() {
+                                            span { "{body}" }
+                                        }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "note-toast-close",
+                                        aria_label: "Dismiss notification",
+                                        onclick: {
+                                            let id = id.clone();
+                                            move |_| {
+                                                toasts.with_mut(|rows| rows.retain(|row| row.id != id));
+                                            }
+                                        },
+                                        "×"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
 
             // ---------- far-left module rail (admin shell only) ----------
             if department.is_none() {
                 nav { class: "shell-rail", "aria-label": "Modules",
-                    for (index , module) in RAIL.iter().enumerate() {
-                        button {
-                            key: "{module.label}",
-                            r#type: "button",
-                            class: if index == 0 { "rail-btn is-active" } else { "rail-btn" },
-                            title: "{module.label}",
-                            "aria-label": "{module.label}",
-                            "aria-current": if index == 0 { "true" } else { "false" },
-                            Icon { svg: module.icon, size: 20 }
+                    for module in RAIL.iter() {
+                        {
+                            let leads_page = on_sales_leads(&route);
+                            let active = if module.route.is_some() {
+                                leads_page
+                            } else {
+                                module.label == "CRM" && !leads_page
+                            };
+                            let class = if active { "rail-btn is-active" } else { "rail-btn" };
+                            if let Some(target) = module.route.clone() {
+                                let accessible = if new_leads > 0 {
+                                    format!("Leads, {new_leads} new")
+                                } else {
+                                    module.label.to_owned()
+                                };
+                                rsx! {
+                                    Link {
+                                        key: "{module.label}",
+                                        to: target,
+                                        class: "{class}",
+                                        title: "{module.label}",
+                                        aria_label: "{accessible}",
+                                        aria_current: if active { "page" } else { "false" },
+                                        Icon { svg: module.icon, size: 20 }
+                                        if new_leads > 0 {
+                                            span { class: "rail-count", "{new_leads}" }
+                                        }
+                                    }
+                                }
+                            } else {
+                                rsx! {
+                                    button {
+                                        key: "{module.label}",
+                                        r#type: "button",
+                                        class: "{class}",
+                                        title: "{module.label}",
+                                        aria_label: "{module.label}",
+                                        aria_current: if active { "true" } else { "false" },
+                                        Icon { svg: module.icon, size: 20 }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1123,12 +1312,6 @@ pub fn AuthenticatedLayout() -> Element {
                             class: "shell-brand-logo",
                             src: COMPANY_LOGO,
                             alt: "WISE Immigration and Study Services",
-                        }
-                    }
-                    if let Some(label) = department_label {
-                        div { class: "shell-dept",
-                            span { class: "shell-dept-bar", "aria-hidden": "true" }
-                            p { class: "shell-dept-name", "{label}" }
                         }
                     }
 
@@ -1157,6 +1340,7 @@ pub fn AuthenticatedLayout() -> Element {
 
                     Topbar {
                         drawer_open: drawer_open(),
+                        has_unread,
                         on_menu: move |_: ()| drawer_open.set(true),
                     }
 
@@ -1166,7 +1350,11 @@ pub fn AuthenticatedLayout() -> Element {
                         class: "shell-content",
                         role: "main",
                         p { class: "visually-hidden", "{greeting_sub}" }
-                        Outlet::<Route> {}
+                        if access.allows(&route) {
+                            Outlet::<Route> {}
+                        } else {
+                            Unauthorized {}
+                        }
                     }
                 }
             }

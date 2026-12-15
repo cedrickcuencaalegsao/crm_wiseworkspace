@@ -2,8 +2,9 @@
 //!
 //! Every account uses the same password, printed at the end: `WizeDev!2026`.
 //! Re-running truncates CRM tables (not `_sqlx_migrations`) and loads them again.
-//! Payments are one row per transaction: each of 500 clients gets 10–300 payments
-//! in every month of 2026, each with a matching invoice and line.
+//! Finance simulates a real year: each client is billed a deposit (Jan), a balance (May)
+//! and occasional add-on services every month from 1 Jan 2026 up to today. Payments follow
+//! invoices with realistic delays, instalments, failed card attempts, unpaid invoices and refunds.
 
 #[path = "../../crates/app/config.rs"]
 mod config;
@@ -17,6 +18,9 @@ use sqlx::{
 };
 
 const DEV_PASSWORD: &str = "WizeDev!2026";
+const SEED_YEAR: i32 = 2026;
+/// Percent of clients that receive an add-on service invoice each month.
+const ADDON_PCT: i32 = 30;
 
 #[derive(sqlx::FromRow)]
 struct Counts {
@@ -25,9 +29,8 @@ struct Counts {
     clients: i64,
     portals: i64,
     payments: i64,
-    groups: i64,
-    min_per_month: i64,
-    max_per_month: i64,
+    invoices: i64,
+    months: i64,
 }
 
 struct Staff {
@@ -66,11 +69,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
     seed_client_activity(&mut conn).await?;
     seed_leads_activity(&mut conn).await?;
     seed_proposals(&mut conn).await?;
-    seed_finance(&mut conn).await?;
+    let through = seed_finance(&mut conn).await?;
     seed_messaging(&mut conn).await?;
     seed_work(&mut conn).await?;
     seed_platform(&mut conn).await?;
-    verify(&mut conn).await?;
+    verify(&mut conn, through).await?;
 
     println!("dev password for every account: {DEV_PASSWORD}");
     println!("admins: admin_1@wizeworkspace.local through admin_3@wizeworkspace.local");
@@ -454,25 +457,44 @@ async fn seed_proposals(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
     step(conn, "contract documents", CONTRACT_DOCUMENTS).await
 }
 
-async fn seed_finance(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
-    for month in 1..=12 {
+/// Seeds invoices and payments month by month, from 1 Jan of `SEED_YEAR` up to today
+/// (Asia/Manila). Returns the last month that was seeded.
+async fn seed_finance(conn: &mut PgConnection) -> Result<i32, Box<dyn Error>> {
+    let (year, now_month): (i32, i32) = sqlx::query_as(TODAY)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| format!("today: {e}"))?;
+    let through = if year == SEED_YEAR {
+        now_month
+    } else if year > SEED_YEAR {
+        12
+    } else {
+        return Err(
+            format!("system clock year {year} is before the seed year {SEED_YEAR}").into(),
+        );
+    };
+
+    for month in 1..=through {
         let started = Instant::now();
         let result = sqlx::query(FINANCE)
             .bind(month)
+            .bind(ADDON_PCT)
             .execute(&mut *conn)
             .await
-            .map_err(|e| format!("payments 2026-{month:02}: {e}"))?;
+            .map_err(|e| format!("payments {SEED_YEAR}-{month:02}: {e}"))?;
         let rows = result.rows_affected();
-        if rows == 0 {
-            return Err(format!("payments 2026-{month:02} inserted no rows").into());
+        // The current month can legitimately be empty on its first morning.
+        if rows == 0 && month < through {
+            return Err(format!("payments {SEED_YEAR}-{month:02} inserted no rows").into());
         }
         println!(
-            "  payments 2026-{month:02}: {rows} ({:.1}s)",
+            "  payments {SEED_YEAR}-{month:02}: {rows} ({:.1}s)",
             started.elapsed().as_secs_f64()
         );
     }
     step(conn, "refunds", REFUNDS).await?;
-    step(conn, "stripe webhooks", STRIPE).await
+    step(conn, "stripe webhooks", STRIPE).await?;
+    Ok(through)
 }
 
 async fn seed_messaging(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
@@ -494,29 +516,30 @@ async fn seed_platform(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
     step(conn, "archive records", ARCHIVE).await
 }
 
-async fn verify(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
+async fn verify(conn: &mut PgConnection, through: i32) -> Result<(), Box<dyn Error>> {
     let counts = sqlx::query_as::<_, Counts>(COUNTS)
         .fetch_one(&mut *conn)
         .await
         .map_err(|e| format!("count query: {e}"))?;
     println!(
-        "admins={} staff={} clients={} portal_users={} payments={} months_per_client_groups={} min_per_month={} max_per_month={}",
+        "admins={} staff={} clients={} portal_users={} invoices={} payments={} months_with_payments={}/{}",
         counts.admins,
         counts.staff,
         counts.clients,
         counts.portals,
+        counts.invoices,
         counts.payments,
-        counts.groups,
-        counts.min_per_month,
-        counts.max_per_month
+        counts.months,
+        through
     );
     if counts.admins != 3
         || counts.staff != 53
         || counts.clients != 500
         || counts.portals != 500
-        || counts.groups != 6000
-        || counts.min_per_month < 10
-        || counts.max_per_month > 300
+        || counts.invoices == 0
+        || counts.payments == 0
+        // every month must have payments (the current month may still be empty early on)
+        || counts.months < i64::from(through) - 1
     {
         return Err("seed counts are outside the expected ranges".into());
     }
@@ -653,7 +676,7 @@ JOIN permissions p ON
     'message.read','message.send','task.read','task.create','task.update',
     'calendar.read','calendar.create','report.read']))
   OR (r.code = 'case_officer' AND p.code = ANY(ARRAY[
-    'lead.read','client.read','client.create','client.update','client.assign',
+    'lead.read','lead.create','lead.update','client.read','client.create','client.update','client.assign',
     'document.read','document.upload','proposal.read','contract.read',
     'message.read','message.send','task.read','task.create','task.update',
     'calendar.read','calendar.create']))
@@ -1233,57 +1256,100 @@ JOIN document_types t ON t.id = d.document_type_id AND t.code = 'passport'
 WHERE d.client_id = k.client_id
 "#;
 
+// Current year and month in the company's time zone. Decides how far the finance seed runs.
+const TODAY: &str = r#"
+SELECT EXTRACT(YEAR  FROM now() AT TIME ZONE 'Asia/Manila')::int4,
+       EXTRACT(MONTH FROM now() AT TIME ZONE 'Asia/Manila')::int4
+"#;
+
+// Realistic billing for one month. $1 = month (1-12), $2 = add-on percentage.
+//
+// Charges per client:
+//   seq 1  deposit (20,000 PHP) invoiced 15 Jan, due 1 Feb
+//   seq 2  balance (30,000 PHP) invoiced 15 May, due 1 Jun
+//   seq 3  add-on service, for $2 percent of clients each month, on a random day
+//
+// Payment scenario per invoice (r = 0..99, derived from a stable hash):
+//   0-69   paid in full, usually within two weeks, sometimes late
+//   70-84  paid in two instalments (60% then 40%)
+//   85-89  failed Stripe attempt, then a successful retry two days later
+//   90-94  never paid (overdue, stays `issued`)
+//   95-97  paid, then partially refunded
+//   98-99  paid, then fully refunded (invoice becomes `void`)
+// Anything dated after now() is not created, so recent invoices are still open.
 const FINANCE: &str = r#"
 WITH bounds AS (
-  SELECT
-    make_date(2026, $1, 1) AS month_start,
-    CASE
-      WHEN $1 = 12 THEN 14
-      ELSE EXTRACT(DAY FROM (make_date(2026, $1, 1) + INTERVAL '1 month' - INTERVAL '1 day'))::int
-    END AS max_day
+  SELECT make_date(2026, $1::int, 1) AS first_day,
+         EXTRACT(DAY FROM (make_date(2026, $1::int, 1) + INTERVAL '1 month' - INTERVAL '1 day'))::int AS dim
 ),
 roster AS (
-  SELECT
-    c.id AS client_id,
-    c.case_officer_id,
-    p.id AS proposal_id,
-    k.id AS contract_id,
-    row_number() OVER (ORDER BY c.client_no) AS client_n
+  SELECT c.id AS client_id, c.case_officer_id, p.id AS proposal_id, k.id AS contract_id,
+         row_number() OVER (ORDER BY c.client_no) AS client_n
   FROM clients c
   JOIN proposals p ON p.client_id = c.id
   JOIN contracts k ON k.client_id = c.id
 ),
-counts AS (
-  SELECT
-    r.*,
-    b.month_start,
-    b.max_day,
-    10 + (
-      (
-        get_byte(decode(md5(r.client_id::text || '|' || $1::text), 'hex'), 0)::int * 256
-        + get_byte(decode(md5(r.client_id::text || '|' || $1::text), 'hex'), 1)::int
-      ) % 291
-    ) AS n_pay
-  FROM roster r
-  CROSS JOIN bounds b
+slots AS (
+  SELECT r.*, 1 AS seq FROM roster r WHERE $1::int = 1
+  UNION ALL
+  SELECT r.*, 2 FROM roster r WHERE $1::int = 5
+  UNION ALL
+  SELECT r.*, 3 FROM roster r
+  WHERE ('x' || substr(md5(r.client_id::text || '|addon|' || $1::text), 1, 8))::bit(32)::bigint % 100 < $2::int
 ),
-expanded AS (
-  SELECT
-    c.*,
-    gs.g,
-    500000 + (
-      SELECT (
-        get_byte(decoded.b, 0)::bigint * 16777216
-        + get_byte(decoded.b, 1)::bigint * 65536
-        + get_byte(decoded.b, 2)::bigint * 256
-        + get_byte(decoded.b, 3)::bigint
-      ) % 7500001
-      FROM (
-        SELECT decode(md5(c.client_id::text || '|' || $1::text || '|' || gs.g::text), 'hex') AS b
-      ) decoded
-    ) AS amount_minor
-  FROM counts c
-  CROSS JOIN LATERAL generate_series(1, c.n_pay) AS gs(g)
+hashed AS (
+  SELECT s.*,
+         ('x' || substr(md5(s.client_id::text || '|' || s.seq::text || '|' || $1::text), 1, 8))::bit(32)::bigint AS h
+  FROM slots s
+),
+charges AS (
+  SELECT hd.*,
+    CASE hd.seq WHEN 1 THEN 'Deposit for accepted proposal'
+                WHEN 2 THEN 'Balance for accepted proposal'
+                ELSE cat.descr END AS descr,
+    CASE hd.seq WHEN 1 THEN 2000000::bigint
+                WHEN 2 THEN 3000000::bigint
+                ELSE cat.amount END AS amount,
+    CASE hd.seq WHEN 1 THEN make_date(2026, 1, 15)
+                WHEN 2 THEN make_date(2026, 5, 15)
+                ELSE b.first_day + ((hd.h / 7) % b.dim)::int END AS issue_on
+  FROM hashed hd
+  CROSS JOIN bounds b
+  LEFT JOIN (VALUES
+    (0, 'Document processing',          1500000::bigint),
+    (1, 'Visa filing',                  2500000::bigint),
+    (2, 'Admission support',            2000000::bigint),
+    (3, 'IELTS coaching',                800000::bigint),
+    (4, 'Settlement briefing',           600000::bigint),
+    (5, 'Embassy and courier fees',      350000::bigint),
+    (6, 'Translation and notarization',  450000::bigint)
+  ) AS cat(idx, descr, amount) ON hd.seq = 3 AND cat.idx = hd.h % 7
+),
+plan AS (
+  SELECT c.*,
+    ((c.h / 100) % 100)::int AS r,
+    CASE c.seq WHEN 1 THEN make_date(2026, 2, 1)
+               WHEN 2 THEN make_date(2026, 6, 1)
+               ELSE c.issue_on + 14 END AS due_on,
+    ((c.issue_on::timestamp + INTERVAL '9 hours' + ((c.h % 480) * INTERVAL '1 minute'))
+       AT TIME ZONE 'Asia/Manila') AS issue_ts,
+    'INV-' || to_char(c.issue_on, 'YYYYMM') || '-' || lpad(c.client_n::text, 4, '0') || '-' || c.seq::text AS invoice_no
+  FROM charges c
+),
+timed AS (
+  SELECT p.*,
+    p.issue_ts
+      + (((p.h / 10000) % 15)::int + CASE WHEN (p.h / 150000) % 6 = 0 THEN 15 ELSE 0 END) * INTERVAL '1 day'
+      + INTERVAL '2 hours' AS pay1_ts
+  FROM plan p
+  WHERE p.issue_ts <= now()
+),
+final AS (
+  SELECT t.*,
+    CASE WHEN t.r BETWEEN 70 AND 84 THEN t.pay1_ts + (10 + t.h % 15)::int * INTERVAL '1 day'
+         WHEN t.r BETWEEN 85 AND 89 THEN t.pay1_ts + INTERVAL '2 days'
+         ELSE t.pay1_ts END AS done_ts
+  FROM timed t
 ),
 new_invoices AS (
   INSERT INTO invoices (
@@ -1291,31 +1357,38 @@ new_invoices AS (
     total_minor, issued_on, due_on, created_by, created_at, updated_at
   )
   SELECT
-    'INV-' || to_char(e.month_start, 'YYYYMM') || '-' || lpad(e.client_n::text, 4, '0') || '-' || lpad(e.g::text, 3, '0'),
-    e.client_id,
-    e.proposal_id,
-    e.contract_id,
-    CASE WHEN e.g % 100 IN (0, 1) THEN 'issued' ELSE 'paid' END,
-    'PHP',
-    e.amount_minor,
-    (e.month_start + ((e.g % e.max_day) * INTERVAL '1 day'))::date,
-    (e.month_start + ((e.g % e.max_day) * INTERVAL '1 day') + INTERVAL '14 days')::date,
-    e.case_officer_id,
-    (
-      (e.month_start::timestamp + ((e.g % e.max_day) * INTERVAL '1 day') + ((e.g % 10) * INTERVAL '1 hour'))
-      AT TIME ZONE 'Asia/Manila'
-    ),
-    (
-      (e.month_start::timestamp + ((e.g % e.max_day) * INTERVAL '1 day') + ((e.g % 10) * INTERVAL '1 hour'))
-      AT TIME ZONE 'Asia/Manila'
-    )
-  FROM expanded e
-  RETURNING id, invoice_no, client_id, proposal_id, total_minor, created_at, created_by
+    f.invoice_no, f.client_id, f.proposal_id, f.contract_id,
+    CASE
+      WHEN f.r BETWEEN 90 AND 94 THEN 'issued'
+      WHEN f.done_ts <= now() THEN CASE WHEN f.r >= 98 THEN 'void' ELSE 'paid' END
+      WHEN f.r BETWEEN 70 AND 84 AND f.pay1_ts <= now() THEN 'partially_paid'
+      ELSE 'issued'
+    END,
+    'PHP', f.amount,
+    (f.issue_ts AT TIME ZONE 'Asia/Manila')::date, f.due_on,
+    f.case_officer_id, f.issue_ts, f.issue_ts
+  FROM final f
+  RETURNING id, invoice_no
 ),
 new_items AS (
   INSERT INTO invoice_items (invoice_id, description, quantity, unit_price_minor, sort_order)
-  SELECT id, 'Professional service fee', 1, total_minor, 0 FROM new_invoices
+  SELECT ni.id, f.descr, 1, f.amount, 0
+  FROM new_invoices ni JOIN final f ON f.invoice_no = ni.invoice_no
   RETURNING invoice_id
+),
+parts AS (
+  SELECT f.invoice_no, f.client_id, f.proposal_id, f.case_officer_id, f.r, f.h,
+         pt.part_no, pt.amount_minor, pt.paid_ts, pt.failed
+  FROM final f
+  CROSS JOIN LATERAL (VALUES
+    (1, CASE WHEN f.r BETWEEN 70 AND 84 THEN f.amount * 6 / 10 ELSE f.amount END,
+        f.pay1_ts, f.r BETWEEN 85 AND 89),
+    (2, CASE WHEN f.r BETWEEN 70 AND 84 THEN f.amount - f.amount * 6 / 10 ELSE f.amount END,
+        f.done_ts, FALSE)
+  ) AS pt(part_no, amount_minor, paid_ts, failed)
+  WHERE f.r NOT BETWEEN 90 AND 94
+    AND (pt.part_no = 1 OR f.r BETWEEN 70 AND 89)
+    AND pt.paid_ts <= now()
 )
 INSERT INTO payments (
   payment_no, client_id, invoice_id, proposal_id, method, status, currency,
@@ -1323,32 +1396,26 @@ INSERT INTO payments (
   created_at, updated_at
 )
 SELECT
-  'PAY-' || substr(i.invoice_no, 5),
-  i.client_id,
-  i.id,
-  i.proposal_id,
-  methods.method,
-  CASE
-    WHEN g.n % 100 = 0 THEN 'pending'
-    WHEN g.n % 100 = 1 THEN 'failed'
-    WHEN g.n % 200 = 2 THEN 'partially_refunded'
-    WHEN g.n % 200 = 3 THEN 'refunded'
-    ELSE 'succeeded'
-  END,
-  'PHP',
-  i.total_minor,
-  CASE WHEN methods.method = 'stripe' THEN 'pi_' || i.invoice_no ELSE NULL END,
-  CASE WHEN methods.method = 'bank_transfer' THEN 'REF-' || i.invoice_no ELSE NULL END,
-  CASE WHEN g.n % 100 IN (0, 1) THEN NULL ELSE i.created_at END,
-  i.created_by,
-  i.created_at,
-  i.created_at
-FROM new_invoices i
-JOIN new_items ni ON ni.invoice_id = i.id
-CROSS JOIN LATERAL (SELECT split_part(i.invoice_no, '-', 4)::int AS n) g
+  m.payment_no, p.client_id, ni.id, p.proposal_id, m.method,
+  CASE WHEN p.failed THEN 'failed'
+       WHEN p.r BETWEEN 95 AND 97 THEN 'partially_refunded'
+       WHEN p.r >= 98 THEN 'refunded'
+       ELSE 'succeeded' END,
+  'PHP', p.amount_minor,
+  CASE WHEN m.method = 'stripe' THEN 'pi_' || m.payment_no END,
+  CASE WHEN m.method = 'bank_transfer' THEN 'REF-' || m.payment_no END,
+  CASE WHEN p.failed THEN NULL ELSE p.paid_ts END,
+  CASE WHEN m.method = 'stripe' THEN NULL ELSE p.case_officer_id END,
+  p.paid_ts, p.paid_ts
+FROM parts p
+JOIN new_invoices ni ON ni.invoice_no = p.invoice_no
 CROSS JOIN LATERAL (
-  SELECT (ARRAY['stripe','bank_transfer','cash','e_wallet','other'])[1 + (g.n % 5)] AS method
-) methods
+  SELECT
+    'PAY-' || substr(p.invoice_no, 5) || '-' || p.part_no::text AS payment_no,
+    CASE WHEN p.r BETWEEN 85 AND 89 THEN 'stripe'
+         ELSE (ARRAY['bank_transfer','stripe','e_wallet','cash','bank_transfer','other'])[1 + ((p.h / 17) % 6)::int]
+    END AS method
+) m
 "#;
 
 const REFUNDS: &str = r#"
@@ -1357,34 +1424,26 @@ SELECT
   p.id,
   CASE WHEN p.status = 'refunded' THEN p.amount_minor ELSE p.amount_minor / 2 END,
   CASE WHEN p.status = 'refunded' THEN 'Full refund' ELSE 'Partial refund of service fee' END,
-  CASE
-    WHEN seq.n % 40 = 0 THEN 'pending'
-    WHEN seq.n % 40 = 1 THEN 'failed'
-    ELSE 'succeeded'
-  END,
+  CASE WHEN rf.created_at > now() - INTERVAL '3 days' THEN 'pending' ELSE 'succeeded' END,
   CASE WHEN p.method = 'stripe' THEN 're_' || p.payment_no ELSE NULL END,
   p.recorded_by,
-  p.created_at
-FROM (
-  SELECT payments.*, row_number() OVER (ORDER BY payment_no) AS n
-  FROM payments
-  WHERE status IN ('refunded', 'partially_refunded')
-) p
-CROSS JOIN LATERAL (SELECT p.n) seq
+  rf.created_at
+FROM payments p
+CROSS JOIN LATERAL (SELECT LEAST(now(), p.created_at + INTERVAL '4 days') AS created_at) rf
+WHERE p.status IN ('refunded', 'partially_refunded')
 "#;
 
 const STRIPE: &str = r#"
 INSERT INTO stripe_webhook_events (id, event_type, payload, received_at, processed_at)
 SELECT
   'evt_' || payment_no,
-  'payment_intent.succeeded',
+  CASE WHEN status = 'failed' THEN 'payment_intent.payment_failed' ELSE 'payment_intent.succeeded' END,
   jsonb_build_object('payment_no', payment_no, 'amount_minor', amount_minor),
   COALESCE(received_at, created_at),
   COALESCE(received_at, created_at)
 FROM payments
-WHERE method = 'stripe' AND status = 'succeeded'
+WHERE method = 'stripe'
 ORDER BY payment_no
-LIMIT 100
 "#;
 
 const TEMPLATES: &str = r#"
@@ -1604,11 +1663,6 @@ JOIN staff_users s ON s.email = 'admin_1@wizeworkspace.local'
 "#;
 
 const COUNTS: &str = r#"
-WITH grouped AS MATERIALIZED (
-  SELECT count(*) AS cnt
-  FROM payments
-  GROUP BY client_id, date_trunc('month', created_at AT TIME ZONE 'Asia/Manila')
-)
 SELECT
   (SELECT count(*) FROM staff_users WHERE email IN (
     'admin_1@wizeworkspace.local',
@@ -1619,9 +1673,8 @@ SELECT
   (SELECT count(*) FROM clients) AS clients,
   (SELECT count(*) FROM portal_users) AS portals,
   (SELECT count(*) FROM payments) AS payments,
-  (SELECT count(*) FROM grouped) AS groups,
-  (SELECT COALESCE(min(cnt), 0) FROM grouped) AS min_per_month,
-  (SELECT COALESCE(max(cnt), 0) FROM grouped) AS max_per_month
+  (SELECT count(*) FROM invoices) AS invoices,
+  (SELECT count(DISTINCT date_trunc('month', created_at AT TIME ZONE 'Asia/Manila')) FROM payments) AS months
 "#;
 
 const VERIFY: &str = r#"
@@ -1631,8 +1684,8 @@ DECLARE
   tbl text;
 BEGIN
   IF (SELECT min(created_at AT TIME ZONE 'Asia/Manila') FROM payments) < timestamp '2026-01-01'
-     OR (SELECT max(created_at AT TIME ZONE 'Asia/Manila') FROM payments) >= timestamp '2026-12-15' THEN
-    RAISE EXCEPTION 'payment dates fall outside Jan 2026 through 14 Dec 2026';
+     OR (SELECT max(created_at) FROM payments) > now() THEN
+    RAISE EXCEPTION 'payment dates fall before 1 Jan 2026 or in the future';
   END IF;
   FOR tbl IN
     SELECT tablename FROM pg_tables

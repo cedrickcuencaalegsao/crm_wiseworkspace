@@ -1,15 +1,22 @@
+mod dashboards;
+pub mod idb;
 mod model;
 mod seed;
 
+pub use dashboards::{
+    group_items, live_stat, restore_active, restore_order, series_points, use_dashboard, Dashboard,
+    LiveStat,
+};
 pub use model::*;
 
 use dioxus::prelude::*;
 
-const STORAGE_KEY: &str = "wise.workspace";
+use crate::hooks::use_auth::{use_auth, workspace_storage_key};
 
 #[derive(Clone, Copy)]
 pub struct WorkspaceStore {
     data: Signal<Workspace>,
+    owner: Signal<Option<String>>,
 }
 
 impl WorkspaceStore {
@@ -32,7 +39,8 @@ impl WorkspaceStore {
             let mut workspace = data.write();
             f(&mut workspace)
         };
-        persist(&data.read());
+        let owner = self.owner.peek().clone();
+        persist(&data.read(), owner.as_deref());
         result
     }
 }
@@ -41,28 +49,50 @@ fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok()?
 }
 
-fn load_workspace() -> Workspace {
+fn load_workspace_for(user_id: Option<&str>) -> Workspace {
+    let Some(user_id) = user_id else {
+        return seed::seed();
+    };
     let Some(storage) = storage() else {
         return seed::seed();
     };
-    let Ok(Some(raw)) = storage.get_item(STORAGE_KEY) else {
+    let Ok(Some(raw)) = storage.get_item(&workspace_storage_key(user_id)) else {
         return seed::seed();
     };
     serde_json::from_str(&raw).unwrap_or_else(|_| seed::seed())
 }
 
-fn persist(workspace: &Workspace) {
+fn persist(workspace: &Workspace, user_id: Option<&str>) {
+    let Some(user_id) = user_id else {
+        return;
+    };
     let Some(storage) = storage() else {
         return;
     };
     if let Ok(raw) = serde_json::to_string(workspace) {
-        let _ = storage.set_item(STORAGE_KEY, &raw);
+        let _ = storage.set_item(&workspace_storage_key(user_id), &raw);
     }
 }
 
 pub fn use_workspace_provider() {
-    use_context_provider(|| WorkspaceStore {
-        data: Signal::new(load_workspace()),
+    let auth = use_auth();
+    let initial_id = auth.user_id();
+    let owner_id = initial_id.clone();
+    let load_id = initial_id;
+    let store = use_context_provider(move || WorkspaceStore {
+        data: Signal::new(load_workspace_for(load_id.as_deref())),
+        owner: Signal::new(owner_id),
+    });
+    use_effect(move || {
+        let next = auth.user_id();
+        if store.owner.peek().as_ref() == next.as_ref() {
+            return;
+        }
+        let loaded = load_workspace_for(next.as_deref());
+        let mut owner = store.owner;
+        owner.set(next);
+        let mut data = store.data;
+        data.set(loaded);
     });
 }
 

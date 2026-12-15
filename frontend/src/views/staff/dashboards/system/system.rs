@@ -1,6 +1,8 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
+use crate::state::{group_items, live_stat, series_points, use_dashboard, LiveStat};
+
 use crate::components::area_chart::AreaChart;
 use crate::components::bar_chart::BarChart;
 use crate::components::icons;
@@ -626,26 +628,29 @@ pub fn SystemDashboard() -> Element {
         write_stored(ACTIVE_KEY, id);
     });
 
-    let cards: Vec<&'static StatDef> = order
+    let dash = use_dashboard("system");
+    let model = dash.read();
+    let stats = [
+        live_stat(&model, UPTIME_ID, "Uptime", icons::GAUGE, StatAccent::Teal),
+        live_stat(&model, LATENCY_ID, "Queue Depth", icons::TIMER, StatAccent::Blue),
+        live_stat(&model, ERRORS_ID, "Errors", icons::ACTIVITY, StatAccent::Orange),
+        live_stat(&model, RETRIES_ID, "Request Rate", icons::REFRESH_CW, StatAccent::Purple),
+    ];
+    let cards: Vec<LiveStat> = order
         .read()
         .iter()
-        .filter_map(|id: &&'static str| -> Option<&'static StatDef> { stat_by_id(id) })
+        .filter_map(|id| stats.iter().find(|stat| stat.id == *id).cloned())
         .collect();
 
     let count: usize = cards.len();
-    let active_index: usize = cards
-        .iter()
-        .position(|stat: &&'static StatDef| -> bool { stat.id == active_id() })
-        .unwrap_or(0);
-    let deck: Vec<(&'static StatDef, usize, bool)> = cards
+    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
-        .map(
-            |(index, stat): (usize, &&'static StatDef)| -> (&'static StatDef, usize, bool) {
-                let pos: usize = deck_position(index, active_index, count);
-                (*stat, pos, count > DECK_VISIBLE && pos == count - 1)
-            },
-        )
+        .map(|(index, stat)| {
+            let pos = deck_position(index, active_index, count);
+            (stat.clone(), pos, count > DECK_VISIBLE && pos == count - 1)
+        })
         .collect();
 
     let drag: f64 = swipe_dx();
@@ -664,204 +669,81 @@ pub fn SystemDashboard() -> Element {
     let show_errors: bool = active_id() == ERRORS_ID;
     let show_retries: bool = active_id() == RETRIES_ID;
 
-    let labels: Vec<String> = MONTHS
-        .iter()
-        .map(|month: &&str| -> String { month.to_string() })
-        .collect();
-    let full_labels: Vec<String> = MONTHS_FULL
-        .iter()
-        .map(|month: &&str| -> String { month.to_string() })
-        .collect();
-    let pct_axis: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0}%") });
-    let pct_tip: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.1}%") });
-    let count_axis: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format_compact_number(value) });
-    let count_tip: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0}") });
-    let ms_axis: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0}") });
-    let ms_tip: Callback<f64, String> =
-        Callback::new(|value: f64| -> String { format!("{value:.0} ms") });
-
-    let uptime_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Uptime",
-        "var(--chart-teal)",
-        UPTIME_MONTHLY.to_vec(),
-    )];
-    let uptime_delta: f64 = UPTIME_MONTHLY[11] - UPTIME_MONTHLY[10];
-    let (uptime_footer, uptime_footer_icon) = points_footer(uptime_delta, "points");
-    let health_segments: Vec<RadialSegment> = HEALTH_SEGMENTS
-        .iter()
-        .map(|segment: &HealthSegment| -> RadialSegment {
-            RadialSegment::new(segment.name, segment.value, segment.color)
-        })
-        .collect();
-    let health_total: f64 = HEALTH_SEGMENTS
-        .iter()
-        .map(|segment: &HealthSegment| -> f64 { segment.value })
-        .sum();
-    let top_health: Option<&HealthSegment> =
-        HEALTH_SEGMENTS
-            .iter()
-            .max_by(|a: &&HealthSegment, b: &&HealthSegment| {
-                a.value
-                    .partial_cmp(&b.value)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let health_footer: String = match top_health {
-        Some(segment) if health_total > 0.0 => format!(
-            "{} accounts for {:.0}% of uptime share",
-            segment.name,
-            segment.value / health_total * 100.0
-        ),
-        _ => String::new(),
-    };
-    let health_footer_note: String = format!("Segments sum to {health_total:.1}% uptime");
-
-    let latency_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "API p95",
-        "var(--chart-blue)",
-        LATENCY_MONTHLY.to_vec(),
-    )];
-    let latency_prev: f64 = LATENCY_MONTHLY[10];
-    let latency_change_pct: f64 = if latency_prev > 0.0 {
-        (LATENCY_MONTHLY[11] / latency_prev - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let (latency_footer, latency_footer_icon) = trend_footer(latency_change_pct);
-    let latency_labels: Vec<String> = LATENCY_BY_SERVICE
-        .iter()
-        .map(|service: &ServiceLatency| -> String { service.name.to_string() })
-        .collect();
-    let latency_by_service: Vec<ChartSeries> = vec![ChartSeries::new(
-        "p95",
-        "var(--chart-blue)",
-        LATENCY_BY_SERVICE
-            .iter()
-            .map(|service: &ServiceLatency| -> f64 { service.ms })
-            .collect(),
-    )];
-    let latency_mix_footer: String =
-        format!("API p95 matches the card at {:.0} ms", LATENCY_MONTHLY[11]);
-
-    let resource_labels: Vec<String> = RESOURCE_HOURS
-        .iter()
-        .map(|hour: &&str| -> String { hour.to_string() })
-        .collect();
-    let resource_full_labels: Vec<String> = RESOURCE_HOURS_FULL
-        .iter()
-        .map(|hour: &&str| -> String { hour.to_string() })
-        .collect();
-    let resource_series: Vec<ChartSeries> = SERVER_RESOURCES
-        .iter()
-        .map(|resource: &ServerResource| -> ChartSeries {
-            ChartSeries::new(resource.name, resource.color, resource.hourly.to_vec())
-        })
-        .collect();
-    let cpu: &ServerResource = &SERVER_RESOURCES[0];
-    let (cpu_peak, cpu_peak_idx): (f64, usize) = cpu
-        .hourly
-        .iter()
-        .enumerate()
-        .max_by(|(_, a): &(usize, &f64), (_, b): &(usize, &f64)| {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(index, value): (usize, &f64)| -> (f64, usize) { (*value, index) })
-        .unwrap_or((0.0, 0));
-    let resource_footer: String = format!(
-        "CPU peaked at {cpu_peak:.0}% at {}",
-        RESOURCE_HOURS_FULL[cpu_peak_idx]
-    );
-
-    let log_series: Vec<ChartSeries> = LOG_VOLUMES
-        .iter()
-        .map(|series: &LogVolumeSeries| -> ChartSeries {
-            ChartSeries::new(series.name, series.color, series.monthly.to_vec())
-        })
-        .collect();
-    let errors_prev: f64 = ERRORS_MONTHLY[10];
-    let errors_change_pct: f64 = if errors_prev > 0.0 {
-        (ERRORS_MONTHLY[11] / errors_prev - 1.0) * 100.0
-    } else {
-        0.0
-    };
-    let log_footer: String = if errors_change_pct <= 0.0 {
-        format!("Errors down by {:.1}% this month", -errors_change_pct)
-    } else {
-        format!("Errors up by {errors_change_pct:.1}% this month")
-    };
-    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 {
-        icons::TRENDING_DOWN
-    } else {
-        icons::TRENDING_UP
-    };
-    let log_footer_note: String = format!(
-        "{} errors, {} warns, {} info in December",
-        format_compact_number(ERRORS_MONTHLY[11]),
-        format_compact_number(LOG_VOLUMES[1].monthly[11]),
-        format_compact_number(LOG_VOLUMES[2].monthly[11])
-    );
-    let error_labels: Vec<String> = DECEMBER_ERRORS
-        .iter()
-        .map(|service: &ServiceErrors| -> String { service.name.to_string() })
-        .collect();
-    let error_series: Vec<ChartSeries> = vec![ChartSeries::new(
-        "Errors",
-        "#ef4444",
-        DECEMBER_ERRORS
-            .iter()
-            .map(|service: &ServiceErrors| -> f64 { service.count })
-            .collect(),
-    )];
-    let error_total: f64 = DECEMBER_ERRORS
-        .iter()
-        .map(|service: &ServiceErrors| -> f64 { service.count })
-        .sum();
-    let top_error: Option<&ServiceErrors> =
-        DECEMBER_ERRORS
-            .iter()
-            .max_by(|a: &&ServiceErrors, b: &&ServiceErrors| {
-                a.count
-                    .partial_cmp(&b.count)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-    let error_service_footer: String = match top_error {
-        Some(service) if error_total > 0.0 => format!(
-            "{} accounts for {:.0}% of December errors",
-            service.name,
-            service.count / error_total * 100.0
-        ),
-        _ => String::new(),
-    };
-    let error_service_note: String = format!("Sums to {:.0} December errors", error_total);
-
-    let fix_retry_series: Vec<ChartSeries> = vec![
-        ChartSeries::new("Errors Fixed", "#0d9488", ERRORS_FIXED_MONTHLY.to_vec()),
-        ChartSeries::new("Retries", "#ea7a12", RETRIES_MONTHLY.to_vec()),
+    let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
+    let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
+    let pct_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}%"));
+    let pct_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}%"));
+    let count_axis: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let count_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let ms_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
+    let ms_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}"));
+    let uptime_points = series_points(&model, "uptime");
+    let uptime_series = vec![ChartSeries::new("Uptime", "var(--chart-teal)", uptime_points.clone())];
+    let uptime_delta = uptime_points.last().copied().unwrap_or(0.0) - if uptime_points.len() >= 2 { uptime_points[uptime_points.len() - 2] } else { 0.0 };
+    let uptime_footer = if uptime_delta >= 0.0 { format!("Up by {uptime_delta:.1} points vs last month") } else { format!("Down by {:.1} points vs last month", -uptime_delta) };
+    let uptime_footer_icon: &'static str = if uptime_delta >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let health = group_items(&model, "health");
+    let colors = ["var(--chart-teal)", "var(--chart-orange)", "var(--chart-blue)", "var(--chart-purple)"];
+    let health_segments: Vec<RadialSegment> = health.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let health_total: f64 = health.iter().map(|item| item.value).sum();
+    let top_health = health.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let health_footer = match top_health { Some(item) if health_total > 0.0 => format!("{} is {:.0}% of the snapshot", item.name, item.value / health_total * 100.0), _ => String::new() };
+    let health_footer_note = format!("Segments sum to {health_total:.1}");
+    let queue_points = series_points(&model, "queue");
+    let latency_series = vec![ChartSeries::new("Queue depth", "var(--chart-blue)", queue_points.clone())];
+    let latency_prev = if queue_points.len() >= 2 { queue_points[queue_points.len() - 2] } else { 0.0 };
+    let latency_last = queue_points.last().copied().unwrap_or(0.0);
+    let latency_change_pct = if latency_prev > 0.0 { (latency_last / latency_prev - 1.0) * 100.0 } else { 0.0 };
+    let latency_footer = if latency_change_pct <= 0.0 { format!("Queue down by {:.1}% this month", -latency_change_pct) } else { format!("Queue up by {latency_change_pct:.1}% this month") };
+    let latency_footer_icon: &'static str = if latency_change_pct <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
+    let hotspots = group_items(&model, "hotspots");
+    let latency_labels: Vec<String> = hotspots.iter().map(|item| item.name.clone()).collect();
+    let latency_by_service = vec![ChartSeries::new("Errors", "var(--chart-orange)", hotspots.iter().map(|item| item.value).collect())];
+    let latency_mix_footer = hotspots.first().map(|item| format!("{} has the most errors", item.name)).unwrap_or_default();
+    let resource_labels = labels.clone();
+    let resource_full_labels = full_labels.clone();
+    let resource_series = vec![
+        ChartSeries::new("Requests / sec", "var(--chart-blue)", series_points(&model, "requests")),
+        ChartSeries::new("Queued", "var(--chart-orange)", queue_points.clone()),
+        ChartSeries::new("Pending", "var(--chart-purple)", series_points(&model, "pending")),
     ];
-    let retry_delta: f64 = RETRIES_MONTHLY[11] - RETRIES_MONTHLY[10];
-    let (retry_footer, retry_footer_icon): (String, &'static str) = if retry_delta >= 0.0 {
-        (
-            format!("Up by {retry_delta:.0} vs November"),
-            icons::TRENDING_UP,
-        )
-    } else {
-        (
-            format!("Down by {:.0} vs November", -retry_delta),
-            icons::TRENDING_DOWN,
-        )
-    };
-    let retry_footer_note: String = format!(
-        "{} fixes vs {} retries in December",
-        format_compact_number(ERRORS_FIXED_MONTHLY[11]),
-        format_compact_number(RETRIES_MONTHLY[11])
-    );
-
-    let logs: Vec<SystemLog> = system_logs();
-    let hotspots: Vec<RetryHotspot> = retry_hotspots();
+    let request_points = series_points(&model, "requests");
+    let (peak, peak_idx) = request_points.iter().enumerate().fold((0.0_f64, 0_usize), |(best, best_i), (index, value)| if *value > best { (*value, index) } else { (best, best_i) });
+    let resource_footer = format!("Peak request rate {:.1} in {}", peak, labels.get(peak_idx).cloned().unwrap_or_default());
+    let error_points = series_points(&model, "errors");
+    let warn_points = series_points(&model, "warnings");
+    let log_series = vec![
+        ChartSeries::new("Errors", "var(--chart-orange)", error_points.clone()),
+        ChartSeries::new("Warnings", "var(--chart-purple)", warn_points.clone()),
+    ];
+    let errors_prev = if error_points.len() >= 2 { error_points[error_points.len() - 2] } else { 0.0 };
+    let errors_last = error_points.last().copied().unwrap_or(0.0);
+    let errors_change_pct = if errors_prev > 0.0 { (errors_last / errors_prev - 1.0) * 100.0 } else { 0.0 };
+    let log_footer = if errors_change_pct <= 0.0 { format!("Errors down by {:.1}% this month", -errors_change_pct) } else { format!("Errors up by {errors_change_pct:.1}% this month") };
+    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
+    let log_footer_note = format!("{} errors and {} warnings this month", format_compact_number(errors_last), format_compact_number(warn_points.last().copied().unwrap_or(0.0)));
+    let error_labels = hotspots.iter().map(|item| item.name.clone()).collect::<Vec<_>>();
+    let error_series = vec![ChartSeries::new("Errors", "var(--chart-orange)", hotspots.iter().map(|item| item.value).collect())];
+    let error_total: f64 = hotspots.iter().map(|item| item.value).sum();
+    let top_error = hotspots.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let error_service_footer = match top_error { Some(item) if error_total > 0.0 => format!("{} holds {:.0}% of errors", item.name, item.value / error_total * 100.0), _ => String::new() };
+    let error_service_note = format!("Sums to {:.0} errors", error_total);
+    let fix_retry_series = vec![
+        ChartSeries::new("Errors", "#0d9488", error_points.clone()),
+        ChartSeries::new("Requests", "#ea7a12", request_points.clone()),
+    ];
+    let retry_delta = request_points.last().copied().unwrap_or(0.0) - if request_points.len() >= 2 { request_points[request_points.len() - 2] } else { 0.0 };
+    let retry_footer = if retry_delta >= 0.0 { format!("Request rate up by {retry_delta:.1}") } else { format!("Request rate down by {:.1}", -retry_delta) };
+    let retry_footer_icon: &'static str = if retry_delta >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let retry_footer_note = format!("{} errors against the request-rate series", format_compact_number(errors_last));
+    let logs: Vec<SystemLog> = model.logs.iter().map(|log| SystemLog {
+        time: log.time.clone(),
+        level: match log.level.as_str() { "warn" => LogLevel::Warn, "info" => LogLevel::Info, _ => LogLevel::Error },
+        service: log.service.clone(), message: log.message.clone(), retries: 0,
+    }).collect();
+    let hotspots: Vec<RetryHotspot> = hotspots.iter().enumerate().map(|(index, item)| RetryHotspot {
+        service: item.name.clone(), category: "API".into(), category_color: colors[index % colors.len()].into(), retry_count: item.value.max(0.0) as u32, last_failure: "latest".into(),
+    }).collect();
 
     rsx! {
         section { class: "page page--system",

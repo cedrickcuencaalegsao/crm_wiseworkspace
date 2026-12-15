@@ -11,7 +11,7 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::hyperlink::Hyperlink;
 use crate::components::icons::{self, Icon};
 use crate::components::owly::use_owly;
-use crate::hooks::use_auth::use_auth;
+use crate::hooks::use_auth::{use_auth, AuthStatus};
 use crate::routes::Route;
 
 const OTP_LEN: usize = 6;
@@ -19,9 +19,10 @@ const RESEND_SECONDS: u32 = 60;
 const MIN_PASSWORD_LEN: usize = 8;
 
 /// TEMP: skip the auth API for flows the backend does not have yet
-/// (client login, request access, forgot password, OTP, reset).
+/// (request access, forgot password, OTP, reset).
 /// Every sign-in door tries the workspace login first. Staff and admin open
-/// `/dashboard`. A client account opens `/portal`.
+/// `/dashboard`. A client account opens `/portal` only after
+/// `POST /api/auth/client/login` succeeds.
 const MOCK_AUTH_BACKEND: bool = true;
 
 /// What Owly says once the new password is saved.
@@ -93,12 +94,12 @@ fn clear_reset_session() {
 
 /// Open the client portal when the email is not a workspace account.
 ///
-/// `Ok` means the caller should go to `/portal`. While client login is mocked,
-/// any workspace 401 takes that path, including a mistyped staff password.
+/// `Ok` means the caller should go to `/portal`. Client login has no API yet,
+/// so a workspace 401 stays on the form as invalid credentials.
 async fn enter_client_portal(email: &str, password: &str) -> Result<(), String> {
     if MOCK_AUTH_BACKEND {
         let _ = (email, password);
-        return Ok(());
+        return Err("Email or password is incorrect.".to_owned());
     }
 
     let response = reqwest::Client::new()
@@ -132,6 +133,15 @@ pub fn AuthUI() -> Element {
     let mut loading = use_signal(|| false);
     let owly = use_owly();
     let auth = use_auth();
+
+    use_effect(move || {
+        if auth.status() != AuthStatus::SignedIn {
+            return;
+        }
+        if let Some(session) = auth.session() {
+            nav.replace(session.home());
+        }
+    });
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -167,6 +177,7 @@ pub fn AuthUI() -> Element {
                 Err(err) if err.is_invalid_credentials() => {
                     match enter_client_portal(&client_email, &client_password).await {
                         Ok(()) => {
+                            auth.sign_in_client(client_email);
                             loading.set(false);
                             nav.replace(Route::ClientHome {});
                         }
@@ -305,6 +316,7 @@ pub fn AdminAuth() -> Element {
                 Err(err) if err.is_invalid_credentials() => {
                     match enter_client_portal(&client_email, &client_password).await {
                         Ok(()) => {
+                            auth.sign_in_client(client_email);
                             loading.set(false);
                             nav.replace(Route::ClientHome {});
                         }
@@ -428,6 +440,7 @@ pub fn ClientAuth() -> Element {
                 Err(err) if err.is_invalid_credentials() => {
                     match enter_client_portal(&client_email, &client_password).await {
                         Ok(()) => {
+                            auth.sign_in_client(client_email);
                             loading.set(false);
                             nav.replace(Route::ClientHome {});
                         }

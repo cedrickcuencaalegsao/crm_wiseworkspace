@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::access::use_access;
 use crate::routes::Route;
-use crate::state::{format_money, Workspace, TODAY};
+use crate::state::{format_money, Dashboard, Workspace, TODAY};
 
 /// One feature row on a department dashboard.
 #[derive(Clone, PartialEq)]
@@ -256,9 +256,49 @@ impl DepartmentWork {
                         "Passport, permit, and test results due by 2027-03-01. Today is {TODAY}."
                     ),
                     reminders,
-                    Route::DocumentationReminders {},
-                ),
-            ],
+                Route::DocumentationReminders {},
+            ),
+        ],
+        }
+    }
+
+    /// Department links and rankings from a dashboard GraphQL payload.
+    pub fn from_dashboard(
+        rankings_title: impl Into<String>,
+        dash: &Dashboard,
+        routes: &[(&str, Route)],
+        manager_only: &[&str],
+        manager: bool,
+    ) -> Self {
+        let links = dash
+            .links
+            .iter()
+            .filter(|link| manager || !manager_only.contains(&link.label.as_str()))
+            .filter_map(|link| {
+                let route = routes
+                    .iter()
+                    .find(|(label, _)| *label == link.label)
+                    .map(|(_, route)| route.clone())?;
+                Some(WorkLink {
+                    label: link.label.clone(),
+                    detail: link.detail.clone(),
+                    count: link.count.to_string(),
+                    route,
+                })
+            })
+            .collect();
+        Self {
+            rankings_title: rankings_title.into(),
+            rankings: dash
+                .ranks
+                .iter()
+                .take(5)
+                .map(|rank| RankRow {
+                    label: rank.label.clone(),
+                    value: rank.value.clone(),
+                })
+                .collect(),
+            links,
         }
     }
 }
