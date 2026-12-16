@@ -55,18 +55,30 @@ impl QueryRoot {
         read_system(&ctx.db).await
     }
 
-    /// Every lead in the caller's branch, newest first, for the sales kanban.
+    /// Branch leads, newest first. An admin sees every lead in the branch.
+    /// Everyone else sees leads they captured and leads assigned to them.
     #[graphql(name = "leadBoard")]
     async fn lead_board(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<BoardLead>> {
         let ctx = ctx.data::<Ctx>()?;
         read_lead_board(&ctx.db, &ctx.staff_id).await
     }
 
-    /// Leads in the caller's branch that are still New.
+    /// New leads in the same scope as `leadBoard`.
     #[graphql(name = "newLeadCount")]
     async fn new_lead_count(&self, ctx: &Context<'_>) -> async_graphql::Result<i32> {
         let ctx = ctx.data::<Ctx>()?;
         read_new_lead_count(&ctx.db, &ctx.staff_id).await
+    }
+
+    /// Officers in the caller's branch. `role` is `marketing_officer` or `case_officer`.
+    #[graphql(name = "leadOfficers")]
+    async fn lead_officers(
+        &self,
+        ctx: &Context<'_>,
+        role: String,
+    ) -> async_graphql::Result<Vec<LeadOfficer>> {
+        let ctx = ctx.data::<Ctx>()?;
+        read_lead_officers(&ctx.db, &ctx.staff_id, &role).await
     }
 }
 
@@ -130,6 +142,13 @@ struct DashLead {
 
 #[derive(SimpleObject, Clone, Default, sqlx::FromRow)]
 #[graphql(rename_fields = "camelCase")]
+struct LeadOfficer {
+    id: String,
+    name: String,
+}
+
+#[derive(SimpleObject, Clone, Default, sqlx::FromRow)]
+#[graphql(rename_fields = "camelCase")]
 struct BoardLead {
     id: String,
     lead_no: String,
@@ -143,6 +162,7 @@ struct BoardLead {
     score: i32,
     assigned_to: String,
     assignee_name: String,
+    created_by_name: String,
     created_on: String,
 }
 
@@ -238,29 +258,38 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-async fn lead_branch(db: &PgPool, staff_id: &str) -> async_graphql::Result<String> {
-    let branch: Option<String> = sqlx::query_scalar(
-        "SELECT a.branch_id::text
-         FROM staff_assignments a
-         JOIN roles r ON r.id = a.role_id
-         WHERE a.staff_id = $1::uuid
-           AND r.code IN ('marketing_officer', 'admin', 'sales_manager', 'case_officer')
-         ORDER BY a.is_primary DESC
-         LIMIT 1",
-    )
-    .bind(staff_id)
-    .fetch_optional(db)
-    .await
-    .map_err(db_err)?;
-    branch.ok_or_else(|| async_graphql::Error::new("You cannot view leads."))
+struct LeadScope {
+    branch: String,
+    /// Admin, marketing managers, and sales managers see every lead in the
+    /// branch. Officers see leads they captured and leads assigned to them.
+    sees_all: bool,
+}
+
+async fn lead_scope(db: &PgPool, staff_id: &str) -> async_graphql::Result<LeadScope> {
+    let Some(access) = crate::lead_scope::lead_access(db, staff_id)
+        .await
+        .map_err(db_err)?
+    else {
+        return Err(async_graphql::Error::new("You cannot view leads."));
+    };
+    Ok(LeadScope {
+        branch: access.branch_id,
+        sees_all: access.sees_all,
+    })
 }
 
 async fn read_new_lead_count(db: &PgPool, staff_id: &str) -> async_graphql::Result<i32> {
-    let branch = lead_branch(db, staff_id).await?;
+    let scope = lead_scope(db, staff_id).await?;
     let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM leads WHERE branch_id = $1::uuid AND status = 'new'",
+        "SELECT COUNT(*)
+         FROM leads
+         WHERE branch_id = $1::uuid
+           AND status = 'new'
+           AND ($2::bool OR assigned_to = $3::uuid OR created_by = $3::uuid)",
     )
-    .bind(branch)
+    .bind(&scope.branch)
+    .bind(scope.sees_all)
+    .bind(staff_id)
     .fetch_one(db)
     .await
     .map_err(db_err)?;
@@ -268,7 +297,7 @@ async fn read_new_lead_count(db: &PgPool, staff_id: &str) -> async_graphql::Resu
 }
 
 async fn read_lead_board(db: &PgPool, staff_id: &str) -> async_graphql::Result<Vec<BoardLead>> {
-    let branch = lead_branch(db, staff_id).await?;
+    let scope = lead_scope(db, staff_id).await?;
     sqlx::query_as(
         "SELECT l.id::text AS id,
                 l.lead_no,
@@ -282,15 +311,47 @@ async fn read_lead_board(db: &PgPool, staff_id: &str) -> async_graphql::Result<V
                 l.rank_score AS score,
                 COALESCE(l.assigned_to::text, '') AS assigned_to,
                 COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
                 to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on
          FROM leads l
          LEFT JOIN lead_sources src ON src.id = l.source_id
          LEFT JOIN stages st ON st.id = l.stage_id
          LEFT JOIN staff_users u ON u.id = l.assigned_to
+         LEFT JOIN staff_users creator ON creator.id = l.created_by
          WHERE l.branch_id = $1::uuid
+           AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
          ORDER BY l.created_at DESC, l.id DESC",
     )
-    .bind(branch)
+    .bind(&scope.branch)
+    .bind(scope.sees_all)
+    .bind(staff_id)
+    .fetch_all(db)
+    .await
+    .map_err(db_err)
+}
+
+async fn read_lead_officers(
+    db: &PgPool,
+    staff_id: &str,
+    role: &str,
+) -> async_graphql::Result<Vec<LeadOfficer>> {
+    if role != "marketing_officer" && role != "case_officer" {
+        return Err(async_graphql::Error::new("Unknown officer role."));
+    }
+    let scope = lead_scope(db, staff_id).await?;
+    sqlx::query_as(
+        "SELECT DISTINCT s.id::text AS id,
+                trim(s.first_name || ' ' || s.last_name) AS name
+         FROM staff_users s
+         JOIN staff_assignments a ON a.staff_id = s.id
+         JOIN roles r ON r.id = a.role_id
+         WHERE a.branch_id = $1::uuid
+           AND r.code = $2
+           AND s.status = 'active'
+         ORDER BY name, id",
+    )
+    .bind(&scope.branch)
+    .bind(role)
     .fetch_all(db)
     .await
     .map_err(db_err)
@@ -351,7 +412,14 @@ fn group_values(name: &str, rows: Vec<LabelValue>) -> DashGroup {
     }
 }
 
-fn card(id: &str, title: &str, value: String, current: f64, previous: f64, points: Vec<f64>) -> DashCard {
+fn card(
+    id: &str,
+    title: &str,
+    value: String,
+    current: f64,
+    previous: f64,
+    points: Vec<f64>,
+) -> DashCard {
     DashCard {
         id: id.to_string(),
         title: title.to_string(),
@@ -438,7 +506,11 @@ async fn months(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::
     Ok(year_points(&rows))
 }
 
-async fn pair(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::Result<CurrentPrevious> {
+async fn pair(
+    db: &PgPool,
+    branch: Option<&str>,
+    sql: &str,
+) -> async_graphql::Result<CurrentPrevious> {
     sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(branch)
         .fetch_one(db)
@@ -456,11 +528,18 @@ async fn number(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::
 }
 
 async fn plain_number(db: &PgPool, sql: &str) -> async_graphql::Result<f64> {
-    let (value,): (f64,) = sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned())).fetch_one(db).await.map_err(db_err)?;
+    let (value,): (f64,) = sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
+        .fetch_one(db)
+        .await
+        .map_err(db_err)?;
     Ok(value)
 }
 
-async fn labels(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::Result<Vec<LabelValue>> {
+async fn labels(
+    db: &PgPool,
+    branch: Option<&str>,
+    sql: &str,
+) -> async_graphql::Result<Vec<LabelValue>> {
     sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(branch)
         .fetch_all(db)
@@ -468,7 +547,11 @@ async fn labels(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::
         .map_err(db_err)
 }
 
-async fn label_months(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::Result<Vec<LabelMonth>> {
+async fn label_months(
+    db: &PgPool,
+    branch: Option<&str>,
+    sql: &str,
+) -> async_graphql::Result<Vec<LabelMonth>> {
     sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(branch)
         .fetch_all(db)
@@ -476,7 +559,11 @@ async fn label_months(db: &PgPool, branch: Option<&str>, sql: &str) -> async_gra
         .map_err(db_err)
 }
 
-async fn leads(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::Result<Vec<DashLead>> {
+async fn leads(
+    db: &PgPool,
+    branch: Option<&str>,
+    sql: &str,
+) -> async_graphql::Result<Vec<DashLead>> {
     sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(branch)
         .fetch_all(db)
@@ -484,7 +571,12 @@ async fn leads(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::R
         .map_err(db_err)
 }
 
-async fn people(db: &PgPool, role: &str, branch: Option<&str>, sql: &str) -> async_graphql::Result<Vec<DashPerson>> {
+async fn people(
+    db: &PgPool,
+    role: &str,
+    branch: Option<&str>,
+    sql: &str,
+) -> async_graphql::Result<Vec<DashPerson>> {
     let rows: Vec<PersonRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(branch)
         .fetch_all(db)
@@ -502,7 +594,11 @@ async fn people(db: &PgPool, role: &str, branch: Option<&str>, sql: &str) -> asy
         .collect())
 }
 
-async fn activity(db: &PgPool, branch: Option<&str>, sql: &str) -> async_graphql::Result<Vec<DashActivity>> {
+async fn activity(
+    db: &PgPool,
+    branch: Option<&str>,
+    sql: &str,
+) -> async_graphql::Result<Vec<DashActivity>> {
     sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(branch)
         .fetch_all(db)
@@ -568,7 +664,10 @@ struct Clock {
     month: i32,
 }
 
-async fn succeeded_payments(db: &PgPool, branch: Option<&str>) -> async_graphql::Result<PaymentYear> {
+async fn succeeded_payments(
+    db: &PgPool,
+    branch: Option<&str>,
+) -> async_graphql::Result<PaymentYear> {
     let clock: Clock = sqlx::query_as(
         "SELECT EXTRACT(YEAR FROM now())::int AS year, EXTRACT(MONTH FROM now())::int AS month",
     )
@@ -597,8 +696,16 @@ async fn succeeded_payments(db: &PgPool, branch: Option<&str>) -> async_graphql:
     let mut prev_total = 0.0;
     let mut prev_count = 0i64;
     let mut methods: Vec<DashItem> = Vec::new();
-    let prev_year = if clock.month == 1 { clock.year - 1 } else { clock.year };
-    let prev_month = if clock.month == 1 { 12 } else { clock.month - 1 };
+    let prev_year = if clock.month == 1 {
+        clock.year - 1
+    } else {
+        clock.year
+    };
+    let prev_month = if clock.month == 1 {
+        12
+    } else {
+        clock.month - 1
+    };
     for row in rows {
         if !(1..=12).contains(&row.month) {
             continue;
@@ -1056,28 +1163,110 @@ async fn read_overview(db: &PgPool, branch: Option<&str>) -> async_graphql::Resu
 
     Ok(Dashboard {
         cards: vec![
-            card("total-revenue", "Total Revenue", money_text(paid.lifetime), paid.total_current, paid.total_previous, paid.totals.clone()),
-            card("new-leads", "New Leads", count_text(leads_pair.current), leads_pair.current, leads_pair.previous, lead_points.clone()),
-            card("active-applications", "Active Applications", count_text(open_clients), open_pair.current, open_pair.previous, application_points.clone()),
-            card("approved-visas", "Approved Visas", count_text(visas), visa_pair.current, visa_pair.previous, visa_points.clone()),
-            card("system-performance", "System Performance", rate_text(snapshot.success_rate), snapshot.success_rate, 0.0, success_points.clone()),
+            card(
+                "total-revenue",
+                "Total Revenue",
+                money_text(paid.lifetime),
+                paid.total_current,
+                paid.total_previous,
+                paid.totals.clone(),
+            ),
+            card(
+                "new-leads",
+                "New Leads",
+                count_text(leads_pair.current),
+                leads_pair.current,
+                leads_pair.previous,
+                lead_points.clone(),
+            ),
+            card(
+                "active-applications",
+                "Active Applications",
+                count_text(open_clients),
+                open_pair.current,
+                open_pair.previous,
+                application_points.clone(),
+            ),
+            card(
+                "approved-visas",
+                "Approved Visas",
+                count_text(visas),
+                visa_pair.current,
+                visa_pair.previous,
+                visa_points.clone(),
+            ),
+            card(
+                "system-performance",
+                "System Performance",
+                rate_text(snapshot.success_rate),
+                snapshot.success_rate,
+                0.0,
+                success_points.clone(),
+            ),
         ],
         series: vec![
-            DashSeries { name: "revenue".into(), points: paid.totals.clone() },
-            DashSeries { name: "leads".into(), points: lead_points },
-            DashSeries { name: "applications".into(), points: application_points },
-            DashSeries { name: "visas".into(), points: visa_points },
-            DashSeries { name: "uptime".into(), points: success_points },
-            DashSeries { name: "errors".into(), points: error_points },
-            DashSeries { name: "warnings".into(), points: warn_points },
-            DashSeries { name: "requests".into(), points: request_points },
-            DashSeries { name: "queue".into(), points: queue_points },
-            DashSeries { name: "pending".into(), points: pending_points },
+            DashSeries {
+                name: "revenue".into(),
+                points: paid.totals.clone(),
+            },
+            DashSeries {
+                name: "leads".into(),
+                points: lead_points,
+            },
+            DashSeries {
+                name: "applications".into(),
+                points: application_points,
+            },
+            DashSeries {
+                name: "visas".into(),
+                points: visa_points,
+            },
+            DashSeries {
+                name: "uptime".into(),
+                points: success_points,
+            },
+            DashSeries {
+                name: "errors".into(),
+                points: error_points,
+            },
+            DashSeries {
+                name: "warnings".into(),
+                points: warn_points,
+            },
+            DashSeries {
+                name: "requests".into(),
+                points: request_points,
+            },
+            DashSeries {
+                name: "queue".into(),
+                points: queue_points,
+            },
+            DashSeries {
+                name: "pending".into(),
+                points: pending_points,
+            },
         ],
-        groups: vec![methods, sources, group_values("funnel", funnel_rows), stages, countries, hotspots, group_values("health", vec![
-            LabelValue { label: "Success".into(), value: snapshot.success_rate },
-            LabelValue { label: "Errors".into(), value: snapshot.error_rate },
-        ])],
+        groups: vec![
+            methods,
+            sources,
+            group_values("funnel", funnel_rows),
+            stages,
+            countries,
+            hotspots,
+            group_values(
+                "health",
+                vec![
+                    LabelValue {
+                        label: "Success".into(),
+                        value: snapshot.success_rate,
+                    },
+                    LabelValue {
+                        label: "Errors".into(),
+                        value: snapshot.error_rate,
+                    },
+                ],
+            ),
+        ],
         leads: recent_leads,
         people: people_rows,
         activity: activity_rows,
@@ -1282,9 +1471,24 @@ async fn read_sales(db: &PgPool, branch: Option<&str>) -> async_graphql::Result<
         .await?,
     );
 
-    let lead_count = number(db, branch, &format!("SELECT COUNT(*)::float8 FROM leads WHERE {BRANCH_LEAD}")).await?;
-    let client_count = number(db, branch, &format!("SELECT COUNT(*)::float8 FROM clients c WHERE {BRANCH_CLIENT}")).await?;
-    let proposal_count = number(db, branch, &format!("SELECT COUNT(*)::float8 FROM proposals p WHERE {BRANCH_PROPOSAL}")).await?;
+    let lead_count = number(
+        db,
+        branch,
+        &format!("SELECT COUNT(*)::float8 FROM leads WHERE {BRANCH_LEAD}"),
+    )
+    .await?;
+    let client_count = number(
+        db,
+        branch,
+        &format!("SELECT COUNT(*)::float8 FROM clients c WHERE {BRANCH_CLIENT}"),
+    )
+    .await?;
+    let proposal_count = number(
+        db,
+        branch,
+        &format!("SELECT COUNT(*)::float8 FROM proposals p WHERE {BRANCH_PROPOSAL}"),
+    )
+    .await?;
     let approval_count = number(
         db,
         branch,
@@ -1411,18 +1615,64 @@ async fn read_sales(db: &PgPool, branch: Option<&str>) -> async_graphql::Result<
     let rank_count = ranks.len() as f64;
     Ok(Dashboard {
         cards: vec![
-            card("closed-revenue", "Closed Revenue", money_text(paid.total_current), paid.total_current, paid.total_previous, paid.totals.clone()),
-            card("win-rate", "Win Rate", rate_text(win.current), win.current, win.previous, win_points.clone()),
-            card("open-pipeline", "Open Pipeline", money_text(pipeline.current), pipeline.current, pipeline.previous, pipeline_points.clone()),
-            card("avg-deal-size", "Avg Deal Size", money_text(paid.avg_current), paid.avg_current, paid.avg_previous, paid.averages.clone()),
+            card(
+                "closed-revenue",
+                "Closed Revenue",
+                money_text(paid.total_current),
+                paid.total_current,
+                paid.total_previous,
+                paid.totals.clone(),
+            ),
+            card(
+                "win-rate",
+                "Win Rate",
+                rate_text(win.current),
+                win.current,
+                win.previous,
+                win_points.clone(),
+            ),
+            card(
+                "open-pipeline",
+                "Open Pipeline",
+                money_text(pipeline.current),
+                pipeline.current,
+                pipeline.previous,
+                pipeline_points.clone(),
+            ),
+            card(
+                "avg-deal-size",
+                "Avg Deal Size",
+                money_text(paid.avg_current),
+                paid.avg_current,
+                paid.avg_previous,
+                paid.averages.clone(),
+            ),
         ],
         series: vec![
-            DashSeries { name: "closed".into(), points: paid.totals.clone() },
-            DashSeries { name: "win-rate".into(), points: win_points },
-            DashSeries { name: "pipeline".into(), points: pipeline_points },
-            DashSeries { name: "avg-deal".into(), points: paid.averages.clone() },
+            DashSeries {
+                name: "closed".into(),
+                points: paid.totals.clone(),
+            },
+            DashSeries {
+                name: "win-rate".into(),
+                points: win_points,
+            },
+            DashSeries {
+                name: "pipeline".into(),
+                points: pipeline_points,
+            },
+            DashSeries {
+                name: "avg-deal".into(),
+                points: paid.averages.clone(),
+            },
         ],
-        groups: vec![products, pipeline_stages, funnel, open_by_product, avg_by_product],
+        groups: vec![
+            products,
+            pipeline_stages,
+            funnel,
+            open_by_product,
+            avg_by_product,
+        ],
         leads: opportunities,
         people: {
             let mut rows = closers;
@@ -1433,14 +1683,46 @@ async fn read_sales(db: &PgPool, branch: Option<&str>) -> async_graphql::Result<
         logs: Vec::new(),
         ranks,
         links: vec![
-            link("Leads", lead_count, "Listings, assignments, engagements, and the top 50."),
-            link("Pipeline", lead_count + client_count, "Visual pipeline with custom stages."),
-            link("Clients", client_count, "Profiles, engagements, payments, stages, documents, and endorsement."),
-            link("Proposals", proposal_count, "Study programs and other services, with confirmation."),
-            link("Appointments", appointment_count, "Booking with conflict detection."),
-            link("Follow-ups", follow_count, "After a proposal is sent or viewed."),
-            link("Lookups", lookup, "Appointments, schools and programs, contracts, and payments."),
-            link("Approvals", approval_count, "Multi-level approval when the price or discount needs it."),
+            link(
+                "Leads",
+                lead_count,
+                "Listings, assignments, engagements, and the top 50.",
+            ),
+            link(
+                "Pipeline",
+                lead_count + client_count,
+                "Visual pipeline with custom stages.",
+            ),
+            link(
+                "Clients",
+                client_count,
+                "Profiles, engagements, payments, stages, documents, and endorsement.",
+            ),
+            link(
+                "Proposals",
+                proposal_count,
+                "Study programs and other services, with confirmation.",
+            ),
+            link(
+                "Appointments",
+                appointment_count,
+                "Booking with conflict detection.",
+            ),
+            link(
+                "Follow-ups",
+                follow_count,
+                "After a proposal is sent or viewed.",
+            ),
+            link(
+                "Lookups",
+                lookup,
+                "Appointments, schools and programs, contracts, and payments.",
+            ),
+            link(
+                "Approvals",
+                approval_count,
+                "Multi-level approval when the price or discount needs it.",
+            ),
             link("Rankings", rank_count, "Team rankings and performance."),
         ],
     })
@@ -1577,7 +1859,12 @@ async fn read_marketing(db: &PgPool, branch: Option<&str>) -> async_graphql::Res
          LIMIT 10",
     )
     .await?;
-    let lead_count = number(db, branch, &format!("SELECT COUNT(*)::float8 FROM leads WHERE {BRANCH_LEAD}")).await?;
+    let lead_count = number(
+        db,
+        branch,
+        &format!("SELECT COUNT(*)::float8 FROM leads WHERE {BRANCH_LEAD}"),
+    )
+    .await?;
     let event_count = number(
         db,
         branch,
@@ -1713,7 +2000,12 @@ async fn read_finance(db: &PgPool, branch: Option<&str>) -> async_graphql::Resul
          LIMIT 8",
     )
     .await?;
-    let client_count = number(db, branch, &format!("SELECT COUNT(*)::float8 FROM clients c WHERE {BRANCH_CLIENT}")).await?;
+    let client_count = number(
+        db,
+        branch,
+        &format!("SELECT COUNT(*)::float8 FROM clients c WHERE {BRANCH_CLIENT}"),
+    )
+    .await?;
     let payment_count = number(
         db,
         branch,
@@ -1747,12 +2039,43 @@ async fn read_finance(db: &PgPool, branch: Option<&str>) -> async_graphql::Resul
     }
     Ok(Dashboard {
         cards: vec![
-            card("collected", "Collected", money_text(paid.total_current), paid.total_current, paid.total_previous, paid.totals.clone()),
-            card("outstanding", "Outstanding", money_text(outstanding), outstanding, 0.0, vec![outstanding; 12]),
-            card("refunds", "Refunds", money_text(refunds.current), refunds.current, refunds.previous, refund_points),
-            card("expiring", "Renewals", count_text(renewals), renewals, 0.0, vec![renewals; 12]),
+            card(
+                "collected",
+                "Collected",
+                money_text(paid.total_current),
+                paid.total_current,
+                paid.total_previous,
+                paid.totals.clone(),
+            ),
+            card(
+                "outstanding",
+                "Outstanding",
+                money_text(outstanding),
+                outstanding,
+                0.0,
+                vec![outstanding; 12],
+            ),
+            card(
+                "refunds",
+                "Refunds",
+                money_text(refunds.current),
+                refunds.current,
+                refunds.previous,
+                refund_points,
+            ),
+            card(
+                "expiring",
+                "Renewals",
+                count_text(renewals),
+                renewals,
+                0.0,
+                vec![renewals; 12],
+            ),
         ],
-        series: vec![DashSeries { name: "collected".into(), points: paid.totals.clone() }],
+        series: vec![DashSeries {
+            name: "collected".into(),
+            points: paid.totals.clone(),
+        }],
         groups: vec![currencies],
         leads: Vec::new(),
         people: Vec::new(),
@@ -1760,12 +2083,32 @@ async fn read_finance(db: &PgPool, branch: Option<&str>) -> async_graphql::Resul
         logs: Vec::new(),
         ranks: ranks.clone(),
         links: vec![
-            link("Client lookup", client_count, "Find a client before recording a payment or contract."),
-            link("Payments", payment_count, "Payments for confirmed proposals."),
-            link("Contracts", contract_count, "Initial consultation, education services, generic services, and retainer."),
-            link("Invoices", invoice_count, "Partial payments, refunds, reminders, and direct payment."),
+            link(
+                "Client lookup",
+                client_count,
+                "Find a client before recording a payment or contract.",
+            ),
+            link(
+                "Payments",
+                payment_count,
+                "Payments for confirmed proposals.",
+            ),
+            link(
+                "Contracts",
+                contract_count,
+                "Initial consultation, education services, generic services, and retainer.",
+            ),
+            link(
+                "Invoices",
+                invoice_count,
+                "Partial payments, refunds, reminders, and direct payment.",
+            ),
             link("Renewals", renewals, "Contract renewals and expiry alerts."),
-            link("Revenue", collected_count, "Collected payments, kept in the currency they were recorded in."),
+            link(
+                "Revenue",
+                collected_count,
+                "Collected payments, kept in the currency they were recorded in.",
+            ),
         ],
     })
 }
@@ -1889,7 +2232,12 @@ async fn read_documentation(db: &PgPool, branch: Option<&str>) -> async_graphql:
          LIMIT 10",
     )
     .await?;
-    let client_count = number(db, branch, &format!("SELECT COUNT(*)::float8 FROM clients c WHERE {BRANCH_CLIENT}")).await?;
+    let client_count = number(
+        db,
+        branch,
+        &format!("SELECT COUNT(*)::float8 FROM clients c WHERE {BRANCH_CLIENT}"),
+    )
+    .await?;
     let doc_count = number(
         db,
         branch,
@@ -1905,10 +2253,38 @@ async fn read_documentation(db: &PgPool, branch: Option<&str>) -> async_graphql:
     }
     Ok(Dashboard {
         cards: vec![
-            card("documents-received", "Documents Received", count_text(stored.current), stored.current, stored.previous, stored_points),
-            card("pending-uploads", "Pending Uploads", count_text(pending), pending, 0.0, vec![pending; 12]),
-            card("expiring-documents", "Expiring", count_text(expiring), expiring, 0.0, vec![expiring; 12]),
-            card("failed-uploads", "Failed Uploads", count_text(failed), failed, 0.0, vec![failed; 12]),
+            card(
+                "documents-received",
+                "Documents Received",
+                count_text(stored.current),
+                stored.current,
+                stored.previous,
+                stored_points,
+            ),
+            card(
+                "pending-uploads",
+                "Pending Uploads",
+                count_text(pending),
+                pending,
+                0.0,
+                vec![pending; 12],
+            ),
+            card(
+                "expiring-documents",
+                "Expiring",
+                count_text(expiring),
+                expiring,
+                0.0,
+                vec![expiring; 12],
+            ),
+            card(
+                "failed-uploads",
+                "Failed Uploads",
+                count_text(failed),
+                failed,
+                0.0,
+                vec![failed; 12],
+            ),
         ],
         series: Vec::new(),
         groups: vec![by_type, by_status],
@@ -1918,10 +2294,26 @@ async fn read_documentation(db: &PgPool, branch: Option<&str>) -> async_graphql:
         logs: Vec::new(),
         ranks,
         links: vec![
-            link("Clients", client_count, "Assign officers, and look up clients, proposals, and contracts."),
-            link("Documents", doc_count, "Upload, watermarked download, and access log."),
-            link("Stages", client_count, "Client progress from intake through completion."),
-            link("Reminders", expiring, "Documents with an expiry date inside 90 days."),
+            link(
+                "Clients",
+                client_count,
+                "Assign officers, and look up clients, proposals, and contracts.",
+            ),
+            link(
+                "Documents",
+                doc_count,
+                "Upload, watermarked download, and access log.",
+            ),
+            link(
+                "Stages",
+                client_count,
+                "Client progress from intake through completion.",
+            ),
+            link(
+                "Reminders",
+                expiring,
+                "Documents with an expiry date inside 90 days.",
+            ),
         ],
     })
 }
@@ -2043,26 +2435,78 @@ async fn read_system(db: &PgPool) -> async_graphql::Result<Dashboard> {
     let log_rows = logs(db).await?;
     Ok(Dashboard {
         cards: vec![
-            card("uptime", "Uptime", rate_text(snapshot.success_rate), success_pair.current, success_pair.previous, success_points.clone()),
-            card("api-latency", "Queue Depth", count_text(snapshot.queued_requests), queue_pair.current, queue_pair.previous, queue_points.clone()),
-            card("errors", "Errors", count_text(error_pair.current), error_pair.current, error_pair.previous, error_points.clone()),
-            card("retries", "Request Rate", format!("{:.1}", snapshot.requests_per_second), rate_pair.current, rate_pair.previous, request_points.clone()),
+            card(
+                "uptime",
+                "Uptime",
+                rate_text(snapshot.success_rate),
+                success_pair.current,
+                success_pair.previous,
+                success_points.clone(),
+            ),
+            card(
+                "api-latency",
+                "Queue Depth",
+                count_text(snapshot.queued_requests),
+                queue_pair.current,
+                queue_pair.previous,
+                queue_points.clone(),
+            ),
+            card(
+                "errors",
+                "Errors",
+                count_text(error_pair.current),
+                error_pair.current,
+                error_pair.previous,
+                error_points.clone(),
+            ),
+            card(
+                "retries",
+                "Request Rate",
+                format!("{:.1}", snapshot.requests_per_second),
+                rate_pair.current,
+                rate_pair.previous,
+                request_points.clone(),
+            ),
         ],
         series: vec![
-            DashSeries { name: "uptime".into(), points: success_points },
-            DashSeries { name: "queue".into(), points: queue_points },
-            DashSeries { name: "pending".into(), points: pending_points },
-            DashSeries { name: "requests".into(), points: request_points },
-            DashSeries { name: "errors".into(), points: error_points },
-            DashSeries { name: "warnings".into(), points: warn_points },
+            DashSeries {
+                name: "uptime".into(),
+                points: success_points,
+            },
+            DashSeries {
+                name: "queue".into(),
+                points: queue_points,
+            },
+            DashSeries {
+                name: "pending".into(),
+                points: pending_points,
+            },
+            DashSeries {
+                name: "requests".into(),
+                points: request_points,
+            },
+            DashSeries {
+                name: "errors".into(),
+                points: error_points,
+            },
+            DashSeries {
+                name: "warnings".into(),
+                points: warn_points,
+            },
         ],
         groups: vec![
             hotspots,
             group_values(
                 "health",
                 vec![
-                    LabelValue { label: "Success".into(), value: snapshot.success_rate },
-                    LabelValue { label: "Errors".into(), value: snapshot.error_rate },
+                    LabelValue {
+                        label: "Success".into(),
+                        value: snapshot.success_rate,
+                    },
+                    LabelValue {
+                        label: "Errors".into(),
+                        value: snapshot.error_rate,
+                    },
                 ],
             ),
         ],

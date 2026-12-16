@@ -673,10 +673,34 @@ pub fn MarketingDashboard() -> Element {
     let dash = use_dashboard("marketing");
     let model = dash.read();
     let stats = [
-        live_stat(&model, LEADS_GENERATED_ID, "Leads Generated", icons::USERS, StatAccent::Purple),
-        live_stat(&model, COST_PER_LEAD_ID, "FSW Leads", icons::BADGE_CHECK, StatAccent::Teal),
-        live_stat(&model, QUALIFIED_RATE_ID, "Events", icons::CALENDAR, StatAccent::Orange),
-        live_stat(&model, CAMPAIGN_SPEND_ID, "Registrations", icons::MEGAPHONE, StatAccent::Blue),
+        live_stat(
+            &model,
+            LEADS_GENERATED_ID,
+            "Leads Generated",
+            icons::USERS,
+            StatAccent::Purple,
+        ),
+        live_stat(
+            &model,
+            COST_PER_LEAD_ID,
+            "FSW Leads",
+            icons::BADGE_CHECK,
+            StatAccent::Teal,
+        ),
+        live_stat(
+            &model,
+            QUALIFIED_RATE_ID,
+            "Events",
+            icons::CALENDAR,
+            StatAccent::Orange,
+        ),
+        live_stat(
+            &model,
+            CAMPAIGN_SPEND_ID,
+            "Registrations",
+            icons::MEGAPHONE,
+            StatAccent::Blue,
+        ),
     ];
     let cards: Vec<LiveStat> = order
         .read()
@@ -685,7 +709,10 @@ pub fn MarketingDashboard() -> Element {
         .collect();
 
     let count: usize = cards.len();
-    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let active_index: usize = cards
+        .iter()
+        .position(|stat| stat.id == active_id())
+        .unwrap_or(0);
     let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
@@ -713,15 +740,45 @@ pub fn MarketingDashboard() -> Element {
 
     let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
     let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
-    let colors = ["var(--chart-purple)", "var(--chart-blue)", "var(--chart-orange)", "var(--chart-teal)", "var(--chart-navy)"];
-    let card_points = |id: &str| model.cards.iter().find(|card| card.id == id).map(|card| card.points.clone()).filter(|points| !points.is_empty()).unwrap_or_else(|| vec![0.0; 12]);
+    let colors = [
+        "var(--chart-purple)",
+        "var(--chart-blue)",
+        "var(--chart-orange)",
+        "var(--chart-teal)",
+        "var(--chart-navy)",
+    ];
+    let card_points = |id: &str| {
+        model
+            .cards
+            .iter()
+            .find(|card| card.id == id)
+            .map(|card| card.points.clone())
+            .filter(|points| !points.is_empty())
+            .unwrap_or_else(|| vec![0.0; 12])
+    };
     let sources = group_items(&model, "source-months");
     let channel_labels: Vec<String> = sources.iter().map(|item| item.name.clone()).collect();
-    let channel_series: Vec<ChartSeries> = sources.iter().enumerate().map(|(index, item)| {
-        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
-    }).collect();
+    let channel_series: Vec<ChartSeries> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            ChartSeries::new(
+                &item.name,
+                colors[index % colors.len()],
+                if item.points.is_empty() {
+                    vec![0.0; 12]
+                } else {
+                    item.points.clone()
+                },
+            )
+        })
+        .collect();
     let lead_totals = card_points(LEADS_GENERATED_ID);
-    let lead_trend = vec![ChartSeries::new("Leads Generated", "var(--chart-purple)", lead_totals.clone())];
+    let lead_trend = vec![ChartSeries::new(
+        "Leads Generated",
+        "var(--chart-purple)",
+        lead_totals.clone(),
+    )];
     let count_axis: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
     let count_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let money_axis: Callback<f64, String> = Callback::new(|value| format_compact_currency(value));
@@ -729,47 +786,173 @@ pub fn MarketingDashboard() -> Element {
     let pct_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}%"));
     let pct_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}%"));
     let last_leads = lead_totals.last().copied().unwrap_or(0.0);
-    let prev_leads = if lead_totals.len() >= 2 { lead_totals[lead_totals.len() - 2] } else { 0.0 };
-    let leads_change_pct = if prev_leads > 0.0 { (last_leads / prev_leads - 1.0) * 100.0 } else { 0.0 };
-    let leads_footer = if leads_change_pct >= 0.0 { format!("Trending up by {leads_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -leads_change_pct) };
-    let leads_footer_icon: &'static str = if leads_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let top_source = sources.iter().max_by(|left, right| left.points.last().unwrap_or(&0.0).partial_cmp(right.points.last().unwrap_or(&0.0)).unwrap_or(std::cmp::Ordering::Equal));
-    let channel_footer = match top_source { Some(item) if last_leads > 0.0 => format!("{} is {:.0}% of this month's leads", item.name, item.points.last().copied().unwrap_or(0.0) / last_leads * 100.0), _ => String::new() };
+    let prev_leads = if lead_totals.len() >= 2 {
+        lead_totals[lead_totals.len() - 2]
+    } else {
+        0.0
+    };
+    let leads_change_pct = if prev_leads > 0.0 {
+        (last_leads / prev_leads - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let leads_footer = if leads_change_pct >= 0.0 {
+        format!("Trending up by {leads_change_pct:.1}% this month")
+    } else {
+        format!("Trending down by {:.1}% this month", -leads_change_pct)
+    };
+    let leads_footer_icon: &'static str = if leads_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let top_source = sources.iter().max_by(|left, right| {
+        left.points
+            .last()
+            .unwrap_or(&0.0)
+            .partial_cmp(right.points.last().unwrap_or(&0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let channel_footer = match top_source {
+        Some(item) if last_leads > 0.0 => format!(
+            "{} is {:.0}% of this month's leads",
+            item.name,
+            item.points.last().copied().unwrap_or(0.0) / last_leads * 100.0
+        ),
+        _ => String::new(),
+    };
     let cpl_series_data = card_points(COST_PER_LEAD_ID);
-    let cpl_trend = vec![ChartSeries::new("FSW leads", "var(--chart-teal)", cpl_series_data.clone())];
+    let cpl_trend = vec![ChartSeries::new(
+        "FSW leads",
+        "var(--chart-teal)",
+        cpl_series_data.clone(),
+    )];
     let cpl_dec = cpl_series_data.last().copied().unwrap_or(0.0);
-    let cpl_nov = if cpl_series_data.len() >= 2 { cpl_series_data[cpl_series_data.len() - 2] } else { 0.0 };
-    let cpl_change_pct = if cpl_nov > 0.0 { (cpl_dec / cpl_nov - 1.0) * 100.0 } else { 0.0 };
-    let cpl_footer = if cpl_change_pct >= 0.0 { format!("FSW leads up by {cpl_change_pct:.1}%") } else { format!("FSW leads down by {:.1}%", -cpl_change_pct) };
-    let cpl_footer_icon: &'static str = if cpl_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let cpl_nov = if cpl_series_data.len() >= 2 {
+        cpl_series_data[cpl_series_data.len() - 2]
+    } else {
+        0.0
+    };
+    let cpl_change_pct = if cpl_nov > 0.0 {
+        (cpl_dec / cpl_nov - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let cpl_footer = if cpl_change_pct >= 0.0 {
+        format!("FSW leads up by {cpl_change_pct:.1}%")
+    } else {
+        format!("FSW leads down by {:.1}%", -cpl_change_pct)
+    };
+    let cpl_footer_icon: &'static str = if cpl_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
     let source_now = group_items(&model, "sources");
     let cpl_by_channel: Vec<f64> = source_now.iter().map(|item| item.value).collect();
-    let cpl_channel_series = vec![ChartSeries::new("Leads", "var(--chart-purple)", cpl_by_channel.clone())];
-    let cpl_channel_footer = source_now.first().map(|item| format!("{} is the largest source", item.name)).unwrap_or_default();
+    let cpl_channel_series = vec![ChartSeries::new(
+        "Leads",
+        "var(--chart-purple)",
+        cpl_by_channel.clone(),
+    )];
+    let cpl_channel_footer = source_now
+        .first()
+        .map(|item| format!("{} is the largest source", item.name))
+        .unwrap_or_default();
     let qualified_points = card_points(QUALIFIED_RATE_ID);
-    let qualified_series = vec![ChartSeries::new("Events", "var(--chart-orange)", qualified_points.clone())];
-    let qualified_delta = qualified_points.last().copied().unwrap_or(0.0) - if qualified_points.len() >= 2 { qualified_points[qualified_points.len() - 2] } else { 0.0 };
-    let qualified_footer = if qualified_delta >= 0.0 { format!("Events up by {qualified_delta:.0}") } else { format!("Events down by {:.0}", -qualified_delta) };
-    let qualified_footer_icon: &'static str = if qualified_delta >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let funnel_stages: Vec<FunnelStage> = source_now.iter().enumerate().map(|(index, item)| FunnelStage::new(&item.name, "from", item.value, colors[index % colors.len()])).collect();
+    let qualified_series = vec![ChartSeries::new(
+        "Events",
+        "var(--chart-orange)",
+        qualified_points.clone(),
+    )];
+    let qualified_delta = qualified_points.last().copied().unwrap_or(0.0)
+        - if qualified_points.len() >= 2 {
+            qualified_points[qualified_points.len() - 2]
+        } else {
+            0.0
+        };
+    let qualified_footer = if qualified_delta >= 0.0 {
+        format!("Events up by {qualified_delta:.0}")
+    } else {
+        format!("Events down by {:.0}", -qualified_delta)
+    };
+    let qualified_footer_icon: &'static str = if qualified_delta >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let funnel_stages: Vec<FunnelStage> = source_now
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            FunnelStage::new(&item.name, "from", item.value, colors[index % colors.len()])
+        })
+        .collect();
     let funnel_footer = String::new();
     let funnel_footer_note = format!("{} sources", source_now.len());
     let spend_points = card_points(CAMPAIGN_SPEND_ID);
-    let spend_trend = vec![ChartSeries::new("Registrations", "var(--chart-blue)", spend_points.clone())];
+    let spend_trend = vec![ChartSeries::new(
+        "Registrations",
+        "var(--chart-blue)",
+        spend_points.clone(),
+    )];
     let spend_dec = spend_points.last().copied().unwrap_or(0.0);
-    let spend_nov = if spend_points.len() >= 2 { spend_points[spend_points.len() - 2] } else { 0.0 };
-    let spend_change_pct = if spend_nov > 0.0 { (spend_dec / spend_nov - 1.0) * 100.0 } else { 0.0 };
-    let spend_footer = if spend_change_pct >= 0.0 { format!("Registrations up by {spend_change_pct:.1}%") } else { format!("Registrations down by {:.1}%", -spend_change_pct) };
-    let spend_footer_icon: &'static str = if spend_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let spend_segments: Vec<RadialSegment> = source_now.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let spend_nov = if spend_points.len() >= 2 {
+        spend_points[spend_points.len() - 2]
+    } else {
+        0.0
+    };
+    let spend_change_pct = if spend_nov > 0.0 {
+        (spend_dec / spend_nov - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let spend_footer = if spend_change_pct >= 0.0 {
+        format!("Registrations up by {spend_change_pct:.1}%")
+    } else {
+        format!("Registrations down by {:.1}%", -spend_change_pct)
+    };
+    let spend_footer_icon: &'static str = if spend_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let spend_segments: Vec<RadialSegment> = source_now
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            RadialSegment::new(&item.name, item.value, colors[index % colors.len()])
+        })
+        .collect();
     let spend_total: f64 = source_now.iter().map(|item| item.value).sum();
-    let spend_mix_footer = source_now.first().map(|item| format!("{} leads", item.name)).unwrap_or_default();
+    let spend_mix_footer = source_now
+        .first()
+        .map(|item| format!("{} leads", item.name))
+        .unwrap_or_default();
     let spend_mix_note = format!("Percents of {}", format_compact_number(spend_total));
-    let spend_by_channel = vec![ChartSeries::new("Leads", "var(--chart-blue)", source_now.iter().map(|item| item.value).collect())];
-    let inbound: Vec<Lead> = model.leads.iter().map(|lead| Lead {
-        name: lead.name.clone(), interest: lead.interest.clone(), source: lead.source.clone(), source_color: "var(--chart-purple)".into(), assigned_to: lead.owner.clone(), received: lead.received.clone(),
-        status: match lead.status.as_str() { "contacted" => LeadStatus::Contacted, "qualified" | "converted" => LeadStatus::Qualified, "lost" => LeadStatus::Lost, _ => LeadStatus::New },
-    }).collect();
+    let spend_by_channel = vec![ChartSeries::new(
+        "Leads",
+        "var(--chart-blue)",
+        source_now.iter().map(|item| item.value).collect(),
+    )];
+    let inbound: Vec<Lead> = model
+        .leads
+        .iter()
+        .map(|lead| Lead {
+            name: lead.name.clone(),
+            interest: lead.interest.clone(),
+            source: lead.source.clone(),
+            source_color: "var(--chart-purple)".into(),
+            assigned_to: lead.owner.clone(),
+            received: lead.received.clone(),
+            status: match lead.status.as_str() {
+                "contacted" => LeadStatus::Contacted,
+                "qualified" | "converted" => LeadStatus::Qualified,
+                "lost" => LeadStatus::Lost,
+                _ => LeadStatus::New,
+            },
+        })
+        .collect();
     let qualified_rows = inbound.clone();
     let leads_by_marketer: Vec<AgentConversions> = Vec::new();
     let qualified_by_marketer: Vec<AgentConversions> = Vec::new();

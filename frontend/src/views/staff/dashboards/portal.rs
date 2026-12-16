@@ -256,9 +256,9 @@ impl DepartmentWork {
                         "Passport, permit, and test results due by 2027-03-01. Today is {TODAY}."
                     ),
                     reminders,
-                Route::DocumentationReminders {},
-            ),
-        ],
+                    Route::DocumentationReminders {},
+                ),
+            ],
         }
     }
 

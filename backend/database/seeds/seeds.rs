@@ -78,7 +78,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
     println!("dev password for every account: {DEV_PASSWORD}");
     println!("admins: admin_1@wizeworkspace.local through admin_3@wizeworkspace.local");
     println!(
-        "departments: marketing_1@wizeworkspace.local, sales_1@wizeworkspace.local, finance_1@wizeworkspace.local, documentation_1@wizeworkspace.local"
+        "officers: marketing_1@wizeworkspace.local, marketing_2@wizeworkspace.local, marketing_3@wizeworkspace.local, sales_1@wizeworkspace.local, sales_2@wizeworkspace.local, sales_3@wizeworkspace.local, finance_1@wizeworkspace.local, finance_2@wizeworkspace.local, finance_3@wizeworkspace.local, documentation_1@wizeworkspace.local, documentation_2@wizeworkspace.local, documentation_3@wizeworkspace.local"
+    );
+    println!(
+        "managers: manager_marketing_1@wizeworkspace.local, manager_sales_1@wizeworkspace.local, manager_accounting_1@wizeworkspace.local, manager_documentation_1@wizeworkspace.local"
     );
     println!("portal users: user_001@wizeworkspace.local through user_500@wizeworkspace.local");
     Ok(())
@@ -155,7 +158,7 @@ fn add_staff(
 }
 
 fn roster() -> Vec<Staff> {
-    let mut out = Vec::with_capacity(53);
+    let mut out = Vec::with_capacity(64);
     add_staff(
         &mut out,
         "Elena",
@@ -196,7 +199,7 @@ fn roster() -> Vec<Staff> {
         &mut out,
         "Luis",
         "Tan",
-        "sales_manager",
+        "case_officer",
         "sales",
         "MNL",
         Some("sales_1@wizeworkspace.local"),
@@ -219,6 +222,105 @@ fn roster() -> Vec<Staff> {
         "MNL",
         Some("documentation_1@wizeworkspace.local"),
     );
+    add_staff(
+        &mut out,
+        "Nora",
+        "Cruz",
+        "admin",
+        "marketing",
+        "MNL",
+        Some("manager_marketing_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Paolo",
+        "Reyes",
+        "admin",
+        "accounting",
+        "MNL",
+        Some("manager_accounting_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Elena",
+        "Santos",
+        "admin",
+        "documentation",
+        "MNL",
+        Some("manager_documentation_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Ada",
+        "Lim",
+        "marketing_officer",
+        "marketing",
+        "MNL",
+        Some("marketing_2@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Nico",
+        "Mercado",
+        "marketing_officer",
+        "marketing",
+        "MNL",
+        Some("marketing_3@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Rita",
+        "Cruz",
+        "case_officer",
+        "sales",
+        "MNL",
+        Some("sales_2@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Dante",
+        "Flores",
+        "case_officer",
+        "sales",
+        "MNL",
+        Some("sales_3@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Cora",
+        "Tan",
+        "accountant",
+        "accounting",
+        "MNL",
+        Some("finance_2@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Emilio",
+        "Reyes",
+        "accountant",
+        "accounting",
+        "MNL",
+        Some("finance_3@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Yana",
+        "Bautista",
+        "documentation_officer",
+        "documentation",
+        "MNL",
+        Some("documentation_2@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Lila",
+        "Aquino",
+        "documentation_officer",
+        "documentation",
+        "MNL",
+        Some("documentation_3@wizeworkspace.local"),
+    );
 
     for (first, last, branch) in [
         ("Isla", "Navarro", "MNL"),
@@ -236,8 +338,16 @@ fn roster() -> Vec<Staff> {
             None,
         );
     }
+    add_staff(
+        &mut out,
+        "Liza",
+        "Bautista",
+        "admin",
+        "sales",
+        "MNL",
+        Some("manager_sales_1@wizeworkspace.local"),
+    );
     for (first, last, branch) in [
-        ("Liza", "Bautista", "MNL"),
         ("Carlo", "Mendoza", "MNL"),
         ("Nina", "Gutierrez", "CEB"),
         ("Paolo", "Ramos", "CEB"),
@@ -321,15 +431,15 @@ fn roster() -> Vec<Staff> {
 
     assert_eq!(
         out.len(),
-        53,
-        "staff roster must be 3 admins + 4 department logins + 46 staff"
+        64,
+        "staff roster must be 3 admins + 4 department managers + 4 department logins + 8 named officers + 45 staff"
     );
     let mut emails: Vec<_> = out.iter().map(|s| s.email.clone()).collect();
     emails.sort();
     let total = emails.len();
     emails.dedup();
     assert_eq!(emails.len(), total, "staff emails must be unique");
-    assert_eq!(out.iter().filter(|s| s.role == "case_officer").count(), 24);
+    assert_eq!(out.iter().filter(|s| s.role == "case_officer").count(), 27);
     out
 }
 
@@ -390,6 +500,7 @@ async fn seed_master(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
     step(conn, "countries and document types", COUNTRIES_AND_DOCS).await?;
     step(conn, "stages and lead sources", STAGES_AND_SOURCES).await?;
     step(conn, "schools and programs", SCHOOLS_AND_PROGRAMS).await?;
+    step(conn, "partner institutions", PARTNER_INSTITUTIONS).await?;
     step(conn, "services and packages", SERVICES_AND_PACKAGES).await?;
     step(conn, "exchange rates", EXCHANGE_RATES).await?;
     step(conn, "events", EVENTS).await
@@ -533,7 +644,7 @@ async fn verify(conn: &mut PgConnection, through: i32) -> Result<(), Box<dyn Err
         through
     );
     if counts.admins != 3
-        || counts.staff != 53
+        || counts.staff != 64
         || counts.clients != 500
         || counts.portals != 500
         || counts.invoices == 0
@@ -623,7 +734,10 @@ INSERT INTO roles (code, name, description, is_system) VALUES
   ('case_officer', 'Case officer', 'Client files, documents, and follow-up', FALSE),
   ('accountant', 'Accountant', 'Invoices, payments, and refunds', FALSE),
   ('documentation_officer', 'Documentation officer', 'Document collection and contracts', FALSE),
-  ('marketing_officer', 'Marketing officer', 'Campaigns, events, and new leads', FALSE)
+  ('marketing_officer', 'Marketing officer', 'Campaigns, events, and new leads', FALSE),
+  ('marketing_manager', 'Marketing manager', 'Marketing team, campaigns, and lead assignment', FALSE),
+  ('accounting_manager', 'Accounting manager', 'Invoices, payments, and finance reports', FALSE),
+  ('documentation_manager', 'Documentation manager', 'Document collection, contracts, and team reports', FALSE)
 "#;
 
 const PERMISSIONS: &str = r#"
@@ -690,6 +804,16 @@ JOIN permissions p ON
   OR (r.code = 'marketing_officer' AND p.code = ANY(ARRAY[
     'lead.read','lead.create','lead.update','message.read','message.send',
     'calendar.read','calendar.create','report.read']))
+  OR (r.code = 'marketing_manager' AND p.code = ANY(ARRAY[
+    'lead.read','lead.create','lead.update','lead.assign','message.read','message.send',
+    'calendar.read','calendar.create','report.read']))
+  OR (r.code = 'accounting_manager' AND p.code = ANY(ARRAY[
+    'client.read','invoice.read','invoice.create','invoice.issue',
+    'payment.read','payment.record','payment.refund','proposal.read',
+    'report.read','task.read','task.update']))
+  OR (r.code = 'documentation_manager' AND p.code = ANY(ARRAY[
+    'client.read','document.read','document.upload','contract.read',
+    'task.read','task.update','calendar.read','calendar.create','report.read']))
 "#;
 
 const COUNTRIES_AND_DOCS: &str = r#"
@@ -768,6 +892,34 @@ FROM (VALUES
   ('University of Manchester', 'MSc Management', 'master', 12, 3200000::bigint, 'GBP')
 ) AS p(school, name, level, months, tuition, currency)
 JOIN schools s ON s.name = p.school
+"#;
+
+const PARTNER_INSTITUTIONS: &str = r#"
+INSERT INTO partner_institutions (kind, name, country_id, city, website)
+SELECT v.kind, v.name, c.id, v.city, v.website
+FROM (VALUES
+  ('school', 'University of Toronto', 'CA', 'Toronto', 'https://www.utoronto.ca'),
+  ('school', 'University of Melbourne', 'AU', 'Melbourne', 'https://www.unimelb.edu.au'),
+  ('school', 'University of Auckland', 'NZ', 'Auckland', 'https://www.auckland.ac.nz'),
+  ('school', 'University of Manchester', 'GB', 'Manchester', 'https://www.manchester.ac.uk'),
+  ('school', 'University of the Philippines Diliman', 'PH', 'Quezon City', 'https://upd.edu.ph'),
+  ('school', 'Ateneo de Manila University', 'PH', 'Quezon City', 'https://www.ateneo.edu'),
+  ('school', 'De La Salle University', 'PH', 'Manila', 'https://www.dlsu.edu.ph'),
+  ('school', 'University of British Columbia', 'CA', 'Vancouver', 'https://www.ubc.ca'),
+  ('school', 'Seneca Polytechnic', 'CA', 'Toronto', 'https://www.senecapolytechnic.ca'),
+  ('school', 'Monash University', 'AU', 'Melbourne', 'https://www.monash.edu'),
+  ('school', 'National University of Singapore', 'SG', 'Singapore', 'https://www.nus.edu.sg'),
+  ('school', 'University of Tokyo', 'JP', 'Tokyo', 'https://www.u-tokyo.ac.jp'),
+  ('company', 'Shopify', 'CA', 'Ottawa', 'https://www.shopify.com'),
+  ('company', 'Commonwealth Bank', 'AU', 'Sydney', 'https://www.commbank.com.au'),
+  ('company', 'DBS Bank', 'SG', 'Singapore', 'https://www.dbs.com'),
+  ('company', 'Emirates Group', 'AE', 'Dubai', 'https://www.emiratesgroup.com'),
+  ('company', 'Google', 'US', 'Mountain View', 'https://www.google.com'),
+  ('company', 'Samsung Electronics', 'KR', 'Seoul', 'https://www.samsung.com'),
+  ('company', 'Toyota Motor', 'JP', 'Toyota', 'https://www.toyota-global.com'),
+  ('company', 'Siemens', 'DE', 'Munich', 'https://www.siemens.com')
+) AS v(kind, name, iso2, city, website)
+JOIN countries c ON c.iso2 = v.iso2
 "#;
 
 const SERVICES_AND_PACKAGES: &str = r#"
@@ -877,7 +1029,7 @@ JOIN LATERAL (
   JOIN roles r ON r.id = a.role_id
   WHERE r.code = CASE WHEN n <= 500 THEN 'case_officer' ELSE 'sales_manager' END
   ORDER BY s.email
-  OFFSET (CASE WHEN n <= 500 THEN (n - 1) % 24 ELSE (n - 501) % 6 END)
+  OFFSET (CASE WHEN n <= 500 THEN (n - 1) % 24 ELSE (n - 501) % 5 END)
   LIMIT 1
 ) officer ON TRUE
 "#;
@@ -1544,7 +1696,7 @@ SELECT 'staff', s.id, 'task', 'New assignment', 'A client file needs attention.'
        CASE WHEN n % 2 = 0 THEN timestamptz '2026-07-01 00:00+00' ELSE NULL END
 FROM generate_series(1, 400) AS gs(n)
 JOIN staff_users s ON s.email = (
-  SELECT email FROM staff_users ORDER BY email OFFSET ((n - 1) % 53) LIMIT 1
+  SELECT email FROM staff_users ORDER BY email OFFSET ((n - 1) % 64) LIMIT 1
 );
 INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link, read_at)
 SELECT 'portal', pu.id, 'proposal', 'Proposal accepted', 'Your pathway proposal was accepted.',

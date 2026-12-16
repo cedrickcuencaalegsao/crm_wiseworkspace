@@ -16,3 +16,4 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Window", "Location", "Storage", "Document", "HtmlDocument", "Element", "HtmlElement", "HtmlAnchorElement", "IdbFactory", "IdbDatabase", "IdbObjectStore", "IdbTransaction", "IdbRequest", "IdbOpenDbRequest", "IdbTransactionMode", "Event", "EventTarget", "DomStringList", "Headers", "Request", "RequestInit", "Response", "ReadableStream", "ReadableStreamDefaultReader", "WebSocket", "MessageEvent"] }
 sha2 = "0.10"
 js-sys = "0.3"
+calamine = "0.40"

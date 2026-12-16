@@ -57,7 +57,10 @@ pub fn SalesClients() -> Element {
 pub fn SalesClient(id: String) -> Element {
     let store = use_workspace();
     let nav = navigator();
+    let auth = crate::hooks::use_auth::use_auth();
     use_audit_view(format!("client {id}"));
+    let mut remote = use_signal(|| None::<crate::leads_api::ClientRecord>);
+    let mut remote_state = use_signal(|| "idle".to_owned());
     let mut tab = use_signal(|| "Profile".to_owned());
     let mut stage = use_signal(String::new);
     let mut loaded = use_signal(String::new);
@@ -65,6 +68,28 @@ pub fn SalesClient(id: String) -> Element {
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let record_id = use_signal(|| id.clone());
+
+    use_effect(use_reactive!(|id| {
+        if !crate::leads_api::is_staff_id(&id) {
+            remote_state.set("skip".to_owned());
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            remote_state.set("missing".to_owned());
+            return;
+        };
+        remote_state.set("loading".to_owned());
+        let id = id.clone();
+        spawn(async move {
+            match crate::leads_api::get_client(&token, &id).await {
+                Ok(row) => {
+                    remote.set(Some(row));
+                    remote_state.set("ready".to_owned());
+                }
+                Err(_) => remote_state.set("missing".to_owned()),
+            }
+        });
+    }));
 
     use_effect(use_reactive!(|id| {
         if loaded.peek().as_str() == id.as_str() {
@@ -76,6 +101,34 @@ pub fn SalesClient(id: String) -> Element {
         }
         loaded.set(id.clone());
     }));
+
+    if crate::leads_api::is_staff_id(&record_id()) {
+        if remote_state() == "ready" {
+            if let Some(client) = remote() {
+                let officer = if client.case_officer.trim().is_empty() {
+                    "Unassigned".to_owned()
+                } else {
+                    client.case_officer.clone()
+                };
+                return rsx! {
+                    section { class: "portal-stack",
+                        button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::SalesClients {}); }, "Back to clients" }
+                        h1 { class: "page-title", "{client.name()}" }
+                        p { class: "page-sub", "{client.email} · {client.phone}" }
+                        div { class: "card",
+                            p { class: "lead-card-meta", "Folio {client.client_no}" }
+                            p { class: "lead-card-meta", "Stage {client.stage}" }
+                            p { class: "lead-card-meta", "Case officer {officer}" }
+                        }
+                    }
+                };
+            }
+        }
+        if remote_state() == "missing" {
+            return rsx! { p { class: "page-sub", "Client not found." } };
+        }
+        return rsx! { p { class: "page-sub", "Loading client." } };
+    }
 
     let ws = store.snapshot();
     let Some(client) = ws.clients.iter().find(|c| c.id == record_id()).cloned() else {

@@ -2,13 +2,13 @@ use dioxus::prelude::*;
 
 use crate::access::{use_access, Access};
 use crate::assets::{COMPANY_LOGO, OWLY};
-use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
-use crate::components::topbar::Topbar;
+use crate::components::topbar::{provide_shell_search, Topbar};
 use crate::hooks::use_auth::{use_auth, AuthStatus};
+use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::routes::Route;
 use crate::views::portal::{use_portal_locale_provider, PortalChrome};
 use crate::views::staff::unauthorized::Unauthorized;
@@ -1086,10 +1086,12 @@ pub fn AuthenticatedLayout() -> Element {
     let department = shell_department(&route, &access);
     let mut new_leads = use_signal(|| 0u32);
     let count_refresh = use_signal(|| 0u32);
+    let shell_search = use_signal(String::new);
     let mut notes = use_signal(Vec::<crate::live::LiveNote>::new);
     let mut toasts = use_signal(Vec::<crate::live::LiveToast>::new);
     let mut live_generation = use_signal(|| 0u64);
     provide_new_lead_refresh(count_refresh);
+    provide_shell_search(shell_search);
     crate::live::provide_live_notes(notes);
     crate::live::provide_toasts(toasts);
     use_effect(move || {
@@ -1223,7 +1225,11 @@ pub fn AuthenticatedLayout() -> Element {
                                                         let _ = crate::live::mark_read(&token, &id).await;
                                                     });
                                                 }
-                                                if let Some(lead) = link.strip_prefix("/sales/leads/") {
+                                                if link == "/sales/leads" {
+                                                    nav.push(Route::SalesLeads {});
+                                                } else if link == "/marketing/leads" {
+                                                    nav.push(Route::MarketingLeads {});
+                                                } else if let Some(lead) = link.strip_prefix("/sales/leads/") {
                                                     nav.push(Route::SalesLead { id: lead.to_owned() });
                                                 } else if let Some(lead) = link.strip_prefix("/marketing/leads/") {
                                                     nav.push(Route::MarketingLead { id: lead.to_owned() });

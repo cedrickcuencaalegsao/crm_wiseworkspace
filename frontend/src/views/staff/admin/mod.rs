@@ -345,25 +345,55 @@ pub fn AdminRecords() -> Element {
 
 #[component]
 pub fn AdminAudit() -> Element {
+    let auth = crate::hooks::use_auth::use_auth();
     let ws = use_workspace().snapshot();
-    let rows: Vec<TableRow> = ws
-        .audit
+    let mut saved = use_signal(Vec::<crate::leads_api::AuditEntry>::new);
+    let mut notice = use_signal(String::new);
+
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            match crate::leads_api::fetch_lead_audits(&token).await {
+                Ok(rows) => saved.set(rows),
+                Err(message) => notice.set(message),
+            }
+        });
+    });
+
+    let mut rows: Vec<TableRow> = saved()
         .iter()
-        .map(|a| TableRow {
-            id: a.id.clone(),
+        .map(|entry| TableRow {
+            id: format!("db-{}", entry.id),
             cells: vec![
-                Cell::text(a.at.clone()),
-                Cell::text(a.actor.clone()),
-                Cell::badge(a.action.clone()),
-                Cell::text(a.target.clone()),
+                Cell::text(entry.at.clone()),
+                Cell::text(entry.actor.clone()),
+                Cell::badge(entry.action.clone()),
+                Cell::text(format!(
+                    "{} {} {}",
+                    entry.entity_type, entry.entity_id, entry.meta
+                )),
             ],
         })
         .collect();
+    rows.extend(ws.audit.iter().map(|entry| TableRow {
+        id: entry.id.clone(),
+        cells: vec![
+            Cell::text(entry.at.clone()),
+            Cell::text(entry.actor.clone()),
+            Cell::badge(entry.action.clone()),
+            Cell::text(entry.target.clone()),
+        ],
+    }));
     rsx! {
         section { class: "portal-stack",
+            if !notice().is_empty() {
+                Notice { tone: "error", text: notice() }
+            }
             PageToolbar {
                 title: "Audit log".to_owned(),
-                subtitle: "Who viewed, changed, downloaded, or exported records in this session.".to_owned(),
+                subtitle: "Lead actions saved in the database, then other actions from this session.".to_owned(),
                 export_name: "audit".to_owned(),
                 export_headers: vec!["When".into(), "Who".into(), "Action".into(), "Target".into()],
                 export_rows: rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),

@@ -2,15 +2,10 @@
 
 use dioxus::prelude::*;
 
-use crate::components::avatar::Avatar;
-use crate::components::record_table::badge_class;
+use crate::access::use_access;
 use crate::hooks::use_auth::use_auth;
 use crate::leads_api::{self, BoardLead};
 use crate::state::LEAD_STAGES;
-
-fn officer_tint(id: &str) -> usize {
-    id.bytes().fold(0usize, |sum, byte| sum.wrapping_add(byte as usize))
-}
 
 fn move_lead_stage(
     token: String,
@@ -19,6 +14,10 @@ fn move_lead_stage(
     stage: String,
     on_error: EventHandler<String>,
 ) {
+    if stage.eq_ignore_ascii_case("converted") {
+        on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
+        return;
+    }
     spawn(async move {
         match leads_api::patch_lead(&token, &id, serde_json::json!({ "stage": stage })).await {
             Ok(_) => counts.bump(),
@@ -27,18 +26,79 @@ fn move_lead_stage(
     });
 }
 
+fn average_score(cards: &[BoardLead]) -> Option<i32> {
+    if cards.is_empty() {
+        return None;
+    }
+    let sum: i32 = cards.iter().map(|lead| lead.score).sum();
+    Some(sum / cards.len() as i32)
+}
+
+fn short_date(value: &str) -> String {
+    let value = value.trim();
+    if value.len() >= 10 && value.as_bytes().get(4) == Some(&b'-') {
+        value[..10].to_owned()
+    } else if value.is_empty() {
+        "No date".to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+fn initials(name: &str) -> String {
+    let mut out = String::new();
+    for word in name.split_whitespace().take(2) {
+        if let Some(ch) = word.chars().next() {
+            out.extend(ch.to_uppercase());
+        }
+    }
+    if out.is_empty() {
+        "?".to_owned()
+    } else {
+        out
+    }
+}
+
 /// Drag-and-drop lead columns. A drop or the stage menu patches the lead.
+/// `on_add`, when set, shows an add button at the bottom of every column.
+/// `add_label` overrides the default "+ Add lead" text.
 #[component]
 pub fn LeadBoard(
     leads: Vec<BoardLead>,
     on_open: EventHandler<String>,
     on_error: EventHandler<String>,
+    #[props(default)] on_add: Option<EventHandler<()>>,
+    #[props(default)] add_label: String,
 ) -> Element {
     let auth = use_auth();
+    let access = use_access();
+    let can_edit_converted = access.manages_leads();
     let counts = leads_api::use_new_lead_refresh();
-    let stages: Vec<String> = LEAD_STAGES.iter().map(|stage| (*stage).to_owned()).collect();
+    let stages: Vec<String> = LEAD_STAGES
+        .iter()
+        .map(|stage| (*stage).to_owned())
+        .collect();
+    let add_text = if add_label.trim().is_empty() {
+        "+ Add lead".to_owned()
+    } else {
+        add_label
+    };
     let mut dragging = use_signal(String::new);
     let mut over_stage = use_signal(String::new);
+    let converted_ids: Vec<String> = leads
+        .iter()
+        .filter(|lead| lead.stage.eq_ignore_ascii_case("converted"))
+        .map(|lead| lead.id.clone())
+        .collect();
+    let locked_ids: Vec<String> = if can_edit_converted {
+        Vec::new()
+    } else {
+        leads
+            .iter()
+            .filter(|lead| lead.stage == "Converted")
+            .map(|lead| lead.id.clone())
+            .collect()
+    };
 
     rsx! {
         div { class: "kanban lead-kanban",
@@ -51,8 +111,19 @@ pub fn LeadBoard(
                         .cloned()
                         .collect();
                     let count = cards.len();
+                    let avg_number = average_score(&cards);
+                    let avg_label = match avg_number {
+                        Some(score) => format!("avg {score}"),
+                        None => "avg —".to_owned(),
+                    };
+                    let avg_value = match avg_number {
+                        Some(score) => score.to_string(),
+                        None => "—".to_owned(),
+                    };
                     let drop_here = over_stage() == stage_name;
                     let stage_slug = stage_name.to_ascii_lowercase();
+                    let show_summary = stage_slug == "converted";
+                    let add_text = add_text.clone();
                     rsx! {
                         div {
                             key: "{stage_name}",
@@ -70,6 +141,8 @@ pub fn LeadBoard(
                             },
                             ondrop: {
                                 let stage_name = stage_name.clone();
+                                let locked_ids = locked_ids.clone();
+                                let converted_ids = converted_ids.clone();
                                 move |event: DragEvent| {
                                     event.prevent_default();
                                     let id = dragging().clone();
@@ -77,6 +150,16 @@ pub fn LeadBoard(
                                     over_stage.set(String::new());
                                     dragging.set(String::new());
                                     if id.is_empty() {
+                                        return;
+                                    }
+                                    if next.eq_ignore_ascii_case("converted") {
+                                        if !converted_ids.iter().any(|row| row == &id) {
+                                            on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
+                                        }
+                                        return;
+                                    }
+                                    if locked_ids.iter().any(|row| row == &id) {
+                                        on_error.call("Converted leads are read-only.".to_owned());
                                         return;
                                     }
                                     let Some(token) = auth.session().map(|session| session.access_token) else {
@@ -87,8 +170,22 @@ pub fn LeadBoard(
                                 }
                             },
                             div { class: "kanban-col-head",
-                                strong { "{stage_name}" }
-                                span { class: "kanban-col-count", "{count}" }
+                                div { class: "kanban-col-title",
+                                    span { class: "kanban-col-dot", "aria-hidden": "true" }
+                                    strong { "{stage_name}" }
+                                    span { class: "kanban-col-count", "{count}" }
+                                }
+                                span { class: "kanban-col-meta", "{avg_label}" }
+                            }
+                            if show_summary {
+                                div { class: "lead-col-summary",
+                                    p { class: "lead-col-summary-kicker", "In this stage" }
+                                    p { class: "lead-col-summary-value", "{count}" }
+                                    div { class: "lead-col-summary-row",
+                                        span { "Avg score" }
+                                        strong { "{avg_value}" }
+                                    }
+                                }
                             }
                             if cards.is_empty() {
                                 p { class: "kanban-empty", "No leads" }
@@ -96,19 +193,20 @@ pub fn LeadBoard(
                             for lead in cards {
                                 {
                                     let lead_id = lead.id.clone();
-                                    let officer_name = if lead.assignee_name.is_empty() {
-                                        "Unassigned".to_owned()
-                                    } else {
-                                        lead.assignee_name.clone()
-                                    };
-                                    let tint = officer_tint(&lead.assigned_to);
+                                    let card_locked = locked_ids.iter().any(|row| row == &lead_id);
+                                    let card_stages: Vec<String> = stages
+                                        .iter()
+                                        .filter(|stage| {
+                                            **stage != "Converted" || lead.stage == "Converted"
+                                        })
+                                        .cloned()
+                                        .collect();
                                     rsx! {
                                         LeadCard {
                                             key: "{lead_id}",
                                             lead: lead.clone(),
-                                            officer: officer_name,
-                                            tint,
-                                            stages: stages.clone(),
+                                            locked: card_locked,
+                                            stages: card_stages,
                                             on_open: move |id: String| on_open.call(id),
                                             on_drag_start: move |id: String| dragging.set(id),
                                             on_drag_end: move |_| {
@@ -122,6 +220,10 @@ pub fn LeadBoard(
                                                     if next == current {
                                                         return;
                                                     }
+                                                    if next.eq_ignore_ascii_case("converted") {
+                                                        on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
+                                                        return;
+                                                    }
                                                     let Some(token) = auth.session().map(|session| session.access_token) else {
                                                         on_error.call("Sign in to continue.".to_owned());
                                                         return;
@@ -131,6 +233,17 @@ pub fn LeadBoard(
                                             },
                                         }
                                     }
+                                }
+                            }
+                            if let Some(handler) = on_add {
+                                button {
+                                    class: "kanban-add",
+                                    r#type: "button",
+                                    onclick: move |event: MouseEvent| {
+                                        event.stop_propagation();
+                                        handler.call(());
+                                    },
+                                    "{add_text}"
                                 }
                             }
                         }
@@ -144,8 +257,7 @@ pub fn LeadBoard(
 #[component]
 fn LeadCard(
     lead: BoardLead,
-    officer: String,
-    tint: usize,
+    locked: bool,
     stages: Vec<String>,
     on_open: EventHandler<String>,
     on_drag_start: EventHandler<String>,
@@ -155,17 +267,30 @@ fn LeadCard(
     let mut dragged = use_signal(|| false);
     let id = lead.id.clone();
     let name = lead.name();
-    let stage_class = badge_class(&lead.stage);
+    let mark = initials(&name);
     let interest = if lead.source.is_empty() {
         "No source".to_owned()
     } else {
         lead.source.clone()
     };
+    let when = short_date(&lead.created_on);
+    let score_label = format!("Score {}", lead.score);
+    let fsw = lead.is_fsw;
+    let captured = if lead.created_by_name.trim().is_empty() {
+        "—".to_owned()
+    } else {
+        lead.created_by_name.clone()
+    };
+    let assigned = if lead.assignee_name.trim().is_empty() {
+        "Unassigned".to_owned()
+    } else {
+        lead.assignee_name.clone()
+    };
 
     rsx! {
         article {
             class: "kanban-card lead-card",
-            draggable: "true",
+            draggable: if locked { "false" } else { "true" },
             tabindex: "0",
             aria_label: "{name}, {lead.stage}",
             onpointerdown: move |_: PointerEvent| dragged.set(false),
@@ -193,6 +318,10 @@ fn LeadCard(
             ondragstart: {
                 let id = id.clone();
                 move |event: DragEvent| {
+                    if locked {
+                        event.prevent_default();
+                        return;
+                    }
                     dragged.set(true);
                     let transfer = event.data_transfer();
                     let _ = transfer.set_data("text/plain", &id);
@@ -202,21 +331,26 @@ fn LeadCard(
             },
             ondragend: move |_: DragEvent| on_drag_end.call(()),
             div { class: "lead-card-top",
-                strong { class: "lead-card-name", "{name}" }
-                span { class: "{stage_class}", "{lead.stage}" }
-            }
-            p { class: "lead-card-interest", "{interest}" }
-            p { class: "lead-card-meta", "Score {lead.score}" }
-            div { class: "lead-card-foot",
-                span { class: "lead-card-officer",
-                    Avatar { name: officer.clone(), index: tint }
-                    span { "{officer}" }
+                span { class: "lead-card-avatar", "aria-hidden": "true", "{mark}" }
+                div { class: "lead-card-id",
+                    strong { class: "lead-card-name", "{name}" }
+                    p { class: "lead-card-interest", "{interest}" }
                 }
+            }
+            div { class: "lead-card-chips",
+                span { class: "lead-chip", "{score_label}" }
+                span { class: "lead-chip", "{when}" }
+            }
+            p { class: "lead-card-meta", "Captured by: {captured}" }
+            p { class: "lead-card-meta", "Assigned to: {assigned}" }
+            if fsw {
+                p { class: "lead-card-note", "FSW" }
             }
             select {
                 class: "lead-card-stage",
                 aria_label: "Move {name}",
                 value: "{lead.stage}",
+                disabled: locked,
                 onclick: move |event: MouseEvent| event.stop_propagation(),
                 onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 onchange: move |event: FormEvent| on_stage.call(event.value()),

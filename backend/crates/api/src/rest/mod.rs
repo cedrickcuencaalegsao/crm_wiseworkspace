@@ -1,5 +1,6 @@
 mod audit;
 mod auth;
+mod calendar;
 mod leads;
 mod system;
 
@@ -20,6 +21,8 @@ pub fn router() -> Router<Arc<ApiState>> {
             .merge(crate::websocket::routes())
             .nest("/auth", auth::routes())
             .nest("/audit", audit::routes())
-            .nest("/leads", leads::routes()),
+            .nest("/leads", leads::routes())
+            .nest("/clients", leads::client_routes())
+            .nest("/calendar", calendar::routes()),
     )
 }

@@ -13,15 +13,40 @@ const USER_ROLE: &str = "Admin";
 /// Placeholder: the period the dashboard numbers cover. Display only for now.
 const DATE_RANGE: &str = "Jan 1 - Dec 31, 2026";
 
+/// Text typed in the shell search. The Sales Leads board filters on it.
+#[derive(Clone, Copy)]
+pub struct ShellSearch {
+    query: Signal<String>,
+}
+
+impl ShellSearch {
+    pub fn get(self) -> String {
+        (self.query)()
+    }
+
+    pub fn set(self, value: String) {
+        let mut query = self.query;
+        query.set(value);
+    }
+}
+
+pub fn provide_shell_search(query: Signal<String>) {
+    use_context_provider(|| ShellSearch { query });
+}
+
+pub fn use_shell_search() -> ShellSearch {
+    use_context()
+}
+
 /// The bar above the page of the signed-in shell. It sits on the navy frame, outside
 /// the light content panel: hamburger (small screens), search, date range, bell,
 /// messages, help and the user block.
 ///
 /// The hamburger opens the sidebar drawer through `on_menu`. The bell opens
 /// notifications. The user chip opens an account menu: My profile is a
-/// placeholder, and Log out signs out. Search, filter, date range, messages,
-/// and help are still display only. Styles are in design.css (.shell-topbar
-/// and friends).
+/// placeholder, and Log out signs out. The search text is shared with the
+/// Sales Leads board. Filter, date range, messages, and help are still display
+/// only. Styles are in design.css (.shell-topbar and friends).
 #[component]
 pub fn Topbar(
     /// True while the sidebar drawer is open (small screens); used for aria-expanded.
@@ -35,6 +60,8 @@ pub fn Topbar(
 ) -> Element {
     let auth = use_auth();
     let nav = navigator();
+    let search = use_shell_search();
+    let search_text = search.get();
     let mut menu_open = use_signal(|| false);
     let profile = auth.session().map(|session| account_label(&session));
     let name = profile
@@ -71,6 +98,8 @@ pub fn Topbar(
                     placeholder: "Search clients, cases, applications...",
                     "aria-label": "Search clients, cases and applications",
                     autocomplete: "off",
+                    value: "{search_text}",
+                    oninput: move |event: FormEvent| search.set(event.value()),
                 }
                 button {
                     r#type: "button",

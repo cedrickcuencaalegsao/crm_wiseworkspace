@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
+use crate::components::icons::{self, Icon};
 use crate::state::{use_workspace, PAGE_SIZE};
 
 #[derive(Clone, PartialEq)]
@@ -170,6 +171,195 @@ pub fn RecordTable(
     }
 }
 
+/// Spreadsheet, Excel, and PDF downloads for the current table.
+#[component]
+pub fn ExportButtons(
+    export_name: String,
+    export_headers: Vec<String>,
+    export_rows: Vec<Vec<String>>,
+    title: String,
+) -> Element {
+    let store = use_workspace();
+    let headers = export_headers.clone();
+    let rows = export_rows.clone();
+    let name = export_name.clone();
+
+    rsx! {
+        SecondaryButton {
+            onclick: {
+                let headers = headers.clone();
+                let rows = rows.clone();
+                let name = name.clone();
+                move |_| {
+                    download_csv(&format!("{name}.csv"), &headers, &rows);
+                    let name = name.clone();
+                    store.update(move |ws| ws.audit("exported", &format!("{name} spreadsheet")));
+                }
+            },
+            "Spreadsheet"
+        }
+        SecondaryButton {
+            onclick: {
+                let headers = headers.clone();
+                let rows = rows.clone();
+                let name = name.clone();
+                move |_| {
+                    download_csv(&format!("{name}-excel.csv"), &headers, &rows);
+                    let name = name.clone();
+                    store.update(move |ws| ws.audit("exported", &format!("{name} excel")));
+                }
+            },
+            "Excel"
+        }
+        SecondaryButton {
+            onclick: {
+                let headers = headers.clone();
+                let rows = rows.clone();
+                let name = name.clone();
+                let title = title.clone();
+                move |_| {
+                    open_print(&title, &headers, &rows);
+                    let name = name.clone();
+                    store.update(move |ws| ws.audit("exported", &format!("{name} pdf")));
+                }
+            },
+            "PDF"
+        }
+    }
+}
+
+const ACTION_PAD: i32 = 6;
+const ACTION_SLOT: i32 = 44;
+
+fn aim_lens(mut slot: Signal<usize>, mut forward: Signal<bool>, next: usize) {
+    let current = slot();
+    if next != current {
+        forward.set(next > current);
+        slot.set(next);
+    }
+}
+
+/// Fixed icon capsule for add, an optional upload, and, when `show_exports` is set, spreadsheet, Excel, and PDF.
+#[component]
+pub fn LeadActionBar(
+    on_add: EventHandler<()>,
+    export_name: String,
+    export_headers: Vec<String>,
+    export_rows: Vec<Vec<String>>,
+    title: String,
+    #[props(default = true)] show_exports: bool,
+    #[props(default)] on_upload: Option<EventHandler<()>>,
+) -> Element {
+    let store = use_workspace();
+    let slot = use_signal(|| 0usize);
+    let forward = use_signal(|| true);
+    let has_upload = on_upload.is_some();
+    let export_at = if has_upload { 2usize } else { 1 };
+    let index = slot() as i32;
+    let last = if show_exports {
+        export_at as i32 + 2
+    } else if has_upload {
+        1
+    } else {
+        0
+    };
+    let left = ACTION_PAD + index * ACTION_SLOT;
+    let right = ACTION_PAD + (last - index) * ACTION_SLOT;
+    let headers = export_headers.clone();
+    let rows = export_rows.clone();
+    let name = export_name.clone();
+
+    rsx! {
+        div {
+            class: if forward() { "lead-action-bar is-fwd" } else { "lead-action-bar is-back" },
+            style: "--l: {left}px; --r: {right}px;",
+            span { class: "lead-action-lens", "aria-hidden": "true" }
+            button {
+                class: if slot() == 0 { "lead-action-btn is-lit" } else { "lead-action-btn" },
+                r#type: "button",
+                aria_label: "Add lead",
+                title: "Add lead",
+                onpointerenter: move |_| aim_lens(slot, forward, 0),
+                onfocus: move |_| aim_lens(slot, forward, 0),
+                onclick: move |_| on_add.call(()),
+                Icon { svg: icons::PLUS, size: 18 }
+            }
+            if let Some(handler) = on_upload {
+                button {
+                    class: if slot() == 1 { "lead-action-btn is-lit" } else { "lead-action-btn" },
+                    r#type: "button",
+                    aria_label: "Upload leads",
+                    title: "Upload leads",
+                    onpointerenter: move |_| aim_lens(slot, forward, 1),
+                    onfocus: move |_| aim_lens(slot, forward, 1),
+                    onclick: move |_| handler.call(()),
+                    Icon { svg: icons::UPLOAD, size: 18 }
+                }
+            }
+            if show_exports {
+            button {
+                class: if slot() == export_at { "lead-action-btn is-lit" } else { "lead-action-btn" },
+                r#type: "button",
+                aria_label: "Spreadsheet",
+                title: "Spreadsheet",
+                onpointerenter: move |_| aim_lens(slot, forward, export_at),
+                onfocus: move |_| aim_lens(slot, forward, export_at),
+                onclick: {
+                    let headers = headers.clone();
+                    let rows = rows.clone();
+                    let name = name.clone();
+                    move |_| {
+                        download_csv(&format!("{name}.csv"), &headers, &rows);
+                        let name = name.clone();
+                        store.update(move |ws| ws.audit("exported", &format!("{name} spreadsheet")));
+                    }
+                },
+                Icon { svg: icons::SHEET, size: 18 }
+            }
+            button {
+                class: if slot() == export_at + 1 { "lead-action-btn is-lit" } else { "lead-action-btn" },
+                r#type: "button",
+                aria_label: "Excel",
+                title: "Excel",
+                onpointerenter: move |_| aim_lens(slot, forward, export_at + 1),
+                onfocus: move |_| aim_lens(slot, forward, export_at + 1),
+                onclick: {
+                    let headers = headers.clone();
+                    let rows = rows.clone();
+                    let name = name.clone();
+                    move |_| {
+                        download_csv(&format!("{name}-excel.csv"), &headers, &rows);
+                        let name = name.clone();
+                        store.update(move |ws| ws.audit("exported", &format!("{name} excel")));
+                    }
+                },
+                Icon { svg: icons::FILE_SPREADSHEET, size: 18 }
+            }
+            button {
+                class: if slot() == export_at + 2 { "lead-action-btn is-lit" } else { "lead-action-btn" },
+                r#type: "button",
+                aria_label: "PDF",
+                title: "PDF",
+                onpointerenter: move |_| aim_lens(slot, forward, export_at + 2),
+                onfocus: move |_| aim_lens(slot, forward, export_at + 2),
+                onclick: {
+                    let headers = headers.clone();
+                    let rows = rows.clone();
+                    let name = name.clone();
+                    let title = title.clone();
+                    move |_| {
+                        open_print(&title, &headers, &rows);
+                        let name = name.clone();
+                        store.update(move |ws| ws.audit("exported", &format!("{name} pdf")));
+                    }
+                },
+                Icon { svg: icons::FILE_TEXT, size: 18 }
+            }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn PageToolbar(
     title: String,
@@ -179,11 +369,9 @@ pub fn PageToolbar(
     export_rows: Vec<Vec<String>>,
     #[props(default)] action_label: String,
     #[props(default)] on_action: Option<EventHandler<()>>,
+    #[props(default = true)] show_exports: bool,
 ) -> Element {
-    let store = use_workspace();
-    let headers = export_headers.clone();
-    let rows = export_rows.clone();
-    let name = export_name.clone();
+    let show_actions = show_exports || !action_label.is_empty();
 
     rsx! {
         div { class: "portal-toolbar",
@@ -191,56 +379,26 @@ pub fn PageToolbar(
                 h1 { class: "page-title", "{title}" }
                 p { class: "page-sub", "{subtitle}" }
             }
-            div { class: "portal-actions",
-                if !action_label.is_empty() {
-                    PrimaryButton {
-                        onclick: move |_| {
-                            if let Some(handler) = &on_action {
-                                handler.call(());
-                            }
-                        },
-                        "{action_label}"
+            if show_actions {
+                div { class: "portal-actions",
+                    if !action_label.is_empty() {
+                        PrimaryButton {
+                            onclick: move |_| {
+                                if let Some(handler) = &on_action {
+                                    handler.call(());
+                                }
+                            },
+                            "{action_label}"
+                        }
                     }
-                }
-                SecondaryButton {
-                    onclick: {
-                        let headers = headers.clone();
-                        let rows = rows.clone();
-                        let name = name.clone();
-                        move |_| {
-                            download_csv(&format!("{name}.csv"), &headers, &rows);
-                            let name = name.clone();
-                            store.update(move |ws| ws.audit("exported", &format!("{name} spreadsheet")));
+                    if show_exports {
+                        ExportButtons {
+                            export_name,
+                            export_headers,
+                            export_rows,
+                            title: title.clone(),
                         }
-                    },
-                    "Spreadsheet"
-                }
-                SecondaryButton {
-                    onclick: {
-                        let headers = headers.clone();
-                        let rows = rows.clone();
-                        let name = name.clone();
-                        move |_| {
-                            download_csv(&format!("{name}-excel.csv"), &headers, &rows);
-                            let name = name.clone();
-                            store.update(move |ws| ws.audit("exported", &format!("{name} excel")));
-                        }
-                    },
-                    "Excel"
-                }
-                SecondaryButton {
-                    onclick: {
-                        let headers = headers.clone();
-                        let rows = rows.clone();
-                        let name = name.clone();
-                        let title = title.clone();
-                        move |_| {
-                            open_print(&title, &headers, &rows);
-                            let name = name.clone();
-                            store.update(move |ws| ws.audit("exported", &format!("{name} pdf")));
-                        }
-                    },
-                    "PDF"
+                    }
                 }
             }
         }

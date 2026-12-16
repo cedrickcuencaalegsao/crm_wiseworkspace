@@ -70,12 +70,15 @@ async fn events(
         .login
         .verify_access(&token)
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let stream = BroadcastStream::new(state.live.refresh.subscribe()).filter_map(|item| async move {
-        let Ok(payload) = item else {
-            return None;
-        };
-        Some(Ok::<_, Infallible>(Event::default().event("refresh").data(payload)))
-    });
+    let stream =
+        BroadcastStream::new(state.live.refresh.subscribe()).filter_map(|item| async move {
+            let Ok(payload) = item else {
+                return None;
+            };
+            Some(Ok::<_, Infallible>(
+                Event::default().event("refresh").data(payload),
+            ))
+        });
     let body = Sse::new(stream).keep_alive(KeepAlive::new());
     Ok((
         [
