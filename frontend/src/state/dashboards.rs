@@ -179,10 +179,7 @@ pub fn use_dashboard(id: &'static str) -> Signal<Dashboard> {
                 if !poll_is_current(&generation, mine) {
                     return;
                 }
-                let Some(token) = auth
-                    .session()
-                    .map(|session| session.access_token)
-                else {
+                let Some(token) = auth.session().map(|session| session.access_token) else {
                     return;
                 };
                 if let Some(fresh) = fetch_dashboard(id, &token).await {
@@ -262,7 +259,11 @@ pub fn restore_order(saved: Option<&str>, ids: &[&'static str]) -> Vec<&'static 
     order
 }
 
-pub fn restore_active(saved: Option<String>, ids: &[&'static str], fallback: &'static str) -> &'static str {
+pub fn restore_active(
+    saved: Option<String>,
+    ids: &[&'static str],
+    fallback: &'static str,
+) -> &'static str {
     saved
         .as_deref()
         .and_then(|id| ids.iter().copied().find(|known| *known == id.trim()))

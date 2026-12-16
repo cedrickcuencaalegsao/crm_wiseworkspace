@@ -574,7 +574,10 @@ impl Workspace {
         self.absences
             .retain(|row| row.officer != officer || row.date != date);
         if self.absences.len() != before {
-            self.audit("changed", &format!("cleared absence for {officer} on {date}"));
+            self.audit(
+                "changed",
+                &format!("cleared absence for {officer} on {date}"),
+            );
         }
     }
 

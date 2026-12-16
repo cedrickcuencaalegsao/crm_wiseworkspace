@@ -46,6 +46,8 @@ pub struct BoardLead {
     pub assigned_to: String,
     #[serde(default)]
     pub assignee_name: String,
+    #[serde(default)]
+    pub created_by_name: String,
     pub created_on: String,
 }
 
@@ -61,23 +63,143 @@ pub struct LeadRecord {
     pub id: String,
     pub lead_no: String,
     pub first_name: String,
+    #[serde(default)]
+    pub middle_name: String,
     pub last_name: String,
     pub email: String,
     pub phone: String,
+    #[serde(default)]
+    pub nationality: String,
+    #[serde(default)]
+    pub residence: String,
+    #[serde(default)]
+    pub preferred_language: String,
+    #[serde(default)]
+    pub timezone: String,
     pub source: String,
+    #[serde(default)]
+    pub interest: String,
     pub stage: String,
+    #[serde(default)]
+    pub status: String,
     pub is_fsw: bool,
     pub score: i32,
     #[serde(default)]
     pub assigned_to: Option<String>,
     #[serde(default)]
     pub assignee_name: String,
+    #[serde(default)]
+    pub created_by_name: String,
+    #[serde(default)]
+    pub client_no: String,
     pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub comments: Vec<LeadComment>,
+    #[serde(default)]
+    pub assignments: Vec<LeadAssignment>,
+    #[serde(default)]
+    pub schedules: Vec<LeadSchedule>,
+    #[serde(default)]
+    pub events: Vec<LeadEvent>,
+    #[serde(default)]
+    pub engagements: Vec<LeadEngagement>,
+    /// Present on create. Names the officer, or says nobody was available.
+    #[serde(default)]
+    pub assignment_note: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LeadComment {
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LeadAssignment {
+    pub from_name: String,
+    pub to_name: String,
+    pub reason: String,
+    pub assigned_by: String,
+    pub assigned_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LeadSchedule {
+    pub officer: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    pub location: String,
+    pub status: String,
+    pub notes: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LeadEngagement {
+    pub id: String,
+    pub kind: String,
+    pub summary: String,
+    pub staff: String,
+    pub occurred_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ClientRecord {
+    #[allow(dead_code)]
+    pub id: String,
+    pub client_no: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub phone: String,
+    pub stage: String,
+    pub case_officer: String,
+}
+
+impl ClientRecord {
+    pub fn name(&self) -> String {
+        format!("{} {}", self.first_name, self.last_name)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AuditEntry {
+    pub id: String,
+    pub at: String,
+    pub actor: String,
+    pub action: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub meta: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ConvertedLead {
+    pub id: String,
+    pub client_no: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LeadEvent {
+    pub name: String,
+    pub registered_at: String,
+    pub attended: bool,
 }
 
 impl LeadRecord {
     pub fn name(&self) -> String {
         format!("{} {}", self.first_name, self.last_name)
+    }
+
+    pub fn full_name(&self) -> String {
+        let middle = self.middle_name.trim();
+        if middle.is_empty() {
+            self.name()
+        } else {
+            format!("{} {middle} {}", self.first_name, self.last_name)
+        }
     }
 }
 
@@ -97,8 +219,85 @@ pub const SOURCES: &[&str] = &[
     "Seminar",
 ];
 
-const BOARD_QUERY: &str = "query { leadBoard { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdOn } }";
+const BOARD_QUERY: &str = "query { leadBoard { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdByName createdOn } }";
 const COUNT_QUERY: &str = "query { newLeadCount }";
+const OFFICER_QUERY: &str = "query($role: String!) { leadOfficers(role: $role) { id name } }";
+
+/// Shown when a stage change would mark a lead converted without opening a folio.
+pub const CONVERT_ON_LEAD: &str = "Open the lead and convert it to a client folio.";
+
+#[derive(Clone, Debug, Deserialize)]
+struct LeadOfficer {
+    id: String,
+    name: String,
+}
+
+/// Unassigned first, then officers from the branch list.
+pub fn officer_choices(people: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut options = vec![("".to_owned(), "Unassigned".to_owned())];
+    for person in people {
+        if person.0.is_empty() || options.iter().any(|(id, _)| id == &person.0) {
+            continue;
+        }
+        options.push(person);
+    }
+    options
+}
+
+/// Keeps the saved assignee selectable when they are outside this department's list.
+pub fn with_current_assignee(
+    mut people: Vec<(String, String)>,
+    id: &str,
+    name: &str,
+) -> Vec<(String, String)> {
+    if id.is_empty() || people.iter().any(|(existing, _)| existing == id) {
+        return people;
+    }
+    let label = if name.trim().is_empty() {
+        id.to_owned()
+    } else {
+        name.to_owned()
+    };
+    people.push((id.to_owned(), label));
+    people
+}
+
+pub async fn fetch_officers(token: &str, role: &str) -> Result<Vec<(String, String)>, String> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/graphql"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({
+            "query": OFFICER_QUERY,
+            "variables": { "role": role },
+        }))
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "Officers could not be read.".to_owned())?;
+    if let Some(message) = body
+        .get("errors")
+        .and_then(|errors| errors.as_array())
+        .and_then(|errors| errors.first())
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+    {
+        return Err(message.to_owned());
+    }
+    let rows = body
+        .get("data")
+        .and_then(|data| data.get("leadOfficers"))
+        .cloned()
+        .ok_or_else(|| "Officers could not be read.".to_owned())?;
+    let rows: Vec<LeadOfficer> =
+        serde_json::from_value(rows).map_err(|_| "Officers could not be read.".to_owned())?;
+    Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
+}
 
 pub fn source_options() -> Vec<(String, String)> {
     SOURCES
@@ -213,6 +412,104 @@ pub async fn patch_lead(
     .await
 }
 
+pub async fn comment_lead(token: &str, id: &str, body: &str) -> Result<LeadRecord, ApiFailure> {
+    send(
+        reqwest::Method::POST,
+        token,
+        &format!("/api/leads/{id}/comments"),
+        Some(serde_json::json!({ "body": body })),
+    )
+    .await
+}
+
+pub async fn reassign_lead(
+    token: &str,
+    id: &str,
+    to_staff_id: &str,
+    reason: &str,
+) -> Result<LeadRecord, ApiFailure> {
+    send(
+        reqwest::Method::POST,
+        token,
+        &format!("/api/leads/{id}/assignments"),
+        Some(serde_json::json!({ "to_staff_id": to_staff_id, "reason": reason })),
+    )
+    .await
+}
+
+pub async fn schedule_lead(token: &str, id: &str, slot: &str) -> Result<LeadRecord, ApiFailure> {
+    send(
+        reqwest::Method::POST,
+        token,
+        &format!("/api/leads/{id}/schedules"),
+        Some(serde_json::json!({ "slot": slot })),
+    )
+    .await
+}
+
+pub async fn engage_lead(
+    token: &str,
+    id: &str,
+    kind: &str,
+    summary: &str,
+) -> Result<LeadRecord, ApiFailure> {
+    send(
+        reqwest::Method::POST,
+        token,
+        &format!("/api/leads/{id}/engagements"),
+        Some(serde_json::json!({ "kind": kind, "summary": summary })),
+    )
+    .await
+}
+
+pub async fn convert_lead(token: &str, id: &str) -> Result<ConvertedLead, ApiFailure> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url(&format!("/api/leads/{id}/convert")))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| unreachable_failure())?;
+    if !response.status().is_success() {
+        return Err(failure_from(response).await);
+    }
+    response.json().await.map_err(|_| ApiFailure {
+        status: 500,
+        message: "The client folio could not be read.".to_owned(),
+    })
+}
+
+pub async fn get_client(token: &str, id: &str) -> Result<ClientRecord, ApiFailure> {
+    let response = reqwest::Client::new()
+        .get(crate::api_url(&format!("/api/clients/{id}")))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| unreachable_failure())?;
+    if !response.status().is_success() {
+        return Err(failure_from(response).await);
+    }
+    response.json().await.map_err(|_| ApiFailure {
+        status: 500,
+        message: "The client folio could not be read.".to_owned(),
+    })
+}
+
+pub async fn fetch_lead_audits(token: &str) -> Result<Vec<AuditEntry>, String> {
+    let response = reqwest::Client::new()
+        .get(crate::api_url("/api/audit?entity_type=lead"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if !response.status().is_success() {
+        return Err("The audit log could not be read.".to_owned());
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "The audit log could not be read.".to_owned())
+}
+
 pub async fn delete_lead(token: &str, id: &str) -> Result<(), ApiFailure> {
     let response = reqwest::Client::new()
         .delete(crate::api_url(&format!("/api/leads/{id}")))
@@ -264,6 +561,124 @@ fn unreachable_failure() -> ApiFailure {
     ApiFailure {
         status: 0,
         message: "Can't reach the server. Please try again.".to_owned(),
+    }
+}
+
+/// Today's date in Asia/Manila, `YYYY-MM-DD`.
+pub fn manila_today() -> String {
+    let millis = js_sys::Date::now() + 8.0 * 3_600_000.0;
+    let init = wasm_bindgen::JsValue::from_f64(millis);
+    let date = js_sys::Date::new(&init);
+    format!(
+        "{:04}-{:02}-{:02}",
+        date.get_utc_full_year(),
+        date.get_utc_month() + 1,
+        date.get_utc_date()
+    )
+}
+
+/// Calendar tone that matches the lead board accent for this stage.
+pub fn stage_tone(stage: &str) -> &'static str {
+    match stage.to_ascii_lowercase().as_str() {
+        "contacted" => "purple",
+        "qualified" => "orange",
+        "converted" => "teal",
+        "lost" => "red",
+        _ => "blue",
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CalendarLead {
+    pub id: String,
+    pub title: String,
+    pub date: String,
+    pub start: String,
+    pub end_at: String,
+    pub officer: String,
+    #[serde(default)]
+    pub officer_name: String,
+    pub stage: String,
+    #[serde(default)]
+    pub converted: bool,
+    pub lead_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CalendarAbsence {
+    pub officer: String,
+    pub date: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CalendarOfficer {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CalendarPayload {
+    #[serde(default)]
+    pub events: Vec<CalendarLead>,
+    #[serde(default)]
+    pub absences: Vec<CalendarAbsence>,
+    #[serde(default)]
+    pub officers: Vec<CalendarOfficer>,
+}
+
+pub async fn fetch_calendar(token: &str) -> Result<CalendarPayload, String> {
+    let response = reqwest::Client::new()
+        .get(crate::api_url("/api/calendar"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    if !response.status().is_success() {
+        return Err("The calendar could not be read.".to_owned());
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "The calendar could not be read.".to_owned())
+}
+
+pub async fn mark_absent(token: &str, officer: &str, date: &str) -> Result<(), String> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/calendar/absences"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "officer": officer, "date": date }))
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().is_success() {
+        Ok(())
+    } else if response.status().as_u16() == 401 {
+        Err("Sign in to continue.".to_owned())
+    } else {
+        Err("The absence could not be saved.".to_owned())
+    }
+}
+
+pub async fn clear_absent(token: &str, officer: &str, date: &str) -> Result<(), String> {
+    let response = reqwest::Client::new()
+        .delete(crate::api_url(&format!(
+            "/api/calendar/absences?officer={officer}&date={date}"
+        )))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().is_success() {
+        Ok(())
+    } else if response.status().as_u16() == 401 {
+        Err("Sign in to continue.".to_owned())
+    } else {
+        Err("The absence could not be cleared.".to_owned())
     }
 }
 

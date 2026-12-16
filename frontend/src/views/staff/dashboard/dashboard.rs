@@ -1437,11 +1437,41 @@ pub fn Dashboard() -> Element {
     let dash = use_dashboard("overview");
     let model = dash.read();
     let stats = [
-        live_stat(&model, REVENUE_ID, "Total Revenue", icons::CHART_COLUMN, StatAccent::Blue),
-        live_stat(&model, LEADS_ID, "New Leads", icons::USERS, StatAccent::Purple),
-        live_stat(&model, APPLICATIONS_ID, "Active Applications", icons::FILE_TEXT, StatAccent::Orange),
-        live_stat(&model, APPROVED_ID, "Approved Visas", icons::BADGE_CHECK, StatAccent::Teal),
-        live_stat(&model, PERFORMANCE_ID, "System Performance", icons::ACTIVITY, StatAccent::Teal),
+        live_stat(
+            &model,
+            REVENUE_ID,
+            "Total Revenue",
+            icons::CHART_COLUMN,
+            StatAccent::Blue,
+        ),
+        live_stat(
+            &model,
+            LEADS_ID,
+            "New Leads",
+            icons::USERS,
+            StatAccent::Purple,
+        ),
+        live_stat(
+            &model,
+            APPLICATIONS_ID,
+            "Active Applications",
+            icons::FILE_TEXT,
+            StatAccent::Orange,
+        ),
+        live_stat(
+            &model,
+            APPROVED_ID,
+            "Approved Visas",
+            icons::BADGE_CHECK,
+            StatAccent::Teal,
+        ),
+        live_stat(
+            &model,
+            PERFORMANCE_ID,
+            "System Performance",
+            icons::ACTIVITY,
+            StatAccent::Teal,
+        ),
     ];
     let cards: Vec<LiveStat> = order
         .read()
@@ -1450,7 +1480,10 @@ pub fn Dashboard() -> Element {
         .collect();
 
     let count: usize = cards.len();
-    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let active_index: usize = cards
+        .iter()
+        .position(|stat| stat.id == active_id())
+        .unwrap_or(0);
     let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
@@ -1481,157 +1514,508 @@ pub fn Dashboard() -> Element {
 
     let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
     let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
-    let colors = ["var(--chart-blue)", "var(--chart-purple)", "var(--chart-orange)", "var(--chart-teal)", "var(--chart-navy)"];
+    let colors = [
+        "var(--chart-blue)",
+        "var(--chart-purple)",
+        "var(--chart-orange)",
+        "var(--chart-teal)",
+        "var(--chart-navy)",
+    ];
     let totals = series_points(&model, "revenue");
     let methods = group_items(&model, "methods");
-    let dept_series: Vec<ChartSeries> = methods.iter().enumerate().map(|(index, item)| {
-        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
-    }).collect();
-    let total_series = vec![ChartSeries::new("Total Revenue", "var(--chart-navy)", totals.clone())];
+    let dept_series: Vec<ChartSeries> = methods
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            ChartSeries::new(
+                &item.name,
+                colors[index % colors.len()],
+                if item.points.is_empty() {
+                    vec![0.0; 12]
+                } else {
+                    item.points.clone()
+                },
+            )
+        })
+        .collect();
+    let total_series = vec![ChartSeries::new(
+        "Total Revenue",
+        "var(--chart-navy)",
+        totals.clone(),
+    )];
     let axis_format: Callback<f64, String> = Callback::new(|value| format_compact_currency(value));
     let tip_format: Callback<f64, String> = Callback::new(|value| format_currency(value));
-    let transactions: Vec<Transaction> = model.activity.iter().filter(|row| row.status == "paid" || row.status == "pending" || row.status == "refunded").take(10).map(|row| Transaction {
-        client: row.client.clone(),
-        service: row.service.clone(),
-        department: row.method.clone(),
-        department_color: "var(--chart-blue)".into(),
-        amount: row.amount,
-        date: row.date.clone(),
-        status: match row.status.as_str() { "refunded" => TxStatus::Refunded, "pending" => TxStatus::Pending, _ => TxStatus::Paid },
-    }).collect();
-    let agents: Vec<AgentRevenue> = model.people.iter().filter(|person| person.role == "agent").map(|person| AgentRevenue {
-        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-blue)".into(), revenue: person.amount,
-    }).collect();
+    let transactions: Vec<Transaction> = model
+        .activity
+        .iter()
+        .filter(|row| row.status == "paid" || row.status == "pending" || row.status == "refunded")
+        .take(10)
+        .map(|row| Transaction {
+            client: row.client.clone(),
+            service: row.service.clone(),
+            department: row.method.clone(),
+            department_color: "var(--chart-blue)".into(),
+            amount: row.amount,
+            date: row.date.clone(),
+            status: match row.status.as_str() {
+                "refunded" => TxStatus::Refunded,
+                "pending" => TxStatus::Pending,
+                _ => TxStatus::Paid,
+            },
+        })
+        .collect();
+    let agents: Vec<AgentRevenue> = model
+        .people
+        .iter()
+        .filter(|person| person.role == "agent")
+        .map(|person| AgentRevenue {
+            name: person.name.clone(),
+            department: person.label.clone(),
+            department_color: "var(--chart-blue)".into(),
+            revenue: person.amount,
+        })
+        .collect();
     let sources = group_items(&model, "sources");
-    let lead_series: Vec<ChartSeries> = sources.iter().enumerate().map(|(index, item)| {
-        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
-    }).collect();
-    let leads_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let lead_series: Vec<ChartSeries> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            ChartSeries::new(
+                &item.name,
+                colors[index % colors.len()],
+                if item.points.is_empty() {
+                    vec![0.0; 12]
+                } else {
+                    item.points.clone()
+                },
+            )
+        })
+        .collect();
+    let leads_axis_format: Callback<f64, String> =
+        Callback::new(|value| format_compact_number(value));
     let leads_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
-    let leads_dec_total: f64 = sources.iter().map(|item| item.points.last().copied().unwrap_or(0.0)).sum();
-    let top_source = sources.iter().max_by(|left, right| left.points.last().unwrap_or(&0.0).partial_cmp(right.points.last().unwrap_or(&0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    let leads_dec_total: f64 = sources
+        .iter()
+        .map(|item| item.points.last().copied().unwrap_or(0.0))
+        .sum();
+    let top_source = sources.iter().max_by(|left, right| {
+        left.points
+            .last()
+            .unwrap_or(&0.0)
+            .partial_cmp(right.points.last().unwrap_or(&0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let source_footer = match top_source {
-        Some(item) if leads_dec_total > 0.0 => format!("{} leads with {:.0}% of this month", item.name, item.points.last().copied().unwrap_or(0.0) / leads_dec_total * 100.0),
+        Some(item) if leads_dec_total > 0.0 => format!(
+            "{} leads with {:.0}% of this month",
+            item.name,
+            item.points.last().copied().unwrap_or(0.0) / leads_dec_total * 100.0
+        ),
         _ => String::new(),
     };
     let funnel_order = ["new", "contacted", "qualified", "converted", "lost"];
     let funnel_rows = group_items(&model, "funnel");
-    let funnel_stages: Vec<FunnelStage> = funnel_order.iter().enumerate().map(|(index, status)| {
-        let value = funnel_rows.iter().find(|item| item.name == *status).map(|item| item.value).unwrap_or(0.0);
-        FunnelStage::new(status, status, value, colors[index])
-    }).collect();
-    let funnel_new = funnel_stages.first().map(|stage| stage.value).unwrap_or(0.0);
-    let funnel_converted = funnel_stages.iter().find(|stage| stage.name == "converted").map(|stage| stage.value).unwrap_or(0.0);
-    let funnel_footer = if funnel_new > 0.0 { format!("{:.0}% of leads converted", funnel_converted / funnel_new * 100.0) } else { String::new() };
+    let funnel_stages: Vec<FunnelStage> = funnel_order
+        .iter()
+        .enumerate()
+        .map(|(index, status)| {
+            let value = funnel_rows
+                .iter()
+                .find(|item| item.name == *status)
+                .map(|item| item.value)
+                .unwrap_or(0.0);
+            FunnelStage::new(status, status, value, colors[index])
+        })
+        .collect();
+    let funnel_new = funnel_stages
+        .first()
+        .map(|stage| stage.value)
+        .unwrap_or(0.0);
+    let funnel_converted = funnel_stages
+        .iter()
+        .find(|stage| stage.name == "converted")
+        .map(|stage| stage.value)
+        .unwrap_or(0.0);
+    let funnel_footer = if funnel_new > 0.0 {
+        format!(
+            "{:.0}% of leads converted",
+            funnel_converted / funnel_new * 100.0
+        )
+    } else {
+        String::new()
+    };
     let funnel_footer_note = format!("Percents of {} leads", format_compact_number(funnel_new));
-    let leads: Vec<Lead> = model.leads.iter().map(|lead| Lead {
-        name: lead.name.clone(), interest: lead.interest.clone(), source: lead.source.clone(), source_color: "var(--chart-purple)".into(), assigned_to: lead.owner.clone(), received: lead.received.clone(),
-        status: match lead.status.as_str() { "contacted" => LeadStatus::Contacted, "qualified" | "converted" => LeadStatus::Qualified, "lost" => LeadStatus::Lost, _ => LeadStatus::New },
-    }).collect();
-    let lead_conversions: Vec<AgentConversions> = model.people.iter().filter(|person| person.role == "converter").map(|person| AgentConversions {
-        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-teal)".into(), converted_count: person.count.max(0) as u32,
-    }).collect();
+    let leads: Vec<Lead> = model
+        .leads
+        .iter()
+        .map(|lead| Lead {
+            name: lead.name.clone(),
+            interest: lead.interest.clone(),
+            source: lead.source.clone(),
+            source_color: "var(--chart-purple)".into(),
+            assigned_to: lead.owner.clone(),
+            received: lead.received.clone(),
+            status: match lead.status.as_str() {
+                "contacted" => LeadStatus::Contacted,
+                "qualified" | "converted" => LeadStatus::Qualified,
+                "lost" => LeadStatus::Lost,
+                _ => LeadStatus::New,
+            },
+        })
+        .collect();
+    let lead_conversions: Vec<AgentConversions> = model
+        .people
+        .iter()
+        .filter(|person| person.role == "converter")
+        .map(|person| AgentConversions {
+            name: person.name.clone(),
+            department: person.label.clone(),
+            department_color: "var(--chart-teal)".into(),
+            converted_count: person.count.max(0) as u32,
+        })
+        .collect();
     let stages = group_items(&model, "stages");
     let stage_total: f64 = stages.iter().map(|item| item.value).sum();
-    let stage_segments: Vec<RadialSegment> = stages.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
-    let apps_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let stage_segments: Vec<RadialSegment> = stages
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            RadialSegment::new(&item.name, item.value, colors[index % colors.len()])
+        })
+        .collect();
+    let apps_axis_format: Callback<f64, String> =
+        Callback::new(|value| format_compact_number(value));
     let apps_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let app_points = series_points(&model, "applications");
-    let trend_series = vec![ChartSeries::new("Active Applications", "var(--chart-orange)", app_points.clone())];
-    let top_stage = stages.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
-    let stage_footer = match top_stage { Some(item) if stage_total > 0.0 => format!("{} holds {:.0}% of active volume", item.name, item.value / stage_total * 100.0), _ => String::new() };
-    let stage_footer_note = format!("Percents of {} active applications", format_compact_number(stage_total));
+    let trend_series = vec![ChartSeries::new(
+        "Active Applications",
+        "var(--chart-orange)",
+        app_points.clone(),
+    )];
+    let top_stage = stages.iter().max_by(|left, right| {
+        left.value
+            .partial_cmp(&right.value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let stage_footer = match top_stage {
+        Some(item) if stage_total > 0.0 => format!(
+            "{} holds {:.0}% of active volume",
+            item.name,
+            item.value / stage_total * 100.0
+        ),
+        _ => String::new(),
+    };
+    let stage_footer_note = format!(
+        "Percents of {} active applications",
+        format_compact_number(stage_total)
+    );
     let last_apps = app_points.last().copied().unwrap_or(0.0);
-    let prev_apps = if app_points.len() >= 2 { app_points[app_points.len() - 2] } else { 0.0 };
-    let apps_change_pct = if prev_apps > 0.0 { (last_apps / prev_apps - 1.0) * 100.0 } else { 0.0 };
-    let apps_trend_footer = if apps_change_pct >= 0.0 { format!("Trending up by {apps_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -apps_change_pct) };
-    let apps_trend_footer_icon: &'static str = if apps_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let attention_items: Vec<AttentionItem> = model.activity.iter().filter(|row| matches!(row.status.as_str(), "overdue" | "due_soon" | "waiting")).map(|row| AttentionItem {
-        client: row.client.clone(), visa_type: row.service.clone(), stage: row.method.clone(), days_in_stage: row.amount.max(0.0) as u32, due: row.date.clone(),
-        priority: match row.status.as_str() { "overdue" => AttentionPriority::Overdue, "due_soon" => AttentionPriority::DueSoon, _ => AttentionPriority::Waiting },
-    }).collect();
-    let officers: Vec<OfficerCaseload> = model.people.iter().filter(|person| person.role == "officer").map(|person| OfficerCaseload {
-        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-orange)".into(), open_count: person.count.max(0) as u32,
-    }).collect();
+    let prev_apps = if app_points.len() >= 2 {
+        app_points[app_points.len() - 2]
+    } else {
+        0.0
+    };
+    let apps_change_pct = if prev_apps > 0.0 {
+        (last_apps / prev_apps - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let apps_trend_footer = if apps_change_pct >= 0.0 {
+        format!("Trending up by {apps_change_pct:.1}% this month")
+    } else {
+        format!("Trending down by {:.1}% this month", -apps_change_pct)
+    };
+    let apps_trend_footer_icon: &'static str = if apps_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let attention_items: Vec<AttentionItem> = model
+        .activity
+        .iter()
+        .filter(|row| matches!(row.status.as_str(), "overdue" | "due_soon" | "waiting"))
+        .map(|row| AttentionItem {
+            client: row.client.clone(),
+            visa_type: row.service.clone(),
+            stage: row.method.clone(),
+            days_in_stage: row.amount.max(0.0) as u32,
+            due: row.date.clone(),
+            priority: match row.status.as_str() {
+                "overdue" => AttentionPriority::Overdue,
+                "due_soon" => AttentionPriority::DueSoon,
+                _ => AttentionPriority::Waiting,
+            },
+        })
+        .collect();
+    let officers: Vec<OfficerCaseload> = model
+        .people
+        .iter()
+        .filter(|person| person.role == "officer")
+        .map(|person| OfficerCaseload {
+            name: person.name.clone(),
+            department: person.label.clone(),
+            department_color: "var(--chart-orange)".into(),
+            open_count: person.count.max(0) as u32,
+        })
+        .collect();
     let countries = group_items(&model, "countries");
-    let approved_series: Vec<ChartSeries> = countries.iter().enumerate().map(|(index, item)| {
-        ChartSeries::new(&item.name, colors[index % colors.len()], if item.points.is_empty() { vec![0.0; 12] } else { item.points.clone() })
-    }).collect();
-    let approved_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let approved_series: Vec<ChartSeries> = countries
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            ChartSeries::new(
+                &item.name,
+                colors[index % colors.len()],
+                if item.points.is_empty() {
+                    vec![0.0; 12]
+                } else {
+                    item.points.clone()
+                },
+            )
+        })
+        .collect();
+    let approved_axis_format: Callback<f64, String> =
+        Callback::new(|value| format_compact_number(value));
     let approved_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let visa_points = series_points(&model, "visas");
     let approved_dec_total = visa_points.last().copied().unwrap_or(0.0);
-    let approved_nov_total = if visa_points.len() >= 2 { visa_points[visa_points.len() - 2] } else { 0.0 };
-    let approved_change_pct = if approved_nov_total > 0.0 { (approved_dec_total / approved_nov_total - 1.0) * 100.0 } else { 0.0 };
-    let approved_footer = if approved_change_pct >= 0.0 { format!("Trending up by {approved_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -approved_change_pct) };
-    let approved_footer_icon: &'static str = if approved_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let top_country = countries.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
-    let approved_footer_note = match top_country { Some(item) => format!("{} is the largest destination", item.name), None => String::new() };
+    let approved_nov_total = if visa_points.len() >= 2 {
+        visa_points[visa_points.len() - 2]
+    } else {
+        0.0
+    };
+    let approved_change_pct = if approved_nov_total > 0.0 {
+        (approved_dec_total / approved_nov_total - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let approved_footer = if approved_change_pct >= 0.0 {
+        format!("Trending up by {approved_change_pct:.1}% this month")
+    } else {
+        format!("Trending down by {:.1}% this month", -approved_change_pct)
+    };
+    let approved_footer_icon: &'static str = if approved_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let top_country = countries.iter().max_by(|left, right| {
+        left.value
+            .partial_cmp(&right.value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let approved_footer_note = match top_country {
+        Some(item) => format!("{} is the largest destination", item.name),
+        None => String::new(),
+    };
     let bar_series = vec![
         ChartSeries::new("Approved", "var(--chart-teal)", visa_points.clone()),
         ChartSeries::new("Applications", "var(--chart-orange)", app_points.clone()),
     ];
-    let bar_footer = format!("{} approved and {} opened this month", format_compact_number(approved_dec_total), format_compact_number(last_apps));
-    let approvals: Vec<Approval> = model.activity.iter().filter(|row| row.status == "approved").map(|row| Approval {
-        client: row.client.clone(), visa_type: row.service.clone(), destination: row.method.clone(), destination_color: "var(--chart-teal)".into(), officer: row.owner.clone(), processing_days: row.amount.max(0.0) as u32, approved: row.date.clone(),
-    }).collect();
-    let officer_approvals: Vec<OfficerApprovals> = model.people.iter().filter(|person| person.role == "approver").map(|person| OfficerApprovals {
-        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-blue)".into(), approved_count: person.count.max(0) as u32,
-    }).collect();
+    let bar_footer = format!(
+        "{} approved and {} opened this month",
+        format_compact_number(approved_dec_total),
+        format_compact_number(last_apps)
+    );
+    let approvals: Vec<Approval> = model
+        .activity
+        .iter()
+        .filter(|row| row.status == "approved")
+        .map(|row| Approval {
+            client: row.client.clone(),
+            visa_type: row.service.clone(),
+            destination: row.method.clone(),
+            destination_color: "var(--chart-teal)".into(),
+            officer: row.owner.clone(),
+            processing_days: row.amount.max(0.0) as u32,
+            approved: row.date.clone(),
+        })
+        .collect();
+    let officer_approvals: Vec<OfficerApprovals> = model
+        .people
+        .iter()
+        .filter(|person| person.role == "approver")
+        .map(|person| OfficerApprovals {
+            name: person.name.clone(),
+            department: person.label.clone(),
+            department_color: "var(--chart-blue)".into(),
+            approved_count: person.count.max(0) as u32,
+        })
+        .collect();
     let resource_labels = labels.clone();
     let resource_full_labels = full_labels.clone();
     let resource_series = vec![
-        ChartSeries::new("Requests / sec", "var(--chart-blue)", series_points(&model, "requests")),
-        ChartSeries::new("Queued", "var(--chart-orange)", series_points(&model, "queue")),
-        ChartSeries::new("Pending", "var(--chart-purple)", series_points(&model, "pending")),
+        ChartSeries::new(
+            "Requests / sec",
+            "var(--chart-blue)",
+            series_points(&model, "requests"),
+        ),
+        ChartSeries::new(
+            "Queued",
+            "var(--chart-orange)",
+            series_points(&model, "queue"),
+        ),
+        ChartSeries::new(
+            "Pending",
+            "var(--chart-purple)",
+            series_points(&model, "pending"),
+        ),
     ];
-    let resource_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let resource_axis_format: Callback<f64, String> =
+        Callback::new(|value| format_compact_number(value));
     let resource_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.1}"));
     let request_points = series_points(&model, "requests");
-    let (cpu_peak, cpu_peak_idx) = request_points.iter().enumerate().fold((0.0_f64, 0_usize), |(best, best_i), (index, value)| if *value > best { (*value, index) } else { (best, best_i) });
-    let resource_footer = format!("Peak request rate {} in {}", format_compact_number(cpu_peak), labels.get(cpu_peak_idx).cloned().unwrap_or_default());
+    let (cpu_peak, cpu_peak_idx) = request_points.iter().enumerate().fold(
+        (0.0_f64, 0_usize),
+        |(best, best_i), (index, value)| {
+            if *value > best {
+                (*value, index)
+            } else {
+                (best, best_i)
+            }
+        },
+    );
+    let resource_footer = format!(
+        "Peak request rate {} in {}",
+        format_compact_number(cpu_peak),
+        labels.get(cpu_peak_idx).cloned().unwrap_or_default()
+    );
     let log_series = vec![
-        ChartSeries::new("Errors", "var(--chart-orange)", series_points(&model, "errors")),
-        ChartSeries::new("Warnings", "var(--chart-purple)", series_points(&model, "warnings")),
+        ChartSeries::new(
+            "Errors",
+            "var(--chart-orange)",
+            series_points(&model, "errors"),
+        ),
+        ChartSeries::new(
+            "Warnings",
+            "var(--chart-purple)",
+            series_points(&model, "warnings"),
+        ),
     ];
-    let log_axis_format: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
+    let log_axis_format: Callback<f64, String> =
+        Callback::new(|value| format_compact_number(value));
     let log_tip_format: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let error_points = series_points(&model, "errors");
     let errors_dec = error_points.last().copied().unwrap_or(0.0);
-    let errors_nov = if error_points.len() >= 2 { error_points[error_points.len() - 2] } else { 0.0 };
-    let errors_change_pct = if errors_nov > 0.0 { (errors_dec / errors_nov - 1.0) * 100.0 } else { 0.0 };
-    let log_footer = if errors_change_pct <= 0.0 { format!("Errors down by {:.1}% this month", -errors_change_pct) } else { format!("Errors up by {errors_change_pct:.1}% this month") };
-    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
+    let errors_nov = if error_points.len() >= 2 {
+        error_points[error_points.len() - 2]
+    } else {
+        0.0
+    };
+    let errors_change_pct = if errors_nov > 0.0 {
+        (errors_dec / errors_nov - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let log_footer = if errors_change_pct <= 0.0 {
+        format!("Errors down by {:.1}% this month", -errors_change_pct)
+    } else {
+        format!("Errors up by {errors_change_pct:.1}% this month")
+    };
+    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 {
+        icons::TRENDING_DOWN
+    } else {
+        icons::TRENDING_UP
+    };
     let warn_points = series_points(&model, "warnings");
-    let log_footer_note = format!("{} errors and {} warnings this month", format_compact_number(errors_dec), format_compact_number(warn_points.last().copied().unwrap_or(0.0)));
+    let log_footer_note = format!(
+        "{} errors and {} warnings this month",
+        format_compact_number(errors_dec),
+        format_compact_number(warn_points.last().copied().unwrap_or(0.0))
+    );
     let fix_retry_series = vec![
         ChartSeries::new("Errors", "#0d9488", error_points.clone()),
         ChartSeries::new("Requests", "#ea7a12", request_points.clone()),
     ];
-    let fix_retry_footer = format!("{} errors and {} requests/sec this month", format_compact_number(errors_dec), format_compact_number(request_points.last().copied().unwrap_or(0.0)));
+    let fix_retry_footer = format!(
+        "{} errors and {} requests/sec this month",
+        format_compact_number(errors_dec),
+        format_compact_number(request_points.last().copied().unwrap_or(0.0))
+    );
     let health = group_items(&model, "health");
-    let health_segments: Vec<RadialSegment> = health.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let health_segments: Vec<RadialSegment> = health
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            RadialSegment::new(&item.name, item.value, colors[index % colors.len()])
+        })
+        .collect();
     let health_total: f64 = health.iter().map(|item| item.value).sum();
-    let top_health = health.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
-    let health_footer = match top_health { Some(item) if health_total > 0.0 => format!("{} is {:.0}% of the snapshot", item.name, item.value / health_total * 100.0), _ => String::new() };
+    let top_health = health.iter().max_by(|left, right| {
+        left.value
+            .partial_cmp(&right.value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let health_footer = match top_health {
+        Some(item) if health_total > 0.0 => format!(
+            "{} is {:.0}% of the snapshot",
+            item.name,
+            item.value / health_total * 100.0
+        ),
+        _ => String::new(),
+    };
     let health_footer_note = format!("Segments sum to {health_total:.1}");
-    let system_logs: Vec<SystemLog> = model.logs.iter().map(|log| SystemLog {
-        time: log.time.clone(),
-        level: match log.level.as_str() { "warn" => LogLevel::Warn, "info" => LogLevel::Info, _ => LogLevel::Error },
-        service: log.service.clone(), message: log.message.clone(), retries: 0,
-    }).collect();
+    let system_logs: Vec<SystemLog> = model
+        .logs
+        .iter()
+        .map(|log| SystemLog {
+            time: log.time.clone(),
+            level: match log.level.as_str() {
+                "warn" => LogLevel::Warn,
+                "info" => LogLevel::Info,
+                _ => LogLevel::Error,
+            },
+            service: log.service.clone(),
+            message: log.message.clone(),
+            retries: 0,
+        })
+        .collect();
     let hotspots = group_items(&model, "hotspots");
-    let retry_hotspots: Vec<RetryHotspot> = hotspots.iter().enumerate().map(|(index, item)| RetryHotspot {
-        service: item.name.clone(), category: "API".into(), category_color: colors[index % colors.len()].into(), retry_count: item.value.max(0.0) as u32, last_failure: "today".into(),
-    }).collect();
+    let retry_hotspots: Vec<RetryHotspot> = hotspots
+        .iter()
+        .enumerate()
+        .map(|(index, item)| RetryHotspot {
+            service: item.name.clone(),
+            category: "API".into(),
+            category_color: colors[index % colors.len()].into(),
+            retry_count: item.value.max(0.0) as u32,
+            last_failure: "today".into(),
+        })
+        .collect();
     let last_total = totals.last().copied().unwrap_or(0.0);
-    let prev_total = if totals.len() >= 2 { totals[totals.len() - 2] } else { 0.0 };
-    let change_pct = if prev_total > 0.0 { (last_total / prev_total - 1.0) * 100.0 } else { 0.0 };
-    let total_footer = if change_pct >= 0.0 { format!("Trending up by {change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -change_pct) };
-    let total_footer_icon: &'static str = if change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let top_method = methods.iter().max_by(|left, right| left.points.last().unwrap_or(&0.0).partial_cmp(right.points.last().unwrap_or(&0.0)).unwrap_or(std::cmp::Ordering::Equal));
+    let prev_total = if totals.len() >= 2 {
+        totals[totals.len() - 2]
+    } else {
+        0.0
+    };
+    let change_pct = if prev_total > 0.0 {
+        (last_total / prev_total - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let total_footer = if change_pct >= 0.0 {
+        format!("Trending up by {change_pct:.1}% this month")
+    } else {
+        format!("Trending down by {:.1}% this month", -change_pct)
+    };
+    let total_footer_icon: &'static str = if change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let top_method = methods.iter().max_by(|left, right| {
+        left.points
+            .last()
+            .unwrap_or(&0.0)
+            .partial_cmp(right.points.last().unwrap_or(&0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let dept_footer = match top_method {
-        Some(item) if last_total > 0.0 => format!("{} leads with {:.0}% of this month's revenue", item.name, item.points.last().copied().unwrap_or(item.value) / last_total * 100.0),
+        Some(item) if last_total > 0.0 => format!(
+            "{} leads with {:.0}% of this month's revenue",
+            item.name,
+            item.points.last().copied().unwrap_or(item.value) / last_total * 100.0
+        ),
         _ => String::new(),
     };
 

@@ -1,7 +1,7 @@
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
-    extract::{Path, State},
+    extract::{ConnectInfo, Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -15,27 +15,50 @@ const LEAD_SQL: &str = r#"
 SELECT l.id::text AS id,
        l.lead_no,
        l.first_name,
+       COALESCE(l.middle_name, '') AS middle_name,
        l.last_name,
        COALESCE(l.email::text, '') AS email,
        COALESCE(l.phone, '') AS phone,
+       COALESCE(nat.name, '') AS nationality,
+       COALESCE(res.name, '') AS residence,
+       COALESCE(l.preferred_language, '') AS preferred_language,
+       COALESCE(l.timezone, '') AS timezone,
        COALESCE(src.name, '') AS source,
+       COALESCE(l.interest, '') AS interest,
        COALESCE(st.name, initcap(l.status)) AS stage,
+       l.status,
        l.is_fsw,
        l.rank_score AS score,
        l.assigned_to::text AS assigned_to,
        COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
-       to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+       COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+       COALESCE(c.client_no, '') AS client_no,
+       to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+       to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
 FROM leads l
 LEFT JOIN lead_sources src ON src.id = l.source_id
 LEFT JOIN stages st ON st.id = l.stage_id
 LEFT JOIN staff_users u ON u.id = l.assigned_to
+LEFT JOIN staff_users creator ON creator.id = l.created_by
+LEFT JOIN countries nat ON nat.id = l.nationality_country_id
+LEFT JOIN countries res ON res.id = l.residence_country_id
+LEFT JOIN clients c ON c.id = l.converted_client_id
 WHERE l.id = $1::uuid AND l.branch_id = $2::uuid
 "#;
 
 pub(super) fn routes() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/", post(create))
+        .route("/{id}/comments", post(add_comment))
+        .route("/{id}/assignments", post(reassign))
+        .route("/{id}/schedules", post(add_schedule))
+        .route("/{id}/engagements", post(add_engagement))
+        .route("/{id}/convert", post(convert))
         .route("/{id}", get(one).patch(update).delete(remove))
+}
+
+pub(super) fn client_routes() -> Router<Arc<ApiState>> {
+    Router::new().route("/{id}", get(client_one))
 }
 
 #[derive(Deserialize)]
@@ -51,9 +74,15 @@ struct CreateLead {
     #[serde(default)]
     source: String,
     #[serde(default)]
-    is_fsw: bool,
+    interest: String,
     #[serde(default)]
-    assigned_to: Option<String>,
+    is_fsw: bool,
+    /// Appointment day, `YYYY-MM-DD`. Empty means today in Asia/Manila.
+    #[serde(default)]
+    schedule_on: String,
+    /// Appointment start, `HH:MM`. Empty means 09:00.
+    #[serde(default)]
+    starts_at: String,
     #[serde(default)]
     confirm_duplicate: bool,
 }
@@ -71,6 +100,8 @@ struct PatchLead {
     #[serde(default)]
     source: Option<String>,
     #[serde(default)]
+    interest: Option<String>,
+    #[serde(default)]
     is_fsw: Option<bool>,
     #[serde(default)]
     stage: Option<String>,
@@ -85,16 +116,26 @@ struct LeadRow {
     id: String,
     lead_no: String,
     first_name: String,
+    middle_name: String,
     last_name: String,
     email: String,
     phone: String,
+    nationality: String,
+    residence: String,
+    preferred_language: String,
+    timezone: String,
     source: String,
+    interest: String,
     stage: String,
+    status: String,
     is_fsw: bool,
     score: i32,
     assigned_to: Option<String>,
     assignee_name: String,
+    created_by_name: String,
+    client_no: String,
     created_at: String,
+    updated_at: String,
 }
 
 #[derive(serde::Serialize)]
@@ -102,16 +143,122 @@ struct LeadBody {
     id: String,
     lead_no: String,
     first_name: String,
+    middle_name: String,
     last_name: String,
     email: String,
     phone: String,
+    nationality: String,
+    residence: String,
+    preferred_language: String,
+    timezone: String,
     source: String,
+    interest: String,
     stage: String,
+    status: String,
     is_fsw: bool,
     score: i32,
     assigned_to: Option<String>,
     assignee_name: String,
+    created_by_name: String,
+    client_no: String,
     created_at: String,
+    updated_at: String,
+    /// Set on create. Names the officer, or says nobody was available that day.
+    #[serde(default)]
+    assignment_note: String,
+    comments: Vec<LeadComment>,
+    assignments: Vec<LeadAssignment>,
+    schedules: Vec<LeadSchedule>,
+    events: Vec<LeadEvent>,
+    engagements: Vec<LeadEngagement>,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadEngagement {
+    id: String,
+    kind: String,
+    summary: String,
+    staff: String,
+    occurred_at: String,
+}
+
+#[derive(Deserialize)]
+struct CommentBody {
+    #[serde(default)]
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct ReassignBody {
+    #[serde(default)]
+    to_staff_id: String,
+    #[serde(default)]
+    reason: String,
+}
+
+#[derive(Deserialize)]
+struct ScheduleBody {
+    #[serde(default)]
+    slot: String,
+}
+
+#[derive(Deserialize)]
+struct EngagementBody {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    summary: String,
+}
+
+#[derive(serde::Serialize)]
+struct ConvertedBody {
+    id: String,
+    client_no: String,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct ClientBody {
+    id: String,
+    client_no: String,
+    first_name: String,
+    last_name: String,
+    email: String,
+    phone: String,
+    stage: String,
+    case_officer: String,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadComment {
+    author: String,
+    body: String,
+    created_at: String,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadAssignment {
+    from_name: String,
+    to_name: String,
+    reason: String,
+    assigned_by: String,
+    assigned_at: String,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadSchedule {
+    officer: String,
+    starts_at: String,
+    ends_at: String,
+    location: String,
+    status: String,
+    notes: String,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadEvent {
+    name: String,
+    registered_at: String,
+    attended: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -132,8 +279,10 @@ struct Draft {
     email: String,
     phone: Option<String>,
     source_id: Option<String>,
+    interest: String,
     is_fsw: bool,
-    assigned_to: Option<String>,
+    schedule_on: Option<String>,
+    starts_at: String,
 }
 
 enum WriteError {
@@ -143,16 +292,30 @@ enum WriteError {
 
 async fn create(
     State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<CreateLead>,
 ) -> Result<(StatusCode, Json<LeadBody>), (StatusCode, Json<ErrorBody>)> {
     let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
     let draft = draft_from_create(&state.db, &caller, &body).await?;
     if !body.confirm_duplicate {
-        reject_duplicates(&state.db, &caller.branch_id, &draft.email, draft.phone.as_deref(), None).await?;
+        reject_duplicates(
+            &state.db,
+            &caller.branch_id,
+            &draft.email,
+            draft.phone.as_deref(),
+            None,
+        )
+        .await?;
     }
     for attempt in 0..2 {
-        match insert_lead(&state.db, &caller, &draft).await {
+        match insert_lead(&state.db, &caller, &draft, &ip).await {
             Ok(lead) => {
                 after_create(&state, &caller, &lead).await;
                 return Ok((StatusCode::CREATED, Json(lead)));
@@ -167,6 +330,7 @@ async fn create(
 
 async fn one(
     State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<LeadBody>, (StatusCode, Json<ErrorBody>)> {
@@ -177,22 +341,47 @@ async fn one(
     let Some(row) = load_lead(&state.db, &id, &caller.branch_id).await? else {
         return Err(not_found());
     };
-    Ok(Json(row.into_body()))
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead view transaction failed");
+        unexpected()
+    })?;
+    write_audit(&mut tx, &caller, "viewed", &id, serde_json::json!({}), &ip).await?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead view commit failed");
+        unexpected()
+    })?;
+    Ok(Json(present(&state.db, row, &caller.branch_id).await?))
 }
 
 async fn update(
     State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(body): Json<PatchLead>,
 ) -> Result<Json<LeadBody>, (StatusCode, Json<ErrorBody>)> {
     let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
     let Some(id) = staff_id(&id) else {
         return Err(not_found());
     };
     let Some(current) = load_lead(&state.db, &id, &caller.branch_id).await? else {
         return Err(not_found());
     };
+    if current.status == "converted" && !manages_leads(&state.db, &caller.staff_id).await? {
+        return Err(readonly_lead());
+    }
     let next = apply_patch(&state.db, &caller, &current, &body).await?;
     let stage_changed = body
         .stage
@@ -209,21 +398,29 @@ async fn update(
         )
         .await?;
     }
-    save_patch(&state.db, &caller, &id, &next).await?;
+    let meta = changed_meta(&current, &next, body.stage.as_deref(), body.source.as_deref());
+    save_patch(&state.db, &caller, &id, &current, &next, &meta, &ip).await?;
     let Some(row) = load_lead(&state.db, &id, &caller.branch_id).await? else {
         return Err(unexpected());
     };
-    let body = row.into_body();
+    let body = present(&state.db, row, &caller.branch_id).await?;
     after_update(&state, &caller, &body, stage_changed, assignee_changed).await;
     Ok(Json(body))
 }
 
 async fn remove(
     State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorBody>)> {
     let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
     let Some(id) = staff_id(&id) else {
         return Err(not_found());
     };
@@ -231,21 +428,43 @@ async fn remove(
         tracing::error!(%error, "lead delete transaction failed");
         unexpected()
     })?;
-    let found = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid)",
+    let label: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT lead_no, first_name, last_name FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid",
+    )
+    .bind(&id)
+    .bind(&caller.branch_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead delete lookup failed");
+        unexpected()
+    })?;
+    let Some((lead_no, first_name, last_name)) = label else {
+        return Err(not_found());
+    };
+    let converted: bool = sqlx::query_scalar(
+        "SELECT status = 'converted' FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid",
     )
     .bind(&id)
     .bind(&caller.branch_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
-        tracing::error!(%error, "lead delete lookup failed");
+        tracing::error!(%error, "lead delete status read failed");
         unexpected()
     })?;
-    if !found {
-        return Err(not_found());
+    if converted && !manages_leads(&state.db, &caller.staff_id).await? {
+        return Err(readonly_lead());
     }
-    write_audit(&mut tx, &caller, "deleted", &id).await?;
+    write_audit(
+        &mut tx,
+        &caller,
+        "deleted",
+        &id,
+        serde_json::json!({ "lead_no": lead_no }),
+        &ip,
+    )
+    .await?;
     sqlx::query("DELETE FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid")
         .bind(&id)
         .bind(&caller.branch_id)
@@ -268,14 +487,39 @@ async fn remove(
         tracing::error!(%error, "lead delete commit failed");
         unexpected()
     })?;
+    let name = format!("{first_name} {last_name}");
+    tell_lead_managers(
+        &state,
+        &caller,
+        &id,
+        "Lead deleted",
+        &format!("{name} ({lead_no}) was deleted."),
+        &[],
+        true,
+    )
+    .await;
     crate::sse::publish_refresh(&state.redis).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn after_create(state: &ApiState, caller: &Caller, lead: &LeadBody) {
+    let mut already = Vec::new();
     if let Some(assignee) = lead.assigned_to.as_deref() {
-        tell_assignee(state, caller, lead, assignee, true, false).await;
+        if tell_assignee(state, caller, lead, assignee, true, false).await {
+            already.push(assignee.to_owned());
+        }
     }
+    let name = format!("{} {}", lead.first_name, lead.last_name);
+    tell_lead_managers(
+        state,
+        caller,
+        &lead.id,
+        "Lead created",
+        &format!("{name} ({}) was created.", lead.lead_no),
+        &already,
+        false,
+    )
+    .await;
     crate::sse::publish_refresh(&state.redis).await;
 }
 
@@ -286,17 +530,29 @@ async fn after_update(
     stage_changed: bool,
     assignee_changed: bool,
 ) {
-    let mut told = None;
+    let mut already = Vec::new();
     if let Some(assignee) = lead.assigned_to.as_deref() {
         if stage_changed || assignee_changed {
-            if tell_assignee(state, caller, lead, assignee, assignee_changed, stage_changed).await {
-                told = Some(assignee.to_owned());
+            if tell_assignee(
+                state,
+                caller,
+                lead,
+                assignee,
+                assignee_changed,
+                stage_changed,
+            )
+            .await
+            {
+                already.push(assignee.to_owned());
             }
         }
     }
     if stage_changed {
-        tell_other_department(state, caller, lead, told.as_deref()).await;
+        let skip = already.first().cloned();
+        already.extend(tell_other_department(state, caller, lead, skip.as_deref()).await);
     }
+    let (title, body) = manager_update(lead, stage_changed, assignee_changed);
+    tell_lead_managers(state, caller, &lead.id, &title, &body, &already, false).await;
     crate::sse::publish_refresh(&state.redis).await;
 }
 
@@ -338,16 +594,20 @@ async fn tell_assignee(
 }
 
 /// Tells the other department that a lead moved, skipping the actor and anyone already told.
+/// Returns the staff ids that received this notice.
 async fn tell_other_department(
     state: &ApiState,
     caller: &Caller,
     lead: &LeadBody,
     already: Option<&str>,
-) {
+) -> Vec<String> {
     let (codes, sales) = match caller.role.as_str() {
-        "marketing_officer" => (vec!["sales_manager".to_owned(), "case_officer".to_owned()], true),
+        "marketing_officer" | "marketing_manager" => (
+            vec!["sales_manager".to_owned(), "case_officer".to_owned()],
+            true,
+        ),
         "sales_manager" | "case_officer" => (vec!["marketing_officer".to_owned()], false),
-        _ => return,
+        _ => return Vec::new(),
     };
     let people: Vec<String> = sqlx::query_scalar(
         r#"
@@ -373,11 +633,99 @@ async fn tell_other_department(
     } else {
         format!("/marketing/leads/{}", lead.id)
     };
+    let mut told = Vec::new();
     for person in people {
         if person == caller.staff_id || already == Some(person.as_str()) {
             continue;
         }
         crate::websocket::notify_staff(state, &person, "lead", "Lead moved", &body, &link).await;
+        told.push(person);
+    }
+    told
+}
+
+/// Tells admins and lead managers in the branch, skipping the actor and anyone already told.
+async fn tell_lead_managers(
+    state: &ApiState,
+    caller: &Caller,
+    lead_id: &str,
+    title: &str,
+    body: &str,
+    already: &[String],
+    to_list: bool,
+) {
+    let people: Vec<(String, String)> = sqlx::query_as(
+        r#"
+        SELECT DISTINCT ON (a.staff_id)
+               a.staff_id::text,
+               r.code::text
+        FROM staff_assignments a
+        JOIN roles r ON r.id = a.role_id
+        WHERE a.branch_id = $1::uuid
+          AND r.code::text IN ('admin', 'sales_manager', 'marketing_manager')
+        ORDER BY a.staff_id,
+                 CASE r.code::text
+                   WHEN 'admin' THEN 0
+                   WHEN 'sales_manager' THEN 1
+                   ELSE 2
+                 END
+        "#,
+    )
+    .bind(&caller.branch_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_else(|error| {
+        tracing::error!(%error, "lead manager lookup failed");
+        Vec::new()
+    });
+    for (staff_id, role) in people {
+        if staff_id == caller.staff_id || already.iter().any(|id| id == &staff_id) {
+            continue;
+        }
+        let link = manager_link(&role, lead_id, to_list);
+        crate::websocket::notify_staff(state, &staff_id, "lead", title, body, &link).await;
+    }
+}
+
+fn manager_update(
+    lead: &LeadBody,
+    stage_changed: bool,
+    assignee_changed: bool,
+) -> (String, String) {
+    let name = format!("{} {}", lead.first_name, lead.last_name);
+    if assignee_changed && stage_changed {
+        (
+            "Lead updated".to_owned(),
+            format!(
+                "{name} ({}) was reassigned and moved to {}.",
+                lead.lead_no, lead.stage
+            ),
+        )
+    } else if stage_changed {
+        (
+            "Lead moved".to_owned(),
+            format!("{name} ({}) moved to {}.", lead.lead_no, lead.stage),
+        )
+    } else if assignee_changed {
+        (
+            "Lead reassigned".to_owned(),
+            format!("{name} ({}) was reassigned.", lead.lead_no),
+        )
+    } else {
+        (
+            "Lead updated".to_owned(),
+            format!("{name} ({}) was updated.", lead.lead_no),
+        )
+    }
+}
+
+fn manager_link(role: &str, lead_id: &str, to_list: bool) -> String {
+    let marketing = role == "marketing_manager";
+    match (to_list, marketing) {
+        (true, true) => "/marketing/leads".to_owned(),
+        (true, false) => "/sales/leads".to_owned(),
+        (false, true) => format!("/marketing/leads/{lead_id}"),
+        (false, false) => format!("/sales/leads/{lead_id}"),
     }
 }
 
@@ -388,37 +736,30 @@ async fn authorize(
     let Some(token) = bearer(headers) else {
         return Err(unauthorized());
     };
-    let identity = state.login.verify_access(&token).map_err(|_| unauthorized())?;
+    let identity = state
+        .login
+        .verify_access(&token)
+        .map_err(|_| unauthorized())?;
     let staff = identity.staff_id.to_string();
-    let found: Option<(String, String)> = sqlx::query_as(
-        "SELECT a.branch_id::text, r.code::text
-         FROM staff_assignments a
-         JOIN roles r ON r.id = a.role_id
-         WHERE a.staff_id = $1::uuid
-           AND r.code IN ('marketing_officer', 'admin', 'sales_manager', 'case_officer')
-         ORDER BY a.is_primary DESC
-         LIMIT 1",
-    )
-    .bind(&staff)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "lead role lookup failed");
-        unexpected()
-    })?;
-    let Some((branch_id, role)) = found else {
+    let Some(access) = crate::lead_scope::lead_access(&state.db, &staff)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead role lookup failed");
+            unexpected()
+        })?
+    else {
         return Err(forbidden());
     };
     Ok(Caller {
-        staff_id: staff,
-        branch_id,
-        role,
+        staff_id: access.staff_id,
+        branch_id: access.branch_id,
+        role: access.role,
     })
 }
 
 async fn draft_from_create(
     db: &PgPool,
-    caller: &Caller,
+    _caller: &Caller,
     body: &CreateLead,
 ) -> Result<Draft, (StatusCode, Json<ErrorBody>)> {
     let first_name = required_name(&body.first_name, "First name")?;
@@ -426,15 +767,19 @@ async fn draft_from_create(
     let email = required_email(&body.email)?;
     let phone = optional_phone(&body.phone)?;
     let source_id = source_id(db, &body.source).await?;
-    let assigned_to = optional_officer(db, &caller.branch_id, body.assigned_to.as_deref()).await?;
+    let interest = optional_label(&body.interest, "Interest")?;
+    let schedule_on = calendar_day(&body.schedule_on)?;
+    let starts_at = clock_time(&body.starts_at)?;
     Ok(Draft {
         first_name,
         last_name,
         email,
         phone,
         source_id,
+        interest,
         is_fsw: body.is_fsw,
-        assigned_to,
+        schedule_on,
+        starts_at,
     })
 }
 
@@ -447,6 +792,7 @@ struct Patched {
     stage_id: Option<String>,
     status: String,
     is_fsw: bool,
+    interest: String,
     assigned_to: Option<String>,
 }
 
@@ -477,10 +823,22 @@ async fn apply_patch(
         None => current_source_id(db, &current.id).await?,
     };
     let (stage_id, status) = match &body.stage {
-        Some(value) => stage_for_name(db, value).await?,
+        Some(value) => {
+            let (stage_id, status) = stage_for_name(db, value).await?;
+            // A folio is created only by POST /convert. A stage patch must not
+            // mark the lead converted on its own.
+            if status == "converted" && current.status != "converted" {
+                return Err(convert_required());
+            }
+            (stage_id, status)
+        }
         None => current_stage(db, &current.id).await?,
     };
     let is_fsw = body.is_fsw.unwrap_or(current.is_fsw);
+    let interest = match &body.interest {
+        Some(value) => optional_label(value, "Interest")?,
+        None => current.interest.clone(),
+    };
     let assigned_to = match &body.assigned_to {
         None => current.assigned_to.clone(),
         Some(None) => None,
@@ -495,15 +853,34 @@ async fn apply_patch(
         stage_id,
         status,
         is_fsw,
+        interest,
         assigned_to,
     })
 }
 
-async fn insert_lead(db: &PgPool, caller: &Caller, draft: &Draft) -> Result<LeadBody, WriteError> {
+async fn insert_lead(
+    db: &PgPool,
+    caller: &Caller,
+    draft: &Draft,
+    ip: &str,
+) -> Result<LeadBody, WriteError> {
     let mut tx = db.begin().await.map_err(|error| {
         tracing::error!(%error, "lead insert transaction failed");
         WriteError::Http(unexpected())
     })?;
+    let day = match &draft.schedule_on {
+        Some(day) => day.clone(),
+        None => sqlx::query_scalar(
+            "SELECT to_char((now() AT TIME ZONE 'Asia/Manila')::date, 'YYYY-MM-DD')",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead schedule day failed");
+            WriteError::Http(unexpected())
+        })?,
+    };
+    let assignee = pick_officer(&mut tx, &caller.branch_id, "case_officer", &day).await?;
     let id: String = sqlx::query_scalar(
         r#"
         WITH next_no AS (
@@ -513,15 +890,15 @@ async fn insert_lead(db: &PgPool, caller: &Caller, draft: &Draft) -> Result<Lead
         )
         INSERT INTO leads (
           branch_id, lead_no, first_name, last_name, email, phone,
-          source_id, stage_id, status, is_fsw, rank_score, assigned_to, created_by
+          source_id, interest, stage_id, status, is_fsw, rank_score, assigned_to, created_by
         )
         SELECT $1::uuid,
                'LD-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
                  lpad(next_no.n::text, GREATEST(5, length(next_no.n::text)), '0'),
                $2, $3, $4, $5,
-               $6::uuid,
+               $6::uuid, $7,
                (SELECT id FROM stages WHERE scope = 'lead' AND code = 'new'),
-               'new', $7, 0, $8::uuid, $9::uuid
+               'new', $8, 0, $9::uuid, $10::uuid
         FROM next_no
         RETURNING id::text
         "#,
@@ -532,8 +909,9 @@ async fn insert_lead(db: &PgPool, caller: &Caller, draft: &Draft) -> Result<Lead
     .bind(&draft.email)
     .bind(&draft.phone)
     .bind(&draft.source_id)
+    .bind(&draft.interest)
     .bind(draft.is_fsw)
-    .bind(&draft.assigned_to)
+    .bind(&assignee)
     .bind(&caller.staff_id)
     .fetch_one(&mut *tx)
     .await
@@ -544,27 +922,54 @@ async fn insert_lead(db: &PgPool, caller: &Caller, draft: &Draft) -> Result<Lead
         tracing::error!(%error, "lead insert failed");
         WriteError::Http(unexpected())
     })?;
-    write_audit(&mut tx, caller, "created", &id)
-        .await
-        .map_err(WriteError::Http)?;
+    if let Some(officer) = &assignee {
+        place_lead(&mut tx, caller, &id, officer, &day, &draft.starts_at)
+            .await
+            .map_err(WriteError::Http)?;
+    }
     let Some(row) = load_lead_tx(&mut tx, &id, &caller.branch_id)
         .await
         .map_err(WriteError::Http)?
     else {
         return Err(WriteError::Http(unexpected()));
     };
+    write_audit(
+        &mut tx,
+        caller,
+        "created",
+        &id,
+        serde_json::json!({
+            "lead_no": row.lead_no,
+            "interest": row.interest,
+            "source": row.source,
+            "stage": row.stage,
+            "assigned_to": row.assigned_to,
+        }),
+        ip,
+    )
+    .await
+    .map_err(WriteError::Http)?;
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "lead insert commit failed");
         WriteError::Http(unexpected())
     })?;
-    Ok(row.into_body())
+    let mut body = row.into_body();
+    body.assignment_note = if body.assignee_name.trim().is_empty() {
+        "Lead saved. No officer is available that day.".to_owned()
+    } else {
+        format!("Lead saved and assigned to {}.", body.assignee_name.trim())
+    };
+    Ok(body)
 }
 
 async fn save_patch(
     db: &PgPool,
     caller: &Caller,
     id: &str,
+    current: &LeadRow,
     next: &Patched,
+    meta: &serde_json::Value,
+    ip: &str,
 ) -> Result<(), (StatusCode, Json<ErrorBody>)> {
     let mut tx = db.begin().await.map_err(|error| {
         tracing::error!(%error, "lead update transaction failed");
@@ -579,11 +984,12 @@ async fn save_patch(
             email = $3,
             phone = $4,
             source_id = $5::uuid,
-            stage_id = $6::uuid,
-            status = $7,
-            is_fsw = $8,
-            assigned_to = $9::uuid
-        WHERE id = $10::uuid AND branch_id = $11::uuid
+            interest = $6,
+            stage_id = $7::uuid,
+            status = $8,
+            is_fsw = $9,
+            assigned_to = $10::uuid
+        WHERE id = $11::uuid AND branch_id = $12::uuid
         "#,
     )
     .bind(&next.first_name)
@@ -591,6 +997,7 @@ async fn save_patch(
     .bind(&next.email)
     .bind(&phone)
     .bind(&next.source_id)
+    .bind(&next.interest)
     .bind(&next.stage_id)
     .bind(&next.status)
     .bind(next.is_fsw)
@@ -603,7 +1010,28 @@ async fn save_patch(
         tracing::error!(%error, "lead update failed");
         unexpected()
     })?;
-    write_audit(&mut tx, caller, "updated", id).await?;
+    if next.assigned_to != current.assigned_to {
+        if let Some(officer) = &next.assigned_to {
+            sqlx::query(
+                r#"
+                INSERT INTO lead_assignments (lead_id, from_staff_id, to_staff_id, assigned_by)
+                VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)
+                "#,
+            )
+            .bind(id)
+            .bind(&current.assigned_to)
+            .bind(officer)
+            .bind(&caller.staff_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead assignment insert failed");
+                unexpected()
+            })?;
+        }
+    }
+    write_audit(&mut tx, caller, "updated", id, meta.clone(), ip).await?;
+    sync_lead_event(&mut tx, id, next).await?;
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "lead update commit failed");
         unexpected()
@@ -697,7 +1125,7 @@ async fn optional_officer(
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(ErrorBody {
                 error: "invalid_officer".into(),
-                message: "Case officer must be a staff id.".into(),
+                message: "Assignee must be a staff id.".into(),
             }),
         ));
     };
@@ -709,7 +1137,7 @@ async fn optional_officer(
           JOIN roles r ON r.id = a.role_id
           WHERE a.staff_id = $1::uuid
             AND a.branch_id = $2::uuid
-            AND r.code = 'case_officer'
+            AND r.code IN ('marketing_officer', 'case_officer', 'sales_manager')
         )
         "#,
     )
@@ -726,7 +1154,7 @@ async fn optional_officer(
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(ErrorBody {
                 error: "invalid_officer".into(),
-                message: "Case officer is not in this branch.".into(),
+                message: "Assignee is not an officer in this branch.".into(),
             }),
         ));
     }
@@ -738,16 +1166,15 @@ async fn stage_for_name(
     name: &str,
 ) -> Result<(Option<String>, String), (StatusCode, Json<ErrorBody>)> {
     let name = name.trim();
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT id::text, code FROM stages WHERE scope = 'lead' AND name = $1",
-    )
-    .bind(name)
-    .fetch_optional(db)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "lead stage lookup failed");
-        unexpected()
-    })?;
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT id::text, code FROM stages WHERE scope = 'lead' AND name = $1")
+            .bind(name)
+            .fetch_optional(db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead stage lookup failed");
+                unexpected()
+            })?;
     let Some((id, code)) = row else {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -788,6 +1215,132 @@ async fn current_stage(
         })
 }
 
+async fn load_related(
+    db: &PgPool,
+    id: &str,
+    branch_id: &str,
+) -> Result<
+    (
+        Vec<LeadComment>,
+        Vec<LeadAssignment>,
+        Vec<LeadSchedule>,
+        Vec<LeadEvent>,
+        Vec<LeadEngagement>,
+    ),
+    (StatusCode, Json<ErrorBody>),
+> {
+    let comments = sqlx::query_as(
+        r#"
+        SELECT COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS author,
+               c.body,
+               to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+        FROM lead_comments c
+        JOIN leads l ON l.id = c.lead_id
+        JOIN staff_users u ON u.id = c.author_id
+        WHERE c.lead_id = $1::uuid AND l.branch_id = $2::uuid
+        ORDER BY c.created_at DESC, c.id DESC
+        "#,
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead comments read failed");
+        unexpected()
+    })?;
+    let assignments = sqlx::query_as(
+        r#"
+        SELECT COALESCE(trim(f.first_name || ' ' || f.last_name), '') AS from_name,
+               COALESCE(trim(t.first_name || ' ' || t.last_name), '') AS to_name,
+               COALESCE(a.reason, '') AS reason,
+               COALESCE(trim(b.first_name || ' ' || b.last_name), '') AS assigned_by,
+               to_char(a.assigned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS assigned_at
+        FROM lead_assignments a
+        JOIN leads l ON l.id = a.lead_id
+        JOIN staff_users t ON t.id = a.to_staff_id
+        JOIN staff_users b ON b.id = a.assigned_by
+        LEFT JOIN staff_users f ON f.id = a.from_staff_id
+        WHERE a.lead_id = $1::uuid AND l.branch_id = $2::uuid
+        ORDER BY a.assigned_at DESC, a.id DESC
+        "#,
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead assignments read failed");
+        unexpected()
+    })?;
+    let schedules = sqlx::query_as(
+        r#"
+        SELECT COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS officer,
+               to_char(s.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS starts_at,
+               to_char(s.ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS ends_at,
+               COALESCE(s.location, '') AS location,
+               s.status,
+               COALESCE(s.notes, '') AS notes
+        FROM lead_schedules s
+        JOIN leads l ON l.id = s.lead_id
+        JOIN staff_users u ON u.id = s.staff_id
+        WHERE s.lead_id = $1::uuid AND l.branch_id = $2::uuid
+        ORDER BY s.starts_at DESC, s.id DESC
+        "#,
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead schedules read failed");
+        unexpected()
+    })?;
+    let events = sqlx::query_as(
+        r#"
+        SELECT e.name,
+               to_char(r.registered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS registered_at,
+               r.attended
+        FROM lead_event_registrations r
+        JOIN leads l ON l.id = r.lead_id
+        JOIN events e ON e.id = r.event_id
+        WHERE r.lead_id = $1::uuid AND l.branch_id = $2::uuid
+        ORDER BY r.registered_at DESC, r.id DESC
+        "#,
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead events read failed");
+        unexpected()
+    })?;
+    let engagements = sqlx::query_as(
+        r#"
+        SELECT e.id::text AS id,
+               e.kind,
+               e.summary,
+               COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS staff,
+               to_char(e.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS occurred_at
+        FROM lead_engagements e
+        JOIN leads l ON l.id = e.lead_id
+        JOIN staff_users u ON u.id = e.staff_id
+        WHERE e.lead_id = $1::uuid AND l.branch_id = $2::uuid
+        ORDER BY e.occurred_at DESC, e.id DESC
+        "#,
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead engagements read failed");
+        unexpected()
+    })?;
+    Ok((comments, assignments, schedules, events, engagements))
+}
+
 async fn load_lead(
     db: &PgPool,
     id: &str,
@@ -820,20 +1373,696 @@ async fn load_lead_tx(
         })
 }
 
+async fn add_comment(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<CommentBody>,
+) -> Result<Json<LeadBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
+    let Some(id) = staff_id(&id) else {
+        return Err(not_found());
+    };
+    let note = required_note(&body.body, "Comment")?;
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead comment transaction failed");
+        unexpected()
+    })?;
+    let Some(status) = lock_status(&mut tx, &id, &caller.branch_id).await? else {
+        return Err(not_found());
+    };
+    ensure_editable(&state.db, &caller, &status).await?;
+    let comment_id: String = sqlx::query_scalar(
+        "INSERT INTO lead_comments (lead_id, author_id, body) VALUES ($1::uuid, $2::uuid, $3) RETURNING id::text",
+    )
+    .bind(&id)
+    .bind(&caller.staff_id)
+    .bind(&note)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead comment insert failed");
+        unexpected()
+    })?;
+    write_audit(
+        &mut tx,
+        &caller,
+        "commented",
+        &id,
+        serde_json::json!({ "comment_id": comment_id }),
+        &ip,
+    )
+    .await?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead comment commit failed");
+        unexpected()
+    })?;
+    reload(&state.db, &id, &caller.branch_id).await.map(Json)
+}
+
+async fn reassign(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<ReassignBody>,
+) -> Result<Json<LeadBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
+    let Some(id) = staff_id(&id) else {
+        return Err(not_found());
+    };
+    let officer = optional_officer(&state.db, &caller.branch_id, Some(&body.to_staff_id))
+        .await?
+        .ok_or_else(|| invalid("Choose an officer.".into()))?;
+    let reason = {
+        let reason = body.reason.trim();
+        if reason.chars().count() > 500 {
+            return Err(invalid("Reason is too long.".into()));
+        }
+        if reason.is_empty() {
+            None
+        } else {
+            Some(reason.to_owned())
+        }
+    };
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead reassign transaction failed");
+        unexpected()
+    })?;
+    let Some((status, from_staff)) = lock_owner(&mut tx, &id, &caller.branch_id).await? else {
+        return Err(not_found());
+    };
+    ensure_editable(&state.db, &caller, &status).await?;
+    if from_staff.as_deref() == Some(officer.as_str()) {
+        return Err(invalid("Choose a different officer.".into()));
+    }
+    sqlx::query(
+        "UPDATE leads SET assigned_to = $1::uuid WHERE id = $2::uuid AND branch_id = $3::uuid",
+    )
+    .bind(&officer)
+    .bind(&id)
+    .bind(&caller.branch_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead reassign update failed");
+        unexpected()
+    })?;
+    let assignment_id: String = sqlx::query_scalar(
+        r#"
+        INSERT INTO lead_assignments (lead_id, from_staff_id, to_staff_id, reason, assigned_by)
+        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid)
+        RETURNING id::text
+        "#,
+    )
+    .bind(&id)
+    .bind(&from_staff)
+    .bind(&officer)
+    .bind(&reason)
+    .bind(&caller.staff_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead reassign history failed");
+        unexpected()
+    })?;
+    let Some(row) = load_lead_tx(&mut tx, &id, &caller.branch_id).await? else {
+        return Err(unexpected());
+    };
+    sync_lead_event(&mut tx, &id, &patched_from(&row)).await?;
+    write_audit(
+        &mut tx,
+        &caller,
+        "reassigned",
+        &id,
+        serde_json::json!({
+            "from_staff_id": from_staff,
+            "to_staff_id": officer,
+            "assignment_id": assignment_id,
+        }),
+        &ip,
+    )
+    .await?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead reassign commit failed");
+        unexpected()
+    })?;
+    reload(&state.db, &id, &caller.branch_id).await.map(Json)
+}
+
+async fn add_schedule(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<ScheduleBody>,
+) -> Result<Json<LeadBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
+    let Some(id) = staff_id(&id) else {
+        return Err(not_found());
+    };
+    let (dow, time) = slot_parts(&body.slot)?;
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead schedule transaction failed");
+        unexpected()
+    })?;
+    let Some(status) = lock_status(&mut tx, &id, &caller.branch_id).await? else {
+        return Err(not_found());
+    };
+    ensure_editable(&state.db, &caller, &status).await?;
+    let saved: Option<(String, String)> = sqlx::query_as(
+        r#"
+        WITH manila AS (
+          SELECT timezone('Asia/Manila', now()) AS local_now
+        ),
+        picked AS (
+          SELECT (
+            date_trunc('day', local_now)
+            + ((($1::int - EXTRACT(DOW FROM local_now)::int + 7) % 7) * INTERVAL '1 day')
+            + $2::time
+          ) AS start_local,
+          local_now
+          FROM manila
+        ),
+        next_start AS (
+          SELECT CASE
+            WHEN start_local <= local_now THEN start_local + INTERVAL '7 days'
+            ELSE start_local
+          END AS start_local
+          FROM picked
+        )
+        INSERT INTO lead_schedules (lead_id, staff_id, starts_at, ends_at, notes)
+        SELECT l.id,
+               COALESCE(l.assigned_to, $3::uuid),
+               start_local AT TIME ZONE 'Asia/Manila',
+               (start_local + INTERVAL '1 hour') AT TIME ZONE 'Asia/Manila',
+               $4
+        FROM next_start
+        JOIN leads l ON l.id = $5::uuid AND l.branch_id = $6::uuid
+        RETURNING id::text,
+                  to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        "#,
+    )
+    .bind(dow)
+    .bind(&time)
+    .bind(&caller.staff_id)
+    .bind(body.slot.trim())
+    .bind(&id)
+    .bind(&caller.branch_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        if is_exclusion(&error) {
+            return (
+                StatusCode::CONFLICT,
+                Json(ErrorBody {
+                    error: "officer_booked".into(),
+                    message: "That officer is already booked then.".into(),
+                }),
+            );
+        }
+        tracing::error!(%error, "lead schedule insert failed");
+        unexpected()
+    })?;
+    let Some((schedule_id, starts_at)) = saved else {
+        return Err(not_found());
+    };
+    write_audit(
+        &mut tx,
+        &caller,
+        "scheduled",
+        &id,
+        serde_json::json!({ "schedule_id": schedule_id, "starts_at": starts_at }),
+        &ip,
+    )
+    .await?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead schedule commit failed");
+        unexpected()
+    })?;
+    reload(&state.db, &id, &caller.branch_id).await.map(Json)
+}
+
+async fn add_engagement(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<EngagementBody>,
+) -> Result<Json<LeadBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
+    let Some(id) = staff_id(&id) else {
+        return Err(not_found());
+    };
+    let kind = engagement_kind(&body.kind)?;
+    let summary = required_note(&body.summary, "Note")?;
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead engagement transaction failed");
+        unexpected()
+    })?;
+    let Some(status) = lock_status(&mut tx, &id, &caller.branch_id).await? else {
+        return Err(not_found());
+    };
+    ensure_editable(&state.db, &caller, &status).await?;
+    let engagement_id: String = sqlx::query_scalar(
+        r#"
+        INSERT INTO lead_engagements (lead_id, staff_id, kind, summary)
+        VALUES ($1::uuid, $2::uuid, $3, $4)
+        RETURNING id::text
+        "#,
+    )
+    .bind(&id)
+    .bind(&caller.staff_id)
+    .bind(&kind)
+    .bind(&summary)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead engagement insert failed");
+        unexpected()
+    })?;
+    write_audit(
+        &mut tx,
+        &caller,
+        "engaged",
+        &id,
+        serde_json::json!({ "engagement_id": engagement_id, "kind": kind }),
+        &ip,
+    )
+    .await?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead engagement commit failed");
+        unexpected()
+    })?;
+    reload(&state.db, &id, &caller.branch_id).await.map(Json)
+}
+
+async fn convert(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ConvertedBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let ip = super::audit::client_ip(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok()),
+        peer.ip(),
+    );
+    let Some(id) = staff_id(&id) else {
+        return Err(not_found());
+    };
+    for attempt in 0..2 {
+        match convert_once(&state.db, &caller, &id, &ip).await {
+            Ok(body) => return Ok(Json(body)),
+            Err(WriteError::Unique) if attempt == 0 => continue,
+            Err(WriteError::Unique) => return Err(unexpected()),
+            Err(WriteError::Http(error)) => return Err(error),
+        }
+    }
+    Err(unexpected())
+}
+
+async fn convert_once(
+    db: &PgPool,
+    caller: &Caller,
+    id: &str,
+    ip: &str,
+) -> Result<ConvertedBody, WriteError> {
+    let mut tx = db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead convert transaction failed");
+        WriteError::Http(unexpected())
+    })?;
+    let Some(status) = lock_status(&mut tx, id, &caller.branch_id)
+        .await
+        .map_err(WriteError::Http)?
+    else {
+        return Err(WriteError::Http(not_found()));
+    };
+    if status == "converted" {
+        return Err(WriteError::Http(already_converted()));
+    }
+    let created: Option<(String, String)> = sqlx::query_as(
+        r#"
+        WITH next_no AS (
+          SELECT COALESCE(MAX(CAST(substring(client_no FROM '([0-9]+)$') AS int)), 0) + 1 AS n
+          FROM clients
+          WHERE client_no LIKE 'CL-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-%'
+        )
+        INSERT INTO clients (
+          branch_id, client_no, lead_id, first_name, last_name, email, phone,
+          stage_id, status, case_officer_id, created_by
+        )
+        SELECT l.branch_id,
+               'CL-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
+                 lpad(next_no.n::text, GREATEST(5, length(next_no.n::text)), '0'),
+               l.id,
+               l.first_name,
+               l.last_name,
+               NULLIF(l.email::text, '')::citext,
+               NULLIF(l.phone, ''),
+               (SELECT id FROM stages WHERE scope = 'client' AND code = 'intake'),
+               'active',
+               l.assigned_to,
+               $2::uuid
+        FROM leads l
+        CROSS JOIN next_no
+        WHERE l.id = $1::uuid AND l.branch_id = $3::uuid
+        RETURNING id::text, client_no
+        "#,
+    )
+    .bind(id)
+    .bind(&caller.staff_id)
+    .bind(&caller.branch_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        if is_unique(&error) {
+            return WriteError::Unique;
+        }
+        tracing::error!(%error, "client insert failed");
+        WriteError::Http(unexpected())
+    })?;
+    let Some((client_id, client_no)) = created else {
+        return Err(WriteError::Http(not_found()));
+    };
+    sqlx::query(
+        r#"
+        UPDATE leads
+        SET status = 'converted',
+            stage_id = (SELECT id FROM stages WHERE scope = 'lead' AND code = 'converted'),
+            converted_client_id = $1::uuid
+        WHERE id = $2::uuid AND branch_id = $3::uuid
+        "#,
+    )
+    .bind(&client_id)
+    .bind(id)
+    .bind(&caller.branch_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead convert update failed");
+        WriteError::Http(unexpected())
+    })?;
+    sqlx::query(
+        r#"
+        INSERT INTO client_engagements (client_id, staff_id, kind, summary, occurred_at)
+        SELECT $1::uuid, staff_id, kind, summary, occurred_at
+        FROM lead_engagements
+        WHERE lead_id = $2::uuid
+        "#,
+    )
+    .bind(&client_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead engagement copy failed");
+        WriteError::Http(unexpected())
+    })?;
+    sqlx::query(
+        r#"
+        INSERT INTO client_stage_history (client_id, stage_id, changed_by)
+        SELECT $1::uuid, id, $2::uuid
+        FROM stages
+        WHERE scope = 'client' AND code = 'intake'
+        "#,
+    )
+    .bind(&client_id)
+    .bind(&caller.staff_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "client stage history failed");
+        WriteError::Http(unexpected())
+    })?;
+    write_audit(
+        &mut tx,
+        caller,
+        "converted",
+        id,
+        serde_json::json!({ "client_id": client_id, "client_no": client_no }),
+        ip,
+    )
+    .await
+    .map_err(WriteError::Http)?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead convert commit failed");
+        WriteError::Http(unexpected())
+    })?;
+    Ok(ConvertedBody { id: client_id, client_no })
+}
+
+async fn client_one(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ClientBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let Some(id) = staff_id(&id) else {
+        return Err(not_found_client());
+    };
+    let row: Option<ClientBody> = sqlx::query_as(
+        r#"
+        SELECT c.id::text AS id,
+               c.client_no,
+               c.first_name,
+               c.last_name,
+               COALESCE(c.email::text, '') AS email,
+               COALESCE(c.phone, '') AS phone,
+               COALESCE(st.name, '') AS stage,
+               COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS case_officer
+        FROM clients c
+        LEFT JOIN stages st ON st.id = c.stage_id
+        LEFT JOIN staff_users u ON u.id = c.case_officer_id
+        WHERE c.id = $1::uuid AND c.branch_id = $2::uuid
+        "#,
+    )
+    .bind(&id)
+    .bind(&caller.branch_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "client read failed");
+        unexpected()
+    })?;
+    row.map(Json).ok_or_else(not_found_client)
+}
+
+async fn present(
+    db: &PgPool,
+    row: LeadRow,
+    branch_id: &str,
+) -> Result<LeadBody, (StatusCode, Json<ErrorBody>)> {
+    let id = row.id.clone();
+    let mut body = row.into_body();
+    let related = load_related(db, &id, branch_id).await?;
+    body.comments = related.0;
+    body.assignments = related.1;
+    body.schedules = related.2;
+    body.events = related.3;
+    body.engagements = related.4;
+    Ok(body)
+}
+
+async fn reload(
+    db: &PgPool,
+    id: &str,
+    branch_id: &str,
+) -> Result<LeadBody, (StatusCode, Json<ErrorBody>)> {
+    let Some(row) = load_lead(db, id, branch_id).await? else {
+        return Err(unexpected());
+    };
+    present(db, row, branch_id).await
+}
+
+async fn lock_status(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+    branch_id: &str,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    sqlx::query_scalar(
+        "SELECT status FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid FOR UPDATE",
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead lock failed");
+        unexpected()
+    })
+}
+
+async fn lock_owner(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+    branch_id: &str,
+) -> Result<Option<(String, Option<String>)>, (StatusCode, Json<ErrorBody>)> {
+    sqlx::query_as(
+        "SELECT status, assigned_to::text FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid FOR UPDATE",
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead owner lock failed");
+        unexpected()
+    })
+}
+
+async fn ensure_editable(
+    db: &PgPool,
+    caller: &Caller,
+    status: &str,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    if status == "converted" && !manages_leads(db, &caller.staff_id).await? {
+        return Err(readonly_lead());
+    }
+    Ok(())
+}
+
+fn patched_from(row: &LeadRow) -> Patched {
+    Patched {
+        first_name: row.first_name.clone(),
+        last_name: row.last_name.clone(),
+        email: row.email.clone(),
+        phone: row.phone.clone(),
+        source_id: None,
+        stage_id: None,
+        status: row.status.clone(),
+        is_fsw: row.is_fsw,
+        interest: row.interest.clone(),
+        assigned_to: row.assigned_to.clone(),
+    }
+}
+
+fn changed_meta(
+    current: &LeadRow,
+    next: &Patched,
+    stage: Option<&str>,
+    source: Option<&str>,
+) -> serde_json::Value {
+    let mut changes = serde_json::Map::new();
+    let mut put = |key: &str, from: String, to: String| {
+        if from != to {
+            changes.insert(
+                key.to_owned(),
+                serde_json::json!({ "from": from, "to": to }),
+            );
+        }
+    };
+    put("first_name", current.first_name.clone(), next.first_name.clone());
+    put("last_name", current.last_name.clone(), next.last_name.clone());
+    put("email", current.email.clone(), next.email.clone());
+    put("phone", current.phone.clone(), next.phone.clone());
+    put("interest", current.interest.clone(), next.interest.clone());
+    put("status", current.status.clone(), next.status.clone());
+    put(
+        "is_fsw",
+        current.is_fsw.to_string(),
+        next.is_fsw.to_string(),
+    );
+    put(
+        "assigned_to",
+        current.assigned_to.clone().unwrap_or_default(),
+        next.assigned_to.clone().unwrap_or_default(),
+    );
+    if let Some(stage) = stage.map(str::trim).filter(|value| !value.is_empty()) {
+        if stage != current.stage {
+            changes.insert(
+                "stage".to_owned(),
+                serde_json::json!({ "from": current.stage, "to": stage }),
+            );
+        }
+    }
+    if let Some(source) = source.map(str::trim).filter(|value| !value.is_empty()) {
+        if source != current.source {
+            changes.insert(
+                "source".to_owned(),
+                serde_json::json!({ "from": current.source, "to": source }),
+            );
+        }
+    }
+    serde_json::json!({ "changes": changes })
+}
+
+fn slot_parts(raw: &str) -> Result<(i32, String), (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    let Some((day, time)) = raw.split_once(' ') else {
+        return Err(invalid("Schedule must look like Mon 09:00.".into()));
+    };
+    let dow = match day {
+        "Sun" => 0,
+        "Mon" => 1,
+        "Tue" => 2,
+        "Wed" => 3,
+        "Thu" => 4,
+        "Fri" => 5,
+        "Sat" => 6,
+        _ => return Err(invalid("Schedule must look like Mon 09:00.".into())),
+    };
+    Ok((dow, clock_time(time)?))
+}
+
+fn engagement_kind(raw: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let kind = raw.trim().to_ascii_lowercase();
+    if matches!(
+        kind.as_str(),
+        "call" | "meeting" | "email" | "chat" | "visit" | "other"
+    ) {
+        Ok(kind)
+    } else {
+        Err(invalid("Unknown engagement kind.".into()))
+    }
+}
+
 async fn write_audit(
     tx: &mut Transaction<'_, Postgres>,
     caller: &Caller,
     action: &str,
     lead_id: &str,
+    meta: serde_json::Value,
+    ip: &str,
 ) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let meta = serde_json::to_string(&meta).unwrap_or_else(|_| "{}".to_owned());
     sqlx::query(
-        "INSERT INTO audit_logs (actor_type, actor_id, action, entity_type, entity_id, branch_id)
-         VALUES ('staff', $1::uuid, $2, 'lead', $3::uuid, $4::uuid)",
+        "INSERT INTO audit_logs (actor_type, actor_id, action, entity_type, entity_id, branch_id, ip_address, meta)
+         VALUES ('staff', $1::uuid, $2, 'lead', $3::uuid, $4::uuid, NULLIF($5, '')::inet, $6::jsonb)",
     )
     .bind(&caller.staff_id)
     .bind(action)
     .bind(lead_id)
     .bind(&caller.branch_id)
+    .bind(ip)
+    .bind(meta)
     .execute(&mut **tx)
     .await
     .map_err(|error| {
@@ -849,18 +2078,302 @@ impl LeadRow {
             id: self.id,
             lead_no: self.lead_no,
             first_name: self.first_name,
+            middle_name: self.middle_name,
             last_name: self.last_name,
             email: self.email,
             phone: self.phone,
+            nationality: self.nationality,
+            residence: self.residence,
+            preferred_language: self.preferred_language,
+            timezone: self.timezone,
             source: self.source,
+            interest: self.interest,
             stage: self.stage,
+            status: self.status,
             is_fsw: self.is_fsw,
             score: self.score,
             assigned_to: self.assigned_to,
             assignee_name: self.assignee_name,
+            created_by_name: self.created_by_name,
+            client_no: self.client_no,
             created_at: self.created_at,
+            updated_at: self.updated_at,
+            assignment_note: String::new(),
+            comments: Vec::new(),
+            assignments: Vec::new(),
+            schedules: Vec::new(),
+            events: Vec::new(),
+            engagements: Vec::new(),
         }
     }
+}
+
+fn calendar_day(raw: &str) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let mut parts = raw.split('-');
+    let year = parts.next().and_then(|part| part.parse::<i32>().ok());
+    let month = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let day = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let Some((year, month, day)) = year
+        .zip(month)
+        .zip(day)
+        .map(|((year, month), day)| (year, month, day))
+    else {
+        return Err(invalid("Schedule date must be YYYY-MM-DD.".into()));
+    };
+    if parts.next().is_some()
+        || !(2000..=2100).contains(&year)
+        || !(1..=12).contains(&month)
+        || day == 0
+        || day > 31
+    {
+        return Err(invalid("Schedule date must be YYYY-MM-DD.".into()));
+    }
+    Ok(Some(format!("{year:04}-{month:02}-{day:02}")))
+}
+
+fn clock_time(raw: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok("09:00".to_owned());
+    }
+    let mut parts = raw.split(':');
+    let hour = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let minute = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let Some((hour, minute)) = hour.zip(minute) else {
+        return Err(invalid("Start time must be HH:MM.".into()));
+    };
+    if parts.next().is_some() || hour > 23 || minute > 59 {
+        return Err(invalid("Start time must be HH:MM.".into()));
+    }
+    Ok(format!("{hour:02}:{minute:02}"))
+}
+
+/// Officer in the pool with the fewest leads still in New, skipping anyone absent on `day`.
+/// Equal counts go to the lowest staff id. `None` when every officer is absent.
+async fn pick_officer(
+    tx: &mut Transaction<'_, Postgres>,
+    branch_id: &str,
+    role: &str,
+    day: &str,
+) -> Result<Option<String>, WriteError> {
+    sqlx::query_scalar(
+        r#"
+        SELECT u.id::text
+        FROM staff_users u
+        JOIN staff_assignments a ON a.staff_id = u.id AND a.branch_id = $1::uuid
+        JOIN roles r ON r.id = a.role_id AND r.code = $2
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM staff_absences ab
+          WHERE ab.staff_id = u.id
+            AND ab.absent_on = $3::date
+        )
+        GROUP BY u.id
+        ORDER BY (
+          SELECT COUNT(*)
+          FROM leads l
+          WHERE l.assigned_to = u.id
+            AND l.branch_id = $1::uuid
+            AND l.status = 'new'
+        ) ASC, u.id ASC
+        LIMIT 1
+        "#,
+    )
+    .bind(branch_id)
+    .bind(role)
+    .bind(day)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead officer pick failed");
+        WriteError::Http(unexpected())
+    })
+}
+
+async fn place_lead(
+    tx: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    lead_id: &str,
+    officer: &str,
+    day: &str,
+    starts_at: &str,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    sqlx::query(
+        r#"
+        INSERT INTO lead_assignments (lead_id, to_staff_id, reason, assigned_by)
+        VALUES ($1::uuid, $2::uuid, 'Initial assignment', $3::uuid)
+        "#,
+    )
+    .bind(lead_id)
+    .bind(officer)
+    .bind(&caller.staff_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead assignment insert failed");
+        unexpected()
+    })?;
+    let title: String = sqlx::query_scalar(
+        "SELECT trim(first_name || ' ' || last_name) FROM leads WHERE id = $1::uuid",
+    )
+    .bind(lead_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead title read failed");
+        unexpected()
+    })?;
+    sqlx::query(
+        r#"
+        INSERT INTO calendar_events (
+          owner_id, kind, title, starts_at, ends_at, timezone, related_type, related_id
+        )
+        VALUES (
+          $1::uuid,
+          'follow_up',
+          $2,
+          (($3::date + $4::time) AT TIME ZONE 'Asia/Manila'),
+          (($3::date + $4::time) AT TIME ZONE 'Asia/Manila') + INTERVAL '1 hour',
+          'Asia/Manila',
+          'lead',
+          $5::uuid
+        )
+        "#,
+    )
+    .bind(officer)
+    .bind(title)
+    .bind(day)
+    .bind(starts_at)
+    .bind(lead_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead calendar insert failed");
+        unexpected()
+    })?;
+    Ok(())
+}
+
+async fn sync_lead_event(
+    tx: &mut Transaction<'_, Postgres>,
+    lead_id: &str,
+    next: &Patched,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let Some(officer) = next.assigned_to.as_deref() else {
+        sqlx::query(
+            "DELETE FROM calendar_events WHERE related_type = 'lead' AND related_id = $1::uuid",
+        )
+        .bind(lead_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead calendar delete failed");
+            unexpected()
+        })?;
+        return Ok(());
+    };
+    let title = format!("{} {}", next.first_name.trim(), next.last_name.trim());
+    let updated = sqlx::query(
+        r#"
+        UPDATE calendar_events
+        SET owner_id = $1::uuid, title = $2
+        WHERE related_type = 'lead' AND related_id = $3::uuid
+        "#,
+    )
+    .bind(officer)
+    .bind(&title)
+    .bind(lead_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead calendar update failed");
+        unexpected()
+    })?;
+    if updated.rows_affected() > 0 {
+        return Ok(());
+    }
+    sqlx::query(
+        r#"
+        INSERT INTO calendar_events (
+          owner_id, kind, title, starts_at, ends_at, timezone, related_type, related_id
+        )
+        SELECT $1::uuid, 'follow_up', $2, l.created_at, l.created_at + INTERVAL '1 hour',
+               'Asia/Manila', 'lead', l.id
+        FROM leads l
+        WHERE l.id = $3::uuid
+        "#,
+    )
+    .bind(officer)
+    .bind(&title)
+    .bind(lead_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead calendar backfill failed");
+        unexpected()
+    })?;
+    Ok(())
+}
+
+async fn manages_leads(db: &PgPool, staff_id: &str) -> Result<bool, (StatusCode, Json<ErrorBody>)> {
+    sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+          SELECT 1
+          FROM staff_assignments a
+          JOIN roles r ON r.id = a.role_id
+          WHERE a.staff_id = $1::uuid
+            AND r.code IN ('admin', 'sales_manager', 'marketing_manager')
+        )
+        "#,
+    )
+    .bind(staff_id)
+    .fetch_one(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead manager lookup failed");
+        unexpected()
+    })
+}
+
+fn convert_required() -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorBody {
+            error: "convert_required".into(),
+            message: "Open the lead and convert it to a client folio.".into(),
+        }),
+    )
+}
+
+fn readonly_lead() -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::FORBIDDEN,
+        Json(ErrorBody {
+            error: "lead_readonly".into(),
+            message: "Converted leads are read-only.".into(),
+        }),
+    )
+}
+
+fn optional_label(raw: &str, label: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let value = raw.trim();
+    if value.chars().count() > 200 {
+        return Err(invalid(format!("{label} is too long.")));
+    }
+    Ok(value.to_owned())
+}
+
+fn required_note(raw: &str, label: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let value = raw.trim();
+    if value.is_empty() || value.chars().count() > 4000 {
+        return Err(invalid(format!("{label} is required.")));
+    }
+    Ok(value.to_owned())
 }
 
 fn required_name(raw: &str, label: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
@@ -941,6 +2454,13 @@ fn is_unique(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "23505")
 }
 
+fn is_exclusion(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == "23P01")
+}
+
 fn is_foreign_key(error: &sqlx::Error) -> bool {
     error
         .as_database_error()
@@ -974,6 +2494,26 @@ fn forbidden() -> (StatusCode, Json<ErrorBody>) {
         Json(ErrorBody {
             error: "forbidden".into(),
             message: "You cannot change leads.".into(),
+        }),
+    )
+}
+
+fn already_converted() -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorBody {
+            error: "already_converted".into(),
+            message: "This lead is already a client.".into(),
+        }),
+    )
+}
+
+fn not_found_client() -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(ErrorBody {
+            error: "not_found".into(),
+            message: "Client not found.".into(),
         }),
     )
 }

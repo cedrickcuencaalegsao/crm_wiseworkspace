@@ -1,4 +1,5 @@
 pub mod graphql;
+pub mod lead_scope;
 pub mod middleware;
 pub mod rest;
 pub mod sse;

@@ -713,10 +713,34 @@ pub fn DocumentationDashboard() -> Element {
     let dash = use_dashboard("documentation");
     let model = dash.read();
     let stats = [
-        live_stat(&model, DOCUMENTS_RECEIVED_ID, "Documents Received", icons::FILE_TEXT, StatAccent::Blue),
-        live_stat(&model, FILE_COMPLETION_ID, "Pending Uploads", icons::FILE_TEXT, StatAccent::Orange),
-        live_stat(&model, PENDING_REVIEW_ID, "Expiring", icons::CALENDAR, StatAccent::Teal),
-        live_stat(&model, AVG_COLLECTION_TIME_ID, "Failed Uploads", icons::CIRCLE_ALERT, StatAccent::Purple),
+        live_stat(
+            &model,
+            DOCUMENTS_RECEIVED_ID,
+            "Documents Received",
+            icons::FILE_TEXT,
+            StatAccent::Blue,
+        ),
+        live_stat(
+            &model,
+            FILE_COMPLETION_ID,
+            "Pending Uploads",
+            icons::FILE_TEXT,
+            StatAccent::Orange,
+        ),
+        live_stat(
+            &model,
+            PENDING_REVIEW_ID,
+            "Expiring",
+            icons::CALENDAR,
+            StatAccent::Teal,
+        ),
+        live_stat(
+            &model,
+            AVG_COLLECTION_TIME_ID,
+            "Failed Uploads",
+            icons::CIRCLE_ALERT,
+            StatAccent::Purple,
+        ),
     ];
     let cards: Vec<LiveStat> = order
         .read()
@@ -725,7 +749,10 @@ pub fn DocumentationDashboard() -> Element {
         .collect();
 
     let count: usize = cards.len();
-    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let active_index: usize = cards
+        .iter()
+        .position(|stat| stat.id == active_id())
+        .unwrap_or(0);
     let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
@@ -753,17 +780,41 @@ pub fn DocumentationDashboard() -> Element {
 
     let labels: Vec<String> = MONTHS.iter().map(|month| month.to_string()).collect();
     let full_labels: Vec<String> = MONTHS_FULL.iter().map(|month| month.to_string()).collect();
-    let colors = ["var(--chart-blue)", "var(--chart-purple)", "var(--chart-orange)", "var(--chart-teal)", "var(--chart-navy)"];
-    let card_points = |id: &str| model.cards.iter().find(|card| card.id == id).map(|card| card.points.clone()).filter(|points| !points.is_empty()).unwrap_or_else(|| vec![0.0; 12]);
+    let colors = [
+        "var(--chart-blue)",
+        "var(--chart-purple)",
+        "var(--chart-orange)",
+        "var(--chart-teal)",
+        "var(--chart-navy)",
+    ];
+    let card_points = |id: &str| {
+        model
+            .cards
+            .iter()
+            .find(|card| card.id == id)
+            .map(|card| card.points.clone())
+            .filter(|points| !points.is_empty())
+            .unwrap_or_else(|| vec![0.0; 12])
+    };
     let types = group_items(&model, "doc-types");
     let type_labels: Vec<String> = types.iter().map(|item| item.name.clone()).collect();
-    let type_series: Vec<ChartSeries> = types.iter().enumerate().map(|(index, item)| {
-        let mut points = vec![0.0; 12];
-        if let Some(last) = points.last_mut() { *last = item.value; }
-        ChartSeries::new(&item.name, colors[index % colors.len()], points)
-    }).collect();
+    let type_series: Vec<ChartSeries> = types
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let mut points = vec![0.0; 12];
+            if let Some(last) = points.last_mut() {
+                *last = item.value;
+            }
+            ChartSeries::new(&item.name, colors[index % colors.len()], points)
+        })
+        .collect();
     let received_totals = card_points(DOCUMENTS_RECEIVED_ID);
-    let received_trend = vec![ChartSeries::new("Documents received", "var(--chart-blue)", received_totals.clone())];
+    let received_trend = vec![ChartSeries::new(
+        "Documents received",
+        "var(--chart-blue)",
+        received_totals.clone(),
+    )];
     let count_axis: Callback<f64, String> = Callback::new(|value| format_compact_number(value));
     let count_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let pct_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}%"));
@@ -771,55 +822,185 @@ pub fn DocumentationDashboard() -> Element {
     let days_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let days_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}"));
     let last_received = received_totals.last().copied().unwrap_or(0.0);
-    let prev_received = if received_totals.len() >= 2 { received_totals[received_totals.len() - 2] } else { 0.0 };
-    let received_change_pct = if prev_received > 0.0 { (last_received / prev_received - 1.0) * 100.0 } else { 0.0 };
-    let received_footer = if received_change_pct >= 0.0 { format!("Trending up by {received_change_pct:.1}% this month") } else { format!("Trending down by {:.1}% this month", -received_change_pct) };
-    let received_footer_icon: &'static str = if received_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let top_type = types.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
+    let prev_received = if received_totals.len() >= 2 {
+        received_totals[received_totals.len() - 2]
+    } else {
+        0.0
+    };
+    let received_change_pct = if prev_received > 0.0 {
+        (last_received / prev_received - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let received_footer = if received_change_pct >= 0.0 {
+        format!("Trending up by {received_change_pct:.1}% this month")
+    } else {
+        format!("Trending down by {:.1}% this month", -received_change_pct)
+    };
+    let received_footer_icon: &'static str = if received_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let top_type = types.iter().max_by(|left, right| {
+        left.value
+            .partial_cmp(&right.value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let type_total: f64 = types.iter().map(|item| item.value).sum();
-    let type_footer = match top_type { Some(item) if type_total > 0.0 => format!("{} is {:.0}% of documents", item.name, item.value / type_total * 100.0), _ => String::new() };
+    let type_footer = match top_type {
+        Some(item) if type_total > 0.0 => format!(
+            "{} is {:.0}% of documents",
+            item.name,
+            item.value / type_total * 100.0
+        ),
+        _ => String::new(),
+    };
     let statuses = group_items(&model, "doc-status");
-    let stored = statuses.iter().find(|item| item.name == "stored").map(|item| item.value).unwrap_or(0.0);
-    let completion = if type_total > 0.0 { stored / type_total * 100.0 } else { 0.0 };
-    let completion_series = vec![ChartSeries::new("Stored", "var(--chart-teal)", vec![completion; 12])];
+    let stored = statuses
+        .iter()
+        .find(|item| item.name == "stored")
+        .map(|item| item.value)
+        .unwrap_or(0.0);
+    let completion = if type_total > 0.0 {
+        stored / type_total * 100.0
+    } else {
+        0.0
+    };
+    let completion_series = vec![ChartSeries::new(
+        "Stored",
+        "var(--chart-teal)",
+        vec![completion; 12],
+    )];
     let completion_footer = format!("{completion:.0}% of documents are stored");
     let completion_footer_icon: &'static str = icons::BADGE_CHECK;
-    let funnel_stages: Vec<FunnelStage> = statuses.iter().enumerate().map(|(index, item)| FunnelStage::new(&item.name, "in", item.value, colors[index % colors.len()])).collect();
+    let funnel_stages: Vec<FunnelStage> = statuses
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            FunnelStage::new(&item.name, "in", item.value, colors[index % colors.len()])
+        })
+        .collect();
     let funnel_footer = String::new();
     let funnel_footer_note = format!("{} document statuses", statuses.len());
     let pending_points = card_points(FILE_COMPLETION_ID);
-    let pending_series = vec![ChartSeries::new("Pending uploads", "var(--chart-orange)", pending_points.clone())];
+    let pending_series = vec![ChartSeries::new(
+        "Pending uploads",
+        "var(--chart-orange)",
+        pending_points.clone(),
+    )];
     let pending_total: f64 = pending_points.last().copied().unwrap_or(0.0);
     let pending_footer = format!("{pending_total:.0} uploads still in progress");
-    let pending_prev = if pending_points.len() >= 2 { pending_points[pending_points.len() - 2] } else { 0.0 };
-    let pending_change_pct = if pending_prev > 0.0 { (pending_total / pending_prev - 1.0) * 100.0 } else { 0.0 };
-    let pending_trend_footer = if pending_change_pct >= 0.0 { format!("Up by {pending_change_pct:.1}%") } else { format!("Down by {:.1}%", -pending_change_pct) };
-    let pending_trend_icon: &'static str = if pending_change_pct >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let pending_prev = if pending_points.len() >= 2 {
+        pending_points[pending_points.len() - 2]
+    } else {
+        0.0
+    };
+    let pending_change_pct = if pending_prev > 0.0 {
+        (pending_total / pending_prev - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let pending_trend_footer = if pending_change_pct >= 0.0 {
+        format!("Up by {pending_change_pct:.1}%")
+    } else {
+        format!("Down by {:.1}%", -pending_change_pct)
+    };
+    let pending_trend_icon: &'static str = if pending_change_pct >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
     let expiring_points = card_points(PENDING_REVIEW_ID);
-    let days_series = vec![ChartSeries::new("Expiring", "var(--chart-teal)", expiring_points.clone())];
-    let days_delta = expiring_points.last().copied().unwrap_or(0.0) - if expiring_points.len() >= 2 { expiring_points[expiring_points.len() - 2] } else { 0.0 };
-    let days_footer = if days_delta >= 0.0 { format!("Expiring documents up by {days_delta:.0}") } else { format!("Expiring documents down by {:.0}", -days_delta) };
-    let days_footer_icon: &'static str = if days_delta <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
-    let days_segments: Vec<RadialSegment> = types.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
-    let days_mix_footer = top_type.map(|item| format!("{} is the most common type", item.name)).unwrap_or_default();
+    let days_series = vec![ChartSeries::new(
+        "Expiring",
+        "var(--chart-teal)",
+        expiring_points.clone(),
+    )];
+    let days_delta = expiring_points.last().copied().unwrap_or(0.0)
+        - if expiring_points.len() >= 2 {
+            expiring_points[expiring_points.len() - 2]
+        } else {
+            0.0
+        };
+    let days_footer = if days_delta >= 0.0 {
+        format!("Expiring documents up by {days_delta:.0}")
+    } else {
+        format!("Expiring documents down by {:.0}", -days_delta)
+    };
+    let days_footer_icon: &'static str = if days_delta <= 0.0 {
+        icons::TRENDING_DOWN
+    } else {
+        icons::TRENDING_UP
+    };
+    let days_segments: Vec<RadialSegment> = types
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            RadialSegment::new(&item.name, item.value, colors[index % colors.len()])
+        })
+        .collect();
+    let days_mix_footer = top_type
+        .map(|item| format!("{} is the most common type", item.name))
+        .unwrap_or_default();
     let days_mix_note = format!("{} documents on file", format_compact_number(type_total));
-    let days_by_type = vec![ChartSeries::new("Documents", "var(--chart-blue)", types.iter().map(|item| item.value).collect())];
+    let days_by_type = vec![ChartSeries::new(
+        "Documents",
+        "var(--chart-blue)",
+        types.iter().map(|item| item.value).collect(),
+    )];
     let days_type_footer = days_mix_footer.clone();
-    let filed: Vec<Approval> = model.activity.iter().map(|row| Approval {
-        client: row.client.clone(), visa_type: row.service.clone(), destination: row.method.clone(), destination_color: "var(--chart-blue)".into(), officer: row.owner.clone(), processing_days: row.amount.max(0.0) as u32, approved: row.date.clone(),
-    }).collect();
+    let filed: Vec<Approval> = model
+        .activity
+        .iter()
+        .map(|row| Approval {
+            client: row.client.clone(),
+            visa_type: row.service.clone(),
+            destination: row.method.clone(),
+            destination_color: "var(--chart-blue)".into(),
+            officer: row.owner.clone(),
+            processing_days: row.amount.max(0.0) as u32,
+            approved: row.date.clone(),
+        })
+        .collect();
     let completed = filed.clone();
-    let received_officers: Vec<OfficerCaseload> = model.people.iter().map(|person| OfficerCaseload {
-        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-blue)".into(), open_count: person.count.max(0) as u32,
-    }).collect();
+    let received_officers: Vec<OfficerCaseload> = model
+        .people
+        .iter()
+        .map(|person| OfficerCaseload {
+            name: person.name.clone(),
+            department: person.label.clone(),
+            department_color: "var(--chart-blue)".into(),
+            open_count: person.count.max(0) as u32,
+        })
+        .collect();
     let review_officers = received_officers.clone();
-    let completed_by_officer: Vec<AgentConversions> = model.people.iter().map(|person| AgentConversions {
-        name: person.name.clone(), department: person.label.clone(), department_color: "var(--chart-teal)".into(), converted_count: person.count.max(0) as u32,
-    }).collect();
-    let queue: Vec<AttentionItem> = model.activity.iter().map(|row| AttentionItem {
-        client: row.client.clone(), visa_type: row.service.clone(), stage: row.method.clone(), days_in_stage: row.amount.max(0.0) as u32, due: row.date.clone(),
-        priority: match row.status.as_str() { "overdue" => AttentionPriority::Overdue, "due_soon" => AttentionPriority::DueSoon, _ => AttentionPriority::Waiting },
-    }).collect();
+    let completed_by_officer: Vec<AgentConversions> = model
+        .people
+        .iter()
+        .map(|person| AgentConversions {
+            name: person.name.clone(),
+            department: person.label.clone(),
+            department_color: "var(--chart-teal)".into(),
+            converted_count: person.count.max(0) as u32,
+        })
+        .collect();
+    let queue: Vec<AttentionItem> = model
+        .activity
+        .iter()
+        .map(|row| AttentionItem {
+            client: row.client.clone(),
+            visa_type: row.service.clone(),
+            stage: row.method.clone(),
+            days_in_stage: row.amount.max(0.0) as u32,
+            due: row.date.clone(),
+            priority: match row.status.as_str() {
+                "overdue" => AttentionPriority::Overdue,
+                "due_soon" => AttentionPriority::DueSoon,
+                _ => AttentionPriority::Waiting,
+            },
+        })
+        .collect();
     let work = DepartmentWork::from_dashboard(
         "Documents by type",
         &model,

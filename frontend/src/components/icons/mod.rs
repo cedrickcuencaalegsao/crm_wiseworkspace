@@ -19,6 +19,8 @@ pub fn Icon(
     }
 }
 
+pub const UPLOAD: &str = include_str!("../../../assets/icons/upload.svg");
+
 // ---- Icons added by `make add-icon` (don't edit below by hand) ----
 pub const EYE: &str = include_str!("../../../assets/icons/eye.svg");
 pub const EYE_OFF: &str = include_str!("../../../assets/icons/eye-off.svg");
@@ -52,3 +54,6 @@ pub const CIRCLE_ALERT: &str = include_str!("../../../assets/icons/circle-alert.
 pub const REFRESH_CW: &str = include_str!("../../../assets/icons/refresh-cw.svg");
 pub const USER: &str = include_str!("../../../assets/icons/user.svg");
 pub const LOG_OUT: &str = include_str!("../../../assets/icons/log-out.svg");
+pub const PLUS: &str = include_str!("../../../assets/icons/plus.svg");
+pub const SHEET: &str = include_str!("../../../assets/icons/sheet.svg");
+pub const FILE_SPREADSHEET: &str = include_str!("../../../assets/icons/file-spreadsheet.svg");

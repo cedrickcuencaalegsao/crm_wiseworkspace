@@ -13,7 +13,6 @@ use web_sys::{
     Headers, MessageEvent, ReadableStreamDefaultReader, Request, RequestInit, Response, WebSocket,
 };
 
-
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveNote {
@@ -79,7 +78,11 @@ async fn event_loop(token: String, mine: u64, generation: Signal<u64>, mut refre
         if *generation.peek() != mine {
             return;
         }
-        delay = if stayed { 1_000 } else { (delay.saturating_mul(2)).min(15_000) };
+        delay = if stayed {
+            1_000
+        } else {
+            (delay.saturating_mul(2)).min(15_000)
+        };
         TimeoutFuture::new(delay).await;
     }
 }
@@ -100,7 +103,11 @@ async fn socket_loop(
         if *generation.peek() != mine {
             return;
         }
-        delay = if stayed { 1_000 } else { (delay.saturating_mul(2)).min(15_000) };
+        delay = if stayed {
+            1_000
+        } else {
+            (delay.saturating_mul(2)).min(15_000)
+        };
         TimeoutFuture::new(delay).await;
     }
 }
@@ -138,14 +145,18 @@ async fn read_events(token: &str, refresh: &mut Signal<u32>) -> bool {
 
 async fn open_event_stream(token: &str) -> Option<ReadableStreamDefaultReader> {
     let headers = Headers::new().ok()?;
-    headers.set("Authorization", &format!("Bearer {token}")).ok()?;
+    headers
+        .set("Authorization", &format!("Bearer {token}"))
+        .ok()?;
     headers.set("Accept", "text/event-stream").ok()?;
     let opts = RequestInit::new();
     opts.set_method("GET");
     opts.set_headers(headers.as_ref());
     let request = Request::new_with_str_and_init(&crate::api_url("/api/events"), &opts).ok()?;
     let window = web_sys::window()?;
-    let response = JsFuture::from(window.fetch_with_request(&request)).await.ok()?;
+    let response = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .ok()?;
     let response: Response = response.dyn_into().ok()?;
     if !response.ok() {
         return None;
@@ -157,7 +168,12 @@ async fn open_event_stream(token: &str) -> Option<ReadableStreamDefaultReader> {
 fn resource_is_leads(data: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(data)
         .ok()
-        .and_then(|value| value.get("resource").and_then(|item| item.as_str()).map(str::to_owned))
+        .and_then(|value| {
+            value
+                .get("resource")
+                .and_then(|item| item.as_str())
+                .map(str::to_owned)
+        })
         .is_some_and(|resource| resource == "leads")
 }
 
@@ -239,7 +255,10 @@ fn apply_message(text: &str, mut notes: Signal<Vec<LiveNote>>, mut toasts: Signa
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         return;
     };
-    let kind = value.get("type").and_then(|item| item.as_str()).unwrap_or("");
+    let kind = value
+        .get("type")
+        .and_then(|item| item.as_str())
+        .unwrap_or("");
     if kind == "snapshot" {
         let Some(items) = value.get("items").cloned() else {
             return;

@@ -53,7 +53,11 @@ pub fn FinanceDashboard() -> Element {
             collected_change,
             icons::TRENDING_UP,
             StatAccent::Blue,
-            if collected_points.is_empty() { monthly.clone() } else { collected_points },
+            if collected_points.is_empty() {
+                monthly.clone()
+            } else {
+                collected_points
+            },
         ),
         (
             "outstanding",

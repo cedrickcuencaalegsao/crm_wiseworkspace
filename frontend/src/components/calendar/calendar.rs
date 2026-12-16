@@ -49,6 +49,12 @@ pub struct CalEvent {
     pub detail: String,
     /// Staff id this booking belongs to. Empty for the signed-in person's own row.
     pub officer: String,
+    /// Stage accent: blue, purple, orange, teal, or red. Empty keeps a stable hash color.
+    pub tone: String,
+    /// Lead this block opens. Empty for other events.
+    pub lead_id: String,
+    /// Converted lead that an officer cannot open.
+    pub locked: bool,
 }
 
 /// A case officer who is fully booked or marked absent on `date`.
@@ -250,6 +256,14 @@ fn fmt_clock(total: u32) -> String {
     format!("{h12}:{m:02} {suffix}")
 }
 
+fn event_tone(event: &CalEvent) -> String {
+    if event.tone.is_empty() {
+        tone_of(&event.id).to_owned()
+    } else {
+        event.tone.clone()
+    }
+}
+
 fn tone_of(id: &str) -> &'static str {
     let mut hash: u32 = 2_166_136_261;
     for byte in id.bytes() {
@@ -307,6 +321,8 @@ struct BlockVm {
     title: String,
     detail: String,
     style: String,
+    lead_id: String,
+    locked: bool,
 }
 
 #[derive(Clone)]
@@ -316,8 +332,12 @@ struct DayVm {
     col_class: String,
     weekday: String,
     number: String,
+    /// `YYYY-MM-DD` this column belongs to. Distinct from `key` when the column is one officer.
+    date: String,
     /// Officer chosen for this date. Empty shows the signed-in person's events.
     picked: String,
+    /// Day view column for one officer. The header is their name, not a picker.
+    officer_column: bool,
     absent: bool,
     slots: Vec<SlotVm>,
     blocks: Vec<BlockVm>,
@@ -328,6 +348,8 @@ struct PillVm {
     key: String,
     tone: String,
     title: String,
+    lead_id: String,
+    locked: bool,
 }
 
 #[derive(Clone)]
@@ -394,7 +416,7 @@ fn month_cells(
             events
                 .iter()
                 .take(3)
-                .map(|event| tone_of(&event.id).to_owned())
+                .map(|event| event_tone(event))
                 .collect()
         });
         let class = flag_class(
@@ -433,7 +455,7 @@ fn agenda_for(cursor: Ymd, today: Ymd, by_date: &BTreeMap<String, Vec<CalEvent>>
                 .iter()
                 .map(|event| AgendaRowVm {
                     key: event.id.clone(),
-                    tone: tone_of(&event.id).to_owned(),
+                    tone: event_tone(event),
                     time: format!(
                         "{} – {}",
                         fmt_clock(minutes(&event.start)),
@@ -576,6 +598,56 @@ fn officer_is_absent(
     })
 }
 
+fn event_blocks(events: &[CalEvent], origin: u32, span: f32) -> Vec<BlockVm> {
+    let placed = place(events);
+    events
+        .iter()
+        .zip(placed)
+        .map(|(event, spot)| {
+            let start_m = minutes(&event.start);
+            let end_m = minutes(&event.end).max(start_m + 15);
+            let top = (start_m.saturating_sub(origin) as f32) / span * 100.0;
+            let height = ((end_m - start_m) as f32) / span * 100.0;
+            let open = !event.lead_id.is_empty() && !event.locked;
+            BlockVm {
+                key: event.id.clone(),
+                tone: event_tone(event),
+                time: fmt_clock(start_m),
+                title: event.title.clone(),
+                detail: event.detail.clone(),
+                style: format!(
+                    "top: {top:.4}%; height: {height:.4}%; --cal-col: {}; --cal-cols: {};",
+                    spot.col, spot.cols
+                ),
+                lead_id: if open {
+                    event.lead_id.clone()
+                } else {
+                    String::new()
+                },
+                locked: event.locked,
+            }
+        })
+        .collect()
+}
+
+fn hour_slots(day: Ymd, start_hour: u32, end_hour: u32, key_prefix: &str) -> Vec<SlotVm> {
+    (start_hour..end_hour)
+        .map(|hour| {
+            let start = format!("{hour:02}:00");
+            SlotVm {
+                key: format!("{key_prefix}-{hour}"),
+                date: day.key(),
+                label: format!(
+                    "Add an event on {} at {}",
+                    day.long_date(),
+                    fmt_minutes(hour * 60)
+                ),
+                start,
+            }
+        })
+        .collect()
+}
+
 fn build_days(
     days: &[Ymd],
     by_date: &BTreeMap<String, Vec<CalEvent>>,
@@ -585,7 +657,60 @@ fn build_days(
     today: Ymd,
     cursor: Ymd,
     day_mode: bool,
+    officer_columns: &[(String, String)],
+    viewer: &str,
 ) -> (Vec<DayVm>, Vec<String>) {
+    if day_mode && !officer_columns.is_empty() {
+        let Some(day) = days.first().copied() else {
+            return (Vec::new(), Vec::new());
+        };
+        let visible: Vec<CalEvent> = officer_columns
+            .iter()
+            .flat_map(|(id, _)| day_events(&day.key(), by_date, roster, Some(id)))
+            .collect();
+        let (start_hour, end_hour) = grid_hours(&visible);
+        let origin = start_hour * 60;
+        let span = ((end_hour - start_hour) * 60).max(1) as f32;
+        let hours: Vec<String> = (start_hour..end_hour)
+            .map(|hour| fmt_minutes(hour * 60))
+            .collect();
+        let columns = officer_columns
+            .iter()
+            .map(|(id, name)| {
+                let absent = officer_is_absent(&day.key(), Some(id), notices);
+                let events = day_events(&day.key(), by_date, roster, Some(id));
+                DayVm {
+                    key: format!("{}-{id}", day.key()),
+                    head_class: flag_class(
+                        "cal-weekday",
+                        &[
+                            ("is-today", day == today),
+                            ("is-cursor", day == cursor),
+                            ("is-absent", absent),
+                            ("is-officer", true),
+                        ],
+                    ),
+                    col_class: flag_class(
+                        "cal-daycol",
+                        &[
+                            ("is-today", day == today),
+                            ("is-cursor", day == cursor),
+                            ("is-absent", absent),
+                        ],
+                    ),
+                    weekday: name.clone(),
+                    number: day.d.to_string(),
+                    date: day.key(),
+                    picked: id.clone(),
+                    officer_column: true,
+                    absent,
+                    slots: hour_slots(day, start_hour, end_hour, &format!("{}-{id}", day.key())),
+                    blocks: event_blocks(&events, origin, span),
+                }
+            })
+            .collect();
+        return (columns, hours);
+    }
     let visible: Vec<CalEvent> = days
         .iter()
         .flat_map(|day| {
@@ -606,45 +731,13 @@ fn build_days(
     let mut columns = Vec::with_capacity(days.len());
     for day in days {
         let officer = picked_officer(picks, &day.key());
-        let absent = officer_is_absent(&day.key(), officer, notices);
+        let absent = match officer {
+            Some(officer) => officer_is_absent(&day.key(), Some(officer), notices),
+            None if !viewer.is_empty() => officer_is_absent(&day.key(), Some(viewer), notices),
+            None => false,
+        };
         let events = day_events(&day.key(), by_date, roster, officer);
-        let placed = place(&events);
-        let blocks = events
-            .iter()
-            .zip(placed)
-            .map(|(event, spot)| {
-                let start_m = minutes(&event.start);
-                let end_m = minutes(&event.end).max(start_m + 15);
-                let top = (start_m.saturating_sub(origin) as f32) / span * 100.0;
-                let height = ((end_m - start_m) as f32) / span * 100.0;
-                BlockVm {
-                    key: event.id.clone(),
-                    tone: tone_of(&event.id).to_owned(),
-                    time: fmt_clock(start_m),
-                    title: event.title.clone(),
-                    detail: event.detail.clone(),
-                    style: format!(
-                        "top: {top:.4}%; height: {height:.4}%; --cal-col: {}; --cal-cols: {};",
-                        spot.col, spot.cols
-                    ),
-                }
-            })
-            .collect();
-        let slots = (start_hour..end_hour)
-            .map(|hour| {
-                let start = format!("{hour:02}:00");
-                SlotVm {
-                    key: format!("{}-{hour}", day.key()),
-                    date: day.key(),
-                    label: format!(
-                        "Add an event on {} at {}",
-                        day.long_date(),
-                        fmt_minutes(hour * 60)
-                    ),
-                    start,
-                }
-            })
-            .collect();
+        let slots = hour_slots(*day, start_hour, end_hour, &day.key());
         let weekday = if day_mode {
             WD_LONG[day.weekday() as usize]
         } else {
@@ -670,10 +763,12 @@ fn build_days(
             ),
             weekday: weekday.to_owned(),
             number: day.d.to_string(),
+            date: day.key(),
             picked: officer.unwrap_or("").to_owned(),
+            officer_column: false,
             absent,
             slots,
-            blocks,
+            blocks: event_blocks(&events, origin, span),
         });
     }
     (columns, hours)
@@ -704,8 +799,14 @@ fn build_month(
             .take(3)
             .map(|event| PillVm {
                 key: event.id.clone(),
-                tone: tone_of(&event.id).to_owned(),
+                tone: event_tone(event),
                 title: event.title.clone(),
+                lead_id: if event.locked {
+                    String::new()
+                } else {
+                    event.lead_id.clone()
+                },
+                locked: event.locked,
             })
             .collect();
         let more = events.len().saturating_sub(pills.len());
@@ -768,6 +869,11 @@ pub fn CalendarView(
     officers: Vec<(String, String)>,
     on_mark_absent: EventHandler<(String, String)>,
     on_clear_absent: EventHandler<(String, String)>,
+    /// Opens a lead from its calendar block. Empty id is ignored by the caller.
+    on_open_lead: EventHandler<String>,
+    /// Signed-in officer, so their own column can show an absence.
+    #[props(default)]
+    viewer: String,
     children: Element,
 ) -> Element {
     let mut composer_open = composer_open;
@@ -829,6 +935,11 @@ pub fn CalendarView(
     let board = match mode_now {
         Mode::Day | Mode::Week => {
             let days = time_days(mode_now, cursor_now);
+            let officer_columns = if mode_now == Mode::Day {
+                officers.clone()
+            } else {
+                Vec::new()
+            };
             let (columns, hours) = build_days(
                 &days,
                 &by_date,
@@ -838,11 +949,14 @@ pub fn CalendarView(
                 today,
                 cursor_now,
                 mode_now == Mode::Day,
+                &officer_columns,
+                &viewer,
             );
             time_board(
                 columns,
                 hours,
                 on_open.clone(),
+                on_open_lead.clone(),
                 composer_open,
                 officers.clone(),
                 picks,
@@ -863,6 +977,7 @@ pub fn CalendarView(
             mini,
             mode,
             on_focus.clone(),
+            on_open_lead.clone(),
         ),
         Mode::Year => {
             let months: Vec<(String, Vec<MiniVm>)> = (1..=12)
@@ -1089,6 +1204,7 @@ fn time_board(
     days: Vec<DayVm>,
     hours: Vec<String>,
     on_open: EventHandler<Option<(String, String)>>,
+    on_open_lead: EventHandler<String>,
     mut composer_open: Signal<bool>,
     officers: Vec<(String, String)>,
     mut picks: Signal<Vec<(String, String)>>,
@@ -1109,12 +1225,13 @@ fn time_board(
                             span { class: "cal-weekday-num", "{day.number}" }
                             if !officers.is_empty() {
                                 div { class: "cal-notices",
+                                    if !day.officer_column {
                                     select {
                                         class: "cal-absent-pick",
                                         aria_label: "Choose a case officer for {day.weekday} {day.number}",
                                         value: "{day.picked}",
                                         onchange: {
-                                            let date = day.key.clone();
+                                            let date = day.date.clone();
                                             let current = day.picked.clone();
                                             move |event: FormEvent| {
                                                 let next = event.value();
@@ -1131,13 +1248,14 @@ fn time_board(
                                             option { key: "{day.key}-{id}", value: "{id}", "{name}" }
                                         }
                                     }
+                                    }
                                     if !day.picked.is_empty() {
                                         button {
                                             class: "cal-absent-toggle",
                                             r#type: "button",
                                             onclick: {
                                                 let officer = day.picked.clone();
-                                                let date = day.key.clone();
+                                                let date = day.date.clone();
                                                 let absent = day.absent;
                                                 let on_mark_absent = on_mark_absent.clone();
                                                 let on_clear_absent = on_clear_absent.clone();
@@ -1186,15 +1304,35 @@ fn time_board(
                                 }
                             }
                             for block in day.blocks {
-                                div {
-                                    key: "{block.key}",
-                                    class: "cal-block cal-tone-{block.tone}",
-                                    style: "{block.style}",
-                                    title: "{block.title}",
-                                    span { class: "cal-block-time", "{block.time}" }
-                                    span { class: "cal-block-title", "{block.title}" }
-                                    if !block.detail.is_empty() {
-                                        span { class: "cal-block-detail", "{block.detail}" }
+                                {
+                                    let class = if block.locked {
+                                        format!("cal-block cal-tone-{} is-locked", block.tone)
+                                    } else if block.lead_id.is_empty() {
+                                        format!("cal-block cal-tone-{}", block.tone)
+                                    } else {
+                                        format!("cal-block cal-tone-{} is-open", block.tone)
+                                    };
+                                    rsx! {
+                                        div {
+                                            key: "{block.key}",
+                                            class: "{class}",
+                                            style: "{block.style}",
+                                            title: if block.locked { "Converted lead, read-only".to_owned() } else { block.title.clone() },
+                                            onclick: {
+                                                let lead_id = block.lead_id.clone();
+                                                let on_open_lead = on_open_lead.clone();
+                                                move |_| {
+                                                    if !lead_id.is_empty() {
+                                                        on_open_lead.call(lead_id.clone());
+                                                    }
+                                                }
+                                            },
+                                            span { class: "cal-block-time", "{block.time}" }
+                                            span { class: "cal-block-title", "{block.title}" }
+                                            if !block.detail.is_empty() {
+                                                span { class: "cal-block-detail", "{block.detail}" }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1217,6 +1355,7 @@ fn month_board(
     mini: Signal<(i32, u32)>,
     mut mode: Signal<Mode>,
     on_focus: EventHandler<String>,
+    on_open_lead: EventHandler<String>,
 ) -> Element {
     rsx! {
         div { class: "cal-month",
@@ -1242,7 +1381,24 @@ fn month_board(
                         "{cell.label}"
                     }
                     for pill in cell.pills {
-                        span { key: "{pill.key}", class: "cal-pill cal-tone-{pill.tone}", "{pill.title}" }
+                        button {
+                            key: "{pill.key}",
+                            class: if pill.locked { "cal-pill cal-tone-{pill.tone} is-locked" } else { "cal-pill cal-tone-{pill.tone}" },
+                            r#type: "button",
+                            disabled: pill.lead_id.is_empty(),
+                            title: if pill.locked { "Converted lead, read-only" } else { "" },
+                            onclick: {
+                                let lead_id = pill.lead_id.clone();
+                                let on_open_lead = on_open_lead.clone();
+                                move |event: MouseEvent| {
+                                    event.stop_propagation();
+                                    if !lead_id.is_empty() {
+                                        on_open_lead.call(lead_id.clone());
+                                    }
+                                }
+                            },
+                            "{pill.title}"
+                        }
                     }
                     if cell.more > 0 {
                         span { class: "cal-more", "+{cell.more}" }
@@ -1311,6 +1467,9 @@ mod tests {
             end: end.to_owned(),
             detail: String::new(),
             officer: String::new(),
+            tone: String::new(),
+            lead_id: String::new(),
+            locked: false,
         }
     }
 

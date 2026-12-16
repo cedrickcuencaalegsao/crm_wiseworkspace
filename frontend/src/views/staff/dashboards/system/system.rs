@@ -632,9 +632,27 @@ pub fn SystemDashboard() -> Element {
     let model = dash.read();
     let stats = [
         live_stat(&model, UPTIME_ID, "Uptime", icons::GAUGE, StatAccent::Teal),
-        live_stat(&model, LATENCY_ID, "Queue Depth", icons::TIMER, StatAccent::Blue),
-        live_stat(&model, ERRORS_ID, "Errors", icons::ACTIVITY, StatAccent::Orange),
-        live_stat(&model, RETRIES_ID, "Request Rate", icons::REFRESH_CW, StatAccent::Purple),
+        live_stat(
+            &model,
+            LATENCY_ID,
+            "Queue Depth",
+            icons::TIMER,
+            StatAccent::Blue,
+        ),
+        live_stat(
+            &model,
+            ERRORS_ID,
+            "Errors",
+            icons::ACTIVITY,
+            StatAccent::Orange,
+        ),
+        live_stat(
+            &model,
+            RETRIES_ID,
+            "Request Rate",
+            icons::REFRESH_CW,
+            StatAccent::Purple,
+        ),
     ];
     let cards: Vec<LiveStat> = order
         .read()
@@ -643,7 +661,10 @@ pub fn SystemDashboard() -> Element {
         .collect();
 
     let count: usize = cards.len();
-    let active_index: usize = cards.iter().position(|stat| stat.id == active_id()).unwrap_or(0);
+    let active_index: usize = cards
+        .iter()
+        .position(|stat| stat.id == active_id())
+        .unwrap_or(0);
     let deck: Vec<(LiveStat, usize, bool)> = cards
         .iter()
         .enumerate()
@@ -678,72 +699,231 @@ pub fn SystemDashboard() -> Element {
     let ms_axis: Callback<f64, String> = Callback::new(|value| format!("{value:.0}"));
     let ms_tip: Callback<f64, String> = Callback::new(|value| format!("{value:.1}"));
     let uptime_points = series_points(&model, "uptime");
-    let uptime_series = vec![ChartSeries::new("Uptime", "var(--chart-teal)", uptime_points.clone())];
-    let uptime_delta = uptime_points.last().copied().unwrap_or(0.0) - if uptime_points.len() >= 2 { uptime_points[uptime_points.len() - 2] } else { 0.0 };
-    let uptime_footer = if uptime_delta >= 0.0 { format!("Up by {uptime_delta:.1} points vs last month") } else { format!("Down by {:.1} points vs last month", -uptime_delta) };
-    let uptime_footer_icon: &'static str = if uptime_delta >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
+    let uptime_series = vec![ChartSeries::new(
+        "Uptime",
+        "var(--chart-teal)",
+        uptime_points.clone(),
+    )];
+    let uptime_delta = uptime_points.last().copied().unwrap_or(0.0)
+        - if uptime_points.len() >= 2 {
+            uptime_points[uptime_points.len() - 2]
+        } else {
+            0.0
+        };
+    let uptime_footer = if uptime_delta >= 0.0 {
+        format!("Up by {uptime_delta:.1} points vs last month")
+    } else {
+        format!("Down by {:.1} points vs last month", -uptime_delta)
+    };
+    let uptime_footer_icon: &'static str = if uptime_delta >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
     let health = group_items(&model, "health");
-    let colors = ["var(--chart-teal)", "var(--chart-orange)", "var(--chart-blue)", "var(--chart-purple)"];
-    let health_segments: Vec<RadialSegment> = health.iter().enumerate().map(|(index, item)| RadialSegment::new(&item.name, item.value, colors[index % colors.len()])).collect();
+    let colors = [
+        "var(--chart-teal)",
+        "var(--chart-orange)",
+        "var(--chart-blue)",
+        "var(--chart-purple)",
+    ];
+    let health_segments: Vec<RadialSegment> = health
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            RadialSegment::new(&item.name, item.value, colors[index % colors.len()])
+        })
+        .collect();
     let health_total: f64 = health.iter().map(|item| item.value).sum();
-    let top_health = health.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
-    let health_footer = match top_health { Some(item) if health_total > 0.0 => format!("{} is {:.0}% of the snapshot", item.name, item.value / health_total * 100.0), _ => String::new() };
+    let top_health = health.iter().max_by(|left, right| {
+        left.value
+            .partial_cmp(&right.value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let health_footer = match top_health {
+        Some(item) if health_total > 0.0 => format!(
+            "{} is {:.0}% of the snapshot",
+            item.name,
+            item.value / health_total * 100.0
+        ),
+        _ => String::new(),
+    };
     let health_footer_note = format!("Segments sum to {health_total:.1}");
     let queue_points = series_points(&model, "queue");
-    let latency_series = vec![ChartSeries::new("Queue depth", "var(--chart-blue)", queue_points.clone())];
-    let latency_prev = if queue_points.len() >= 2 { queue_points[queue_points.len() - 2] } else { 0.0 };
+    let latency_series = vec![ChartSeries::new(
+        "Queue depth",
+        "var(--chart-blue)",
+        queue_points.clone(),
+    )];
+    let latency_prev = if queue_points.len() >= 2 {
+        queue_points[queue_points.len() - 2]
+    } else {
+        0.0
+    };
     let latency_last = queue_points.last().copied().unwrap_or(0.0);
-    let latency_change_pct = if latency_prev > 0.0 { (latency_last / latency_prev - 1.0) * 100.0 } else { 0.0 };
-    let latency_footer = if latency_change_pct <= 0.0 { format!("Queue down by {:.1}% this month", -latency_change_pct) } else { format!("Queue up by {latency_change_pct:.1}% this month") };
-    let latency_footer_icon: &'static str = if latency_change_pct <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
+    let latency_change_pct = if latency_prev > 0.0 {
+        (latency_last / latency_prev - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let latency_footer = if latency_change_pct <= 0.0 {
+        format!("Queue down by {:.1}% this month", -latency_change_pct)
+    } else {
+        format!("Queue up by {latency_change_pct:.1}% this month")
+    };
+    let latency_footer_icon: &'static str = if latency_change_pct <= 0.0 {
+        icons::TRENDING_DOWN
+    } else {
+        icons::TRENDING_UP
+    };
     let hotspots = group_items(&model, "hotspots");
     let latency_labels: Vec<String> = hotspots.iter().map(|item| item.name.clone()).collect();
-    let latency_by_service = vec![ChartSeries::new("Errors", "var(--chart-orange)", hotspots.iter().map(|item| item.value).collect())];
-    let latency_mix_footer = hotspots.first().map(|item| format!("{} has the most errors", item.name)).unwrap_or_default();
+    let latency_by_service = vec![ChartSeries::new(
+        "Errors",
+        "var(--chart-orange)",
+        hotspots.iter().map(|item| item.value).collect(),
+    )];
+    let latency_mix_footer = hotspots
+        .first()
+        .map(|item| format!("{} has the most errors", item.name))
+        .unwrap_or_default();
     let resource_labels = labels.clone();
     let resource_full_labels = full_labels.clone();
     let resource_series = vec![
-        ChartSeries::new("Requests / sec", "var(--chart-blue)", series_points(&model, "requests")),
+        ChartSeries::new(
+            "Requests / sec",
+            "var(--chart-blue)",
+            series_points(&model, "requests"),
+        ),
         ChartSeries::new("Queued", "var(--chart-orange)", queue_points.clone()),
-        ChartSeries::new("Pending", "var(--chart-purple)", series_points(&model, "pending")),
+        ChartSeries::new(
+            "Pending",
+            "var(--chart-purple)",
+            series_points(&model, "pending"),
+        ),
     ];
     let request_points = series_points(&model, "requests");
-    let (peak, peak_idx) = request_points.iter().enumerate().fold((0.0_f64, 0_usize), |(best, best_i), (index, value)| if *value > best { (*value, index) } else { (best, best_i) });
-    let resource_footer = format!("Peak request rate {:.1} in {}", peak, labels.get(peak_idx).cloned().unwrap_or_default());
+    let (peak, peak_idx) = request_points.iter().enumerate().fold(
+        (0.0_f64, 0_usize),
+        |(best, best_i), (index, value)| {
+            if *value > best {
+                (*value, index)
+            } else {
+                (best, best_i)
+            }
+        },
+    );
+    let resource_footer = format!(
+        "Peak request rate {:.1} in {}",
+        peak,
+        labels.get(peak_idx).cloned().unwrap_or_default()
+    );
     let error_points = series_points(&model, "errors");
     let warn_points = series_points(&model, "warnings");
     let log_series = vec![
         ChartSeries::new("Errors", "var(--chart-orange)", error_points.clone()),
         ChartSeries::new("Warnings", "var(--chart-purple)", warn_points.clone()),
     ];
-    let errors_prev = if error_points.len() >= 2 { error_points[error_points.len() - 2] } else { 0.0 };
+    let errors_prev = if error_points.len() >= 2 {
+        error_points[error_points.len() - 2]
+    } else {
+        0.0
+    };
     let errors_last = error_points.last().copied().unwrap_or(0.0);
-    let errors_change_pct = if errors_prev > 0.0 { (errors_last / errors_prev - 1.0) * 100.0 } else { 0.0 };
-    let log_footer = if errors_change_pct <= 0.0 { format!("Errors down by {:.1}% this month", -errors_change_pct) } else { format!("Errors up by {errors_change_pct:.1}% this month") };
-    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 { icons::TRENDING_DOWN } else { icons::TRENDING_UP };
-    let log_footer_note = format!("{} errors and {} warnings this month", format_compact_number(errors_last), format_compact_number(warn_points.last().copied().unwrap_or(0.0)));
-    let error_labels = hotspots.iter().map(|item| item.name.clone()).collect::<Vec<_>>();
-    let error_series = vec![ChartSeries::new("Errors", "var(--chart-orange)", hotspots.iter().map(|item| item.value).collect())];
+    let errors_change_pct = if errors_prev > 0.0 {
+        (errors_last / errors_prev - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let log_footer = if errors_change_pct <= 0.0 {
+        format!("Errors down by {:.1}% this month", -errors_change_pct)
+    } else {
+        format!("Errors up by {errors_change_pct:.1}% this month")
+    };
+    let log_footer_icon: &'static str = if errors_change_pct <= 0.0 {
+        icons::TRENDING_DOWN
+    } else {
+        icons::TRENDING_UP
+    };
+    let log_footer_note = format!(
+        "{} errors and {} warnings this month",
+        format_compact_number(errors_last),
+        format_compact_number(warn_points.last().copied().unwrap_or(0.0))
+    );
+    let error_labels = hotspots
+        .iter()
+        .map(|item| item.name.clone())
+        .collect::<Vec<_>>();
+    let error_series = vec![ChartSeries::new(
+        "Errors",
+        "var(--chart-orange)",
+        hotspots.iter().map(|item| item.value).collect(),
+    )];
     let error_total: f64 = hotspots.iter().map(|item| item.value).sum();
-    let top_error = hotspots.iter().max_by(|left, right| left.value.partial_cmp(&right.value).unwrap_or(std::cmp::Ordering::Equal));
-    let error_service_footer = match top_error { Some(item) if error_total > 0.0 => format!("{} holds {:.0}% of errors", item.name, item.value / error_total * 100.0), _ => String::new() };
+    let top_error = hotspots.iter().max_by(|left, right| {
+        left.value
+            .partial_cmp(&right.value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let error_service_footer = match top_error {
+        Some(item) if error_total > 0.0 => format!(
+            "{} holds {:.0}% of errors",
+            item.name,
+            item.value / error_total * 100.0
+        ),
+        _ => String::new(),
+    };
     let error_service_note = format!("Sums to {:.0} errors", error_total);
     let fix_retry_series = vec![
         ChartSeries::new("Errors", "#0d9488", error_points.clone()),
         ChartSeries::new("Requests", "#ea7a12", request_points.clone()),
     ];
-    let retry_delta = request_points.last().copied().unwrap_or(0.0) - if request_points.len() >= 2 { request_points[request_points.len() - 2] } else { 0.0 };
-    let retry_footer = if retry_delta >= 0.0 { format!("Request rate up by {retry_delta:.1}") } else { format!("Request rate down by {:.1}", -retry_delta) };
-    let retry_footer_icon: &'static str = if retry_delta >= 0.0 { icons::TRENDING_UP } else { icons::TRENDING_DOWN };
-    let retry_footer_note = format!("{} errors against the request-rate series", format_compact_number(errors_last));
-    let logs: Vec<SystemLog> = model.logs.iter().map(|log| SystemLog {
-        time: log.time.clone(),
-        level: match log.level.as_str() { "warn" => LogLevel::Warn, "info" => LogLevel::Info, _ => LogLevel::Error },
-        service: log.service.clone(), message: log.message.clone(), retries: 0,
-    }).collect();
-    let hotspots: Vec<RetryHotspot> = hotspots.iter().enumerate().map(|(index, item)| RetryHotspot {
-        service: item.name.clone(), category: "API".into(), category_color: colors[index % colors.len()].into(), retry_count: item.value.max(0.0) as u32, last_failure: "latest".into(),
-    }).collect();
+    let retry_delta = request_points.last().copied().unwrap_or(0.0)
+        - if request_points.len() >= 2 {
+            request_points[request_points.len() - 2]
+        } else {
+            0.0
+        };
+    let retry_footer = if retry_delta >= 0.0 {
+        format!("Request rate up by {retry_delta:.1}")
+    } else {
+        format!("Request rate down by {:.1}", -retry_delta)
+    };
+    let retry_footer_icon: &'static str = if retry_delta >= 0.0 {
+        icons::TRENDING_UP
+    } else {
+        icons::TRENDING_DOWN
+    };
+    let retry_footer_note = format!(
+        "{} errors against the request-rate series",
+        format_compact_number(errors_last)
+    );
+    let logs: Vec<SystemLog> = model
+        .logs
+        .iter()
+        .map(|log| SystemLog {
+            time: log.time.clone(),
+            level: match log.level.as_str() {
+                "warn" => LogLevel::Warn,
+                "info" => LogLevel::Info,
+                _ => LogLevel::Error,
+            },
+            service: log.service.clone(),
+            message: log.message.clone(),
+            retries: 0,
+        })
+        .collect();
+    let hotspots: Vec<RetryHotspot> = hotspots
+        .iter()
+        .enumerate()
+        .map(|(index, item)| RetryHotspot {
+            service: item.name.clone(),
+            category: "API".into(),
+            category_color: colors[index % colors.len()].into(),
+            retry_count: item.value.max(0.0) as u32,
+            last_failure: "latest".into(),
+        })
+        .collect();
 
     rsx! {
         section { class: "page page--system",

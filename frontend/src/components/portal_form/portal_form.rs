@@ -6,11 +6,13 @@ pub fn TextField(
     value: String,
     on_input: EventHandler<String>,
     #[props(default)] placeholder: String,
+    #[props(default = "text".to_owned())] input_type: String,
 ) -> Element {
     rsx! {
         label { class: "portal-field",
             span { "{label}" }
             input {
+                r#type: "{input_type}",
                 value: "{value}",
                 placeholder: "{placeholder}",
                 oninput: move |e: FormEvent| on_input.call(e.value()),

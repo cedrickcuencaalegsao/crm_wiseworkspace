@@ -21,6 +21,8 @@ pub struct Access {
     pub admin: bool,
     /// Reassign, proposal approval, and team rankings.
     pub sales_manager: bool,
+    /// Marketing manager. With admin and sales manager, may edit a converted lead.
+    pub marketing_manager: bool,
     pub signed_in: bool,
     home: Home,
 }
@@ -35,6 +37,7 @@ impl Access {
                 documentation: false,
                 admin: false,
                 sales_manager: false,
+                marketing_manager: false,
                 signed_in: false,
                 home: Home::Overview,
             };
@@ -53,6 +56,7 @@ impl Access {
                 documentation: true,
                 admin: true,
                 sales_manager: true,
+                marketing_manager: true,
                 signed_in: true,
                 home: Home::Overview,
             };
@@ -64,12 +68,17 @@ impl Access {
             documentation: false,
             admin: false,
             sales_manager: false,
+            marketing_manager: false,
             signed_in: true,
             home: home_for(session),
         };
         for role in roles {
             match role {
                 "marketing_officer" => access.marketing = true,
+                "marketing_manager" => {
+                    access.marketing = true;
+                    access.marketing_manager = true;
+                }
                 "sales_manager" => {
                     access.sales = true;
                     access.sales_manager = true;
@@ -81,6 +90,11 @@ impl Access {
             }
         }
         access
+    }
+
+    /// Admin, sales manager, or marketing manager.
+    pub fn manages_leads(self) -> bool {
+        self.admin || self.sales_manager || self.marketing_manager
     }
 
     /// Company overview for an admin account. A department assignment opens
@@ -162,7 +176,7 @@ fn home_for(session: &crate::hooks::use_auth::Session) -> Home {
     ordered.sort_by_key(|assignment| !assignment.is_primary);
     for assignment in ordered {
         match assignment.role.as_str() {
-            "marketing_officer" => return Home::Marketing,
+            "marketing_officer" | "marketing_manager" => return Home::Marketing,
             "sales_manager" | "case_officer" => return Home::Sales,
             "accountant" => return Home::Finance,
             "documentation_officer" => return Home::Documentation,

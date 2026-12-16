@@ -188,7 +188,7 @@ pub fn StatCard(
     id: &'static str,
     title: String,
     value: String,
-    change: String,
+    #[props(default)] change: String,
     icon: &'static str,
     #[props(default)] accent: StatAccent,
     /// Dark navy card with white text: the card the user is currently looking at.
@@ -207,19 +207,25 @@ pub fn StatCard(
     /// off screen on the left, ready to slide back in on a swipe to the right.
     #[props(default)]
     deck_last: bool,
-    data: Vec<f64>,
+    #[props(default)] data: Vec<f64>,
     /// Called with the card id when the user clicks it or presses Enter/Space on it.
-    on_activate: EventHandler<&'static str>,
+    #[props(default)]
+    on_activate: Option<EventHandler<&'static str>>,
     /// Called with the card id when a drag of this card starts.
-    on_drag_start: EventHandler<&'static str>,
+    #[props(default)]
+    on_drag_start: Option<EventHandler<&'static str>>,
     /// Called with the card id when a dragged card moves over this one.
-    on_drag_over: EventHandler<&'static str>,
+    #[props(default)]
+    on_drag_over: Option<EventHandler<&'static str>>,
     /// Called with the card id when a dragged card is dropped on this one.
-    on_drop: EventHandler<&'static str>,
+    #[props(default)]
+    on_drop: Option<EventHandler<&'static str>>,
     /// Called when a drag ends (dropped or cancelled).
-    on_drag_end: EventHandler<()>,
+    #[props(default)]
+    on_drag_end: Option<EventHandler<()>>,
     /// Called with (card id, -1 or +1) when the user presses Alt+ArrowLeft/Right to move it.
-    on_move: EventHandler<(&'static str, i32)>,
+    #[props(default)]
+    on_move: Option<EventHandler<(&'static str, i32)>>,
 ) -> Element {
     // A change that starts with "-" is treated as a drop and shown in red.
     let is_down: bool = change.trim_start().starts_with('-');
@@ -234,6 +240,10 @@ pub fn StatCard(
         icons::TRENDING_UP
     };
     let (percent, period): (String, String) = split_change(&change);
+    let show_trend: bool = !change.trim().is_empty();
+    let show_chart: bool = !data.is_empty();
+    let interactive: bool = on_activate.is_some();
+    let can_drag: bool = on_drag_start.is_some();
 
     let mut card_class: String = format!("stat-card {}", accent.class());
     if active {
@@ -255,6 +265,9 @@ pub fn StatCard(
     if deck_last {
         card_class.push_str(" is-deck-last");
     }
+    if !can_drag {
+        card_class.push_str(" is-static");
+    }
 
     let gradient_id: String = format!("stat-area-{}", slugify(&title));
 
@@ -267,9 +280,13 @@ pub fn StatCard(
         data.len(),
         values.join(", ")
     );
-    let card_label: String = format!(
-        "{title}. Press Enter or Space to select. Hold Alt and press the arrow keys to move."
-    );
+    let card_label: String = if interactive {
+        format!(
+            "{title}. Press Enter or Space to select. Hold Alt and press the arrow keys to move."
+        )
+    } else {
+        format!("{title}: {value}")
+    };
 
     let points: Vec<Point> = spark_points(&data);
     let line: String = smooth_path(&points);
@@ -283,9 +300,9 @@ pub fn StatCard(
         article {
             class: "{card_class}",
             style: "--deck-pos: {deck_pos}",
-            tabindex: "0",
-            draggable: "true",
-            "aria-current": if active { "true" } else { "false" },
+            tabindex: if interactive { "0" } else { "-1" },
+            draggable: if can_drag { "true" } else { "false" },
+            "aria-current": if interactive && active { "true" } else { "false" },
             "aria-label": "{card_label}",
 
             onpointerdown: move |_: PointerEvent| {
@@ -297,9 +314,14 @@ pub fn StatCard(
                     dragged.set(false);
                     return;
                 }
-                on_activate.call(id);
+                if let Some(handler) = on_activate {
+                    handler.call(id);
+                }
             },
             onkeydown: move |evt: KeyboardEvent| {
+                if !interactive {
+                    return;
+                }
                 let key: Key = evt.key();
                 if evt.modifiers().alt() {
                     let step: i32 = match key {
@@ -309,7 +331,9 @@ pub fn StatCard(
                     };
                     if step != 0 {
                         evt.prevent_default();
-                        on_move.call((id, step));
+                        if let Some(handler) = on_move {
+                            handler.call((id, step));
+                        }
                     }
                     return;
                 }
@@ -317,11 +341,17 @@ pub fn StatCard(
                 if key == Key::Enter || is_space {
                     // Space would scroll the page otherwise.
                     evt.prevent_default();
-                    on_activate.call(id);
+                    if let Some(handler) = on_activate {
+                        handler.call(id);
+                    }
                 }
             },
 
             ondragstart: move |evt: DragEvent| {
+                let Some(handler) = on_drag_start else {
+                    evt.prevent_default();
+                    return;
+                };
                 if is_deck_layout() {
                     // Phone deck: a sideways move is a swipe, so the browser drag must not start.
                     evt.prevent_default();
@@ -332,39 +362,49 @@ pub fn StatCard(
                 let transfer: dioxus::html::DataTransfer = evt.data_transfer();
                 let _ = transfer.set_data("text/plain", id);
                 transfer.set_effect_allowed("move");
-                on_drag_start.call(id);
+                handler.call(id);
             },
             ondragover: move |evt: DragEvent| {
+                let Some(handler) = on_drag_over else {
+                    return;
+                };
                 // Required so the browser allows dropping here.
                 evt.prevent_default();
                 evt.data_transfer().set_drop_effect("move");
-                on_drag_over.call(id);
+                handler.call(id);
             },
             ondrop: move |evt: DragEvent| {
+                let Some(handler) = on_drop else {
+                    return;
+                };
                 evt.prevent_default();
-                on_drop.call(id);
+                handler.call(id);
             },
             ondragend: move |_: DragEvent| {
-                on_drag_end.call(());
+                if let Some(handler) = on_drag_end {
+                    handler.call(());
+                }
             },
 
             div { class: "stat-head",
                 span { class: "stat-icon",
                     Icon { svg: icon, size: 18 }
                 }
-                button {
-                    r#type: "button",
-                    class: "stat-menu",
-                    "aria-label": "More options for {title}",
-                    draggable: "false",
-                    // The options button must not select the card.
-                    onclick: move |evt: MouseEvent| {
-                        evt.stop_propagation();
-                    },
-                    onkeydown: move |evt: KeyboardEvent| {
-                        evt.stop_propagation();
-                    },
-                    Icon { svg: icons::ELLIPSIS_VERTICAL, size: 16 }
+                if interactive {
+                    button {
+                        r#type: "button",
+                        class: "stat-menu",
+                        "aria-label": "More options for {title}",
+                        draggable: "false",
+                        // The options button must not select the card.
+                        onclick: move |evt: MouseEvent| {
+                            evt.stop_propagation();
+                        },
+                        onkeydown: move |evt: KeyboardEvent| {
+                            evt.stop_propagation();
+                        },
+                        Icon { svg: icons::ELLIPSIS_VERTICAL, size: 16 }
+                    }
                 }
             }
 
@@ -372,15 +412,18 @@ pub fn StatCard(
                 div { class: "stat-info",
                     h3 { class: "stat-title", "{title}" }
                     p { class: "stat-value", "{value}" }
-                    p { class: "{trend_class}",
-                        Icon { svg: trend_icon, size: 14 }
-                        span { class: "stat-trend-value", "{percent}" }
-                        if !period.is_empty() {
-                            span { class: "stat-trend-period", "{period}" }
+                    if show_trend {
+                        p { class: "{trend_class}",
+                            Icon { svg: trend_icon, size: 14 }
+                            span { class: "stat-trend-value", "{percent}" }
+                            if !period.is_empty() {
+                                span { class: "stat-trend-period", "{period}" }
+                            }
                         }
                     }
                 }
 
+                if show_chart {
                 div { class: "stat-chart",
                     svg {
                         class: "stat-chart-svg",
@@ -413,6 +456,7 @@ pub fn StatCard(
                             path_length: "1",
                         }
                     }
+                }
                 }
             }
         }
