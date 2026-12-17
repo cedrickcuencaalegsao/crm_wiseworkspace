@@ -1,7 +1,7 @@
 //! Dev dataset for the local CRM database.
 //!
 //! Every account uses the same password, printed at the end: `WizeDev!2026`.
-//! Re-running truncates CRM tables (not `_sqlx_migrations`) and loads them again.
+//! Destructive development-only seed: requires ALLOW_DESTRUCTIVE_DEV_SEED=1; never run against production.
 //! Finance simulates a real year: each client is billed a deposit (Jan), a balance (May)
 //! and occasional add-on services every month from 1 Jan 2026 up to today. Payments follow
 //! invoices with realistic delays, instalments, failed card attempts, unpaid invoices and refunds.
@@ -25,7 +25,10 @@ const ADDON_PCT: i32 = 30;
 #[derive(sqlx::FromRow)]
 struct Counts {
     admins: i64,
+    managers: i64,
+    officers: i64,
     staff: i64,
+    leads: i64,
     clients: i64,
     portals: i64,
     payments: i64,
@@ -53,6 +56,16 @@ async fn main() {
 
 async fn run() -> Result<(), Box<dyn Error>> {
     let cfg = config::Config::load().map_err(|e| format!("failed to load config: {e}"))?;
+
+    // This seed truncates CRM tables. Require an explicit opt-in and reject production-like DB names.
+    let db_name = cfg.database.name.to_ascii_lowercase();
+    if db_name.contains("prod") || db_name.contains("live") {
+        return Err(format!("refusing to run destructive dev seed against database '{}'", cfg.database.name).into());
+    }
+    if std::env::var("ALLOW_DESTRUCTIVE_DEV_SEED").as_deref() != Ok("1") {
+        return Err("destructive dev seed blocked; set ALLOW_DESTRUCTIVE_DEV_SEED=1 only for a disposable development database".into());
+    }
+
     let pool = connect(&cfg.database).await?;
     let mut conn = pool.acquire().await?;
 
@@ -76,13 +89,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
     verify(&mut conn, through).await?;
 
     println!("dev password for every account: {DEV_PASSWORD}");
-    println!("admins: admin_1@wizeworkspace.local through admin_3@wizeworkspace.local");
-    println!(
-        "officers: marketing_1@wizeworkspace.local, marketing_2@wizeworkspace.local, marketing_3@wizeworkspace.local, sales_1@wizeworkspace.local, sales_2@wizeworkspace.local, sales_3@wizeworkspace.local, finance_1@wizeworkspace.local, finance_2@wizeworkspace.local, finance_3@wizeworkspace.local, documentation_1@wizeworkspace.local, documentation_2@wizeworkspace.local, documentation_3@wizeworkspace.local"
-    );
-    println!(
-        "managers: manager_marketing_1@wizeworkspace.local, manager_sales_1@wizeworkspace.local, manager_accounting_1@wizeworkspace.local, manager_documentation_1@wizeworkspace.local"
-    );
+    println!("super admins: admin_1@wizeworkspace.local, admin_2@wizeworkspace.local, admin_3@wizeworkspace.local");
+    println!("managers: manager_marketing@wizeworkspace.local, manager_sales@wizeworkspace.local, manager_accounting@wizeworkspace.local, manager_documentation@wizeworkspace.local");
+    println!("officers: marketing_1..3@wizeworkspace.local, sales_1..3@wizeworkspace.local, accounting_1..3@wizeworkspace.local, documentation_1..3@wizeworkspace.local");
     println!("portal users: user_001@wizeworkspace.local through user_500@wizeworkspace.local");
     Ok(())
 }
@@ -158,288 +167,57 @@ fn add_staff(
 }
 
 fn roster() -> Vec<Staff> {
-    let mut out = Vec::with_capacity(64);
-    add_staff(
-        &mut out,
-        "Elena",
-        "Cruz",
-        "admin",
-        "sales",
-        "MNL",
-        Some("admin_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Marco",
-        "Santos",
-        "admin",
-        "sales",
-        "MNL",
-        Some("admin_2@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Amina",
-        "Reyes",
-        "admin",
-        "sales",
-        "MNL",
-        Some("admin_3@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Maya",
-        "Cruz",
-        "marketing_officer",
-        "marketing",
-        "MNL",
-        Some("marketing_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Luis",
-        "Tan",
-        "case_officer",
-        "sales",
-        "MNL",
-        Some("sales_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Mia",
-        "Garcia",
-        "accountant",
-        "accounting",
-        "MNL",
-        Some("finance_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Leo",
-        "Flores",
-        "documentation_officer",
-        "documentation",
-        "MNL",
-        Some("documentation_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Nora",
-        "Cruz",
-        "admin",
-        "marketing",
-        "MNL",
-        Some("manager_marketing_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Paolo",
-        "Reyes",
-        "admin",
-        "accounting",
-        "MNL",
-        Some("manager_accounting_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Elena",
-        "Santos",
-        "admin",
-        "documentation",
-        "MNL",
-        Some("manager_documentation_1@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Ada",
-        "Lim",
-        "marketing_officer",
-        "marketing",
-        "MNL",
-        Some("marketing_2@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Nico",
-        "Mercado",
-        "marketing_officer",
-        "marketing",
-        "MNL",
-        Some("marketing_3@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Rita",
-        "Cruz",
-        "case_officer",
-        "sales",
-        "MNL",
-        Some("sales_2@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Dante",
-        "Flores",
-        "case_officer",
-        "sales",
-        "MNL",
-        Some("sales_3@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Cora",
-        "Tan",
-        "accountant",
-        "accounting",
-        "MNL",
-        Some("finance_2@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Emilio",
-        "Reyes",
-        "accountant",
-        "accounting",
-        "MNL",
-        Some("finance_3@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Yana",
-        "Bautista",
-        "documentation_officer",
-        "documentation",
-        "MNL",
-        Some("documentation_2@wizeworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Lila",
-        "Aquino",
-        "documentation_officer",
-        "documentation",
-        "MNL",
-        Some("documentation_3@wizeworkspace.local"),
-    );
+    let mut out = Vec::with_capacity(19);
 
-    for (first, last, branch) in [
-        ("Isla", "Navarro", "MNL"),
-        ("Theo", "Villanueva", "MNL"),
-        ("Bea", "Mercado", "CEB"),
-        ("Omar", "Pascual", "DVO"),
+    add_staff(&mut out, "Elena", "Cruz", "admin", "sales", "MNL", Some("admin_1@wizeworkspace.local"));
+    add_staff(&mut out, "Marco", "Santos", "admin", "sales", "MNL", Some("admin_2@wizeworkspace.local"));
+    add_staff(&mut out, "Amina", "Reyes", "admin", "sales", "MNL", Some("admin_3@wizeworkspace.local"));
+
+    add_staff(&mut out, "Nora", "Cruz", "marketing_manager", "marketing", "MNL", Some("manager_marketing@wizeworkspace.local"));
+    add_staff(&mut out, "Liza", "Bautista", "sales_manager", "sales", "MNL", Some("manager_sales@wizeworkspace.local"));
+    add_staff(&mut out, "Paolo", "Reyes", "accounting_manager", "accounting", "MNL", Some("manager_accounting@wizeworkspace.local"));
+    add_staff(&mut out, "Elena", "Santos", "documentation_manager", "documentation", "MNL", Some("manager_documentation@wizeworkspace.local"));
+
+    for (first, last, email) in [
+        ("Maya", "Cruz", "marketing_1@wizeworkspace.local"),
+        ("Ada", "Lim", "marketing_2@wizeworkspace.local"),
+        ("Nico", "Mercado", "marketing_3@wizeworkspace.local"),
     ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "marketing_officer",
-            "marketing",
-            branch,
-            None,
-        );
+        add_staff(&mut out, first, last, "marketing_officer", "marketing", "MNL", Some(email));
     }
-    add_staff(
-        &mut out,
-        "Liza",
-        "Bautista",
-        "admin",
-        "sales",
-        "MNL",
-        Some("manager_sales_1@wizeworkspace.local"),
-    );
-    for (first, last, branch) in [
-        ("Carlo", "Mendoza", "MNL"),
-        ("Nina", "Gutierrez", "CEB"),
-        ("Paolo", "Ramos", "CEB"),
-        ("Sofia", "Lim", "DVO"),
-        ("Diego", "Aquino", "DVO"),
+    for (first, last, email) in [
+        ("Luis", "Tan", "sales_1@wizeworkspace.local"),
+        ("Rita", "Cruz", "sales_2@wizeworkspace.local"),
+        ("Dante", "Flores", "sales_3@wizeworkspace.local"),
     ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "sales_manager",
-            "sales",
-            branch,
-            None,
-        );
+        add_staff(&mut out, first, last, "case_officer", "sales", "MNL", Some(email));
     }
-    for (first, last, branch) in [
-        ("Hanna", "Flores", "MNL"),
-        ("Miguel", "Torres", "MNL"),
-        ("Jana", "Castillo", "MNL"),
-        ("Andre", "Gomez", "MNL"),
-        ("Pia", "Salazar", "MNL"),
-        ("Luis", "Fernandez", "MNL"),
-        ("Cara", "Domingo", "MNL"),
-        ("Noel", "Aguilar", "MNL"),
-        ("Rhea", "Pineda", "CEB"),
-        ("Ivan", "Cruz", "CEB"),
-        ("Maya", "Santiago", "CEB"),
-        ("Enzo", "Navarro", "CEB"),
-        ("Lara", "Velasco", "CEB"),
-        ("Hugo", "Mariano", "CEB"),
-        ("Tess", "Quinto", "CEB"),
-        ("Felix", "Ocampo", "CEB"),
-        ("Aya", "Bautista", "DVO"),
-        ("Rico", "Mendoza", "DVO"),
-        ("Lena", "Gutierrez", "DVO"),
-        ("Sam", "Ramos", "DVO"),
-        ("Vera", "Lim", "DVO"),
-        ("Gio", "Aquino", "DVO"),
-        ("Nia", "Flores", "DVO"),
-        ("Pete", "Torres", "DVO"),
+    for (first, last, email) in [
+        ("Mia", "Garcia", "accounting_1@wizeworkspace.local"),
+        ("Cora", "Tan", "accounting_2@wizeworkspace.local"),
+        ("Emilio", "Reyes", "accounting_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "case_officer", "sales", branch, None);
+        add_staff(&mut out, first, last, "accountant", "accounting", "MNL", Some(email));
     }
-    for (first, last, branch) in [
-        ("Irene", "Salazar", "MNL"),
-        ("Benito", "Fernandez", "MNL"),
-        ("Celia", "Domingo", "CEB"),
-        ("Raul", "Aguilar", "CEB"),
-        ("Winnie", "Pineda", "DVO"),
-        ("Hector", "Santiago", "DVO"),
+    for (first, last, email) in [
+        ("Leo", "Flores", "documentation_1@wizeworkspace.local"),
+        ("Yana", "Bautista", "documentation_2@wizeworkspace.local"),
+        ("Lila", "Aquino", "documentation_3@wizeworkspace.local"),
     ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "accountant",
-            "accounting",
-            branch,
-            None,
-        );
-    }
-    for (first, last, branch) in [
-        ("Grace", "Velasco", "MNL"),
-        ("Simon", "Mariano", "MNL"),
-        ("Edith", "Quinto", "CEB"),
-        ("Victor", "Ocampo", "CEB"),
-        ("Rosa", "Castillo", "DVO"),
-        ("Allan", "Gomez", "DVO"),
-    ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "documentation_officer",
-            "documentation",
-            branch,
-            None,
-        );
+        add_staff(&mut out, first, last, "documentation_officer", "documentation", "MNL", Some(email));
     }
 
-    assert_eq!(
-        out.len(),
-        64,
-        "staff roster must be 3 admins + 4 department managers + 4 department logins + 8 named officers + 45 staff"
-    );
+    assert_eq!(out.len(), 19, "staff roster must contain exactly 19 accounts");
     let mut emails: Vec<_> = out.iter().map(|s| s.email.clone()).collect();
     emails.sort();
     let total = emails.len();
     emails.dedup();
     assert_eq!(emails.len(), total, "staff emails must be unique");
-    assert_eq!(out.iter().filter(|s| s.role == "case_officer").count(), 27);
+    assert_eq!(out.iter().filter(|s| s.role == "admin").count(), 3);
+    assert_eq!(out.iter().filter(|s| s.role.ends_with("_manager")).count(), 4);
+    assert_eq!(out.iter().filter(|s| matches!(
+        s.role, "marketing_officer" | "case_officer" | "accountant" | "documentation_officer"
+    )).count(), 12);
     out
 }
 
@@ -633,9 +411,12 @@ async fn verify(conn: &mut PgConnection, through: i32) -> Result<(), Box<dyn Err
         .await
         .map_err(|e| format!("count query: {e}"))?;
     println!(
-        "admins={} staff={} clients={} portal_users={} invoices={} payments={} months_with_payments={}/{}",
+        "admins={} managers={} officers={} staff={} leads={} clients={} portal_users={} invoices={} payments={} months_with_payments={}/{}",
         counts.admins,
+        counts.managers,
+        counts.officers,
         counts.staff,
+        counts.leads,
         counts.clients,
         counts.portals,
         counts.invoices,
@@ -644,7 +425,10 @@ async fn verify(conn: &mut PgConnection, through: i32) -> Result<(), Box<dyn Err
         through
     );
     if counts.admins != 3
-        || counts.staff != 64
+        || counts.managers != 4
+        || counts.officers != 12
+        || counts.staff != 19
+        || counts.leads != 1_000_000
         || counts.clients != 500
         || counts.portals != 500
         || counts.invoices == 0
@@ -652,7 +436,7 @@ async fn verify(conn: &mut PgConnection, through: i32) -> Result<(), Box<dyn Err
         // every month must have payments (the current month may still be empty early on)
         || counts.months < i64::from(through) - 1
     {
-        return Err("seed counts are outside the expected ranges".into());
+        return Err("seed counts are outside the expected ranges (expected 3 admins, 4 managers, 12 officers, 19 staff, 1,000,000 leads, and 500 clients)".into());
     }
     step(conn, "verify tables", VERIFY).await
 }
@@ -979,10 +763,10 @@ INSERT INTO leads (
 )
 SELECT
   officer.branch_id,
-  'LD-2026-' || lpad(n::text, 5, '0'),
+  'LD-2026-' || lpad(n::text, 7, '0'),
   $1[((n - 1) % array_length($1, 1)) + 1],
   $2[(((n - 1) / array_length($1, 1)) % array_length($2, 1)) + 1],
-  'lead_' || lpad(n::text, 3, '0') || '@wizeworkspace.local',
+  'lead_' || lpad(n::text, 7, '0') || '@leads.wizeworkspace.local',
   '+639' || lpad((170000000 + n)::text, 9, '0'),
   CASE WHEN n % 5 = 0 THEN dest.id ELSE ph.id END,
   ph.id,
@@ -992,17 +776,17 @@ SELECT
   st.id,
   CASE
     WHEN n <= 500 THEN 'converted'
-    WHEN n > 600 THEN 'lost'
-    WHEN n % 3 = 0 THEN 'new'
-    WHEN n % 3 = 1 THEN 'contacted'
-    ELSE 'qualified'
+    WHEN n % 100 < 45 THEN 'new'
+    WHEN n % 100 < 75 THEN 'contacted'
+    WHEN n % 100 < 95 THEN 'qualified'
+    ELSE 'lost'
   END,
   n % 7 = 0,
   (n % 100)::int,
   officer.id,
-  officer.id,
-  timestamptz '2025-05-01 00:00+00' + (n || ' days')::interval
-FROM generate_series(1, 650) AS gs(n)
+  creator.id,
+  timestamptz '2025-01-01 00:00+00' + ((n % 700) || ' days')::interval
+FROM generate_series(1, 1000000) AS gs(n)
 JOIN countries ph ON ph.iso2 = 'PH'
 JOIN LATERAL (
   SELECT id FROM countries WHERE is_destination ORDER BY iso2
@@ -1014,25 +798,38 @@ JOIN LATERAL (
   OFFSET (n % (SELECT count(*)::int FROM lead_sources))
   LIMIT 1
 ) src ON TRUE
-JOIN stages st ON st.scope = 'lead' AND st.code = (
-  CASE
-    WHEN n <= 500 THEN 'converted'
-    WHEN n > 600 THEN 'lost'
-    WHEN n % 3 = 0 THEN 'new'
-    WHEN n % 3 = 1 THEN 'contacted'
-    ELSE 'qualified'
-  END
-)
+JOIN LATERAL (
+  SELECT id FROM stages
+  WHERE scope = 'lead'
+    AND code = CASE
+      WHEN n <= 500 THEN 'converted'
+      WHEN n % 100 < 45 THEN 'new'
+      WHEN n % 100 < 75 THEN 'contacted'
+      WHEN n % 100 < 95 THEN 'qualified'
+      ELSE 'lost'
+    END
+  LIMIT 1
+) st ON TRUE
 JOIN LATERAL (
   SELECT s.id, a.branch_id
   FROM staff_users s
   JOIN staff_assignments a ON a.staff_id = s.id AND a.is_primary
   JOIN roles r ON r.id = a.role_id
-  WHERE r.code = CASE WHEN n <= 500 THEN 'case_officer' ELSE 'sales_manager' END
+  WHERE r.code = 'case_officer'
   ORDER BY s.email
-  OFFSET (CASE WHEN n <= 500 THEN (n - 1) % 24 ELSE (n - 501) % 5 END)
+  OFFSET ((n - 1) % 3)
   LIMIT 1
 ) officer ON TRUE
+JOIN LATERAL (
+  SELECT s.id
+  FROM staff_users s
+  JOIN staff_assignments a ON a.staff_id = s.id AND a.is_primary
+  JOIN roles r ON r.id = a.role_id
+  WHERE r.code = 'marketing_officer'
+  ORDER BY s.email
+  OFFSET ((n - 1) % 3)
+  LIMIT 1
+) creator ON TRUE
 "#;
 
 const CLIENTS: &str = r#"
@@ -1255,10 +1052,13 @@ FROM leads WHERE status <> 'converted'
 const LEAD_FOLLOWUP: &str = r#"
 INSERT INTO lead_comments (lead_id, author_id, body, created_at)
 SELECT id, assigned_to, 'First contact logged.', created_at
-FROM leads WHERE assigned_to IS NOT NULL;
+FROM leads WHERE assigned_to IS NOT NULL
+  AND lead_no <= 'LD-2026-0005000';
 INSERT INTO lead_assignments (lead_id, to_staff_id, reason, assigned_by, assigned_at)
 SELECT id, assigned_to, 'Initial assignment', assigned_to, created_at
-FROM leads WHERE assigned_to IS NOT NULL
+FROM leads
+WHERE assigned_to IS NOT NULL
+  AND lead_no <= 'LD-2026-0005000'
 "#;
 
 const REGISTRATIONS: &str = r#"
@@ -1267,7 +1067,8 @@ SELECT l.id, e.id, e.starts_at - INTERVAL '14 days',
        (substring(l.lead_no FROM '([0-9]+)$'))::int % 2 = 0
 FROM leads l
 JOIN events e ON e.branch_id = l.branch_id
-WHERE (substring(l.lead_no FROM '([0-9]+)$'))::int % 3 = 0
+WHERE (substring(l.lead_no FROM '([0-9]+)$'))::int <= 5000
+  AND (substring(l.lead_no FROM '([0-9]+)$'))::int % 3 = 0
 "#;
 
 const SCHEDULES: &str = r#"
@@ -1280,7 +1081,9 @@ FROM (
   SELECT id AS lead_id, assigned_to AS staff_id,
          row_number() OVER (PARTITION BY assigned_to ORDER BY lead_no) AS slot
   FROM leads
-  WHERE status <> 'converted' AND assigned_to IS NOT NULL
+  WHERE status <> 'converted'
+    AND assigned_to IS NOT NULL
+    AND lead_no <= 'LD-2026-0005000'
 ) open_leads
 "#;
 
@@ -1697,7 +1500,7 @@ SELECT 'staff', s.id, 'task', 'New assignment', 'A client file needs attention.'
        CASE WHEN n % 2 = 0 THEN timestamptz '2026-07-01 00:00+00' ELSE NULL END
 FROM generate_series(1, 400) AS gs(n)
 JOIN staff_users s ON s.email = (
-  SELECT email FROM staff_users ORDER BY email OFFSET ((n - 1) % 64) LIMIT 1
+  SELECT email FROM staff_users ORDER BY email OFFSET ((n - 1) % 19) LIMIT 1
 );
 INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link, read_at)
 SELECT 'portal', pu.id, 'proposal', 'Proposal accepted', 'Your pathway proposal was accepted.',
@@ -1822,7 +1625,16 @@ SELECT
     'admin_2@wizeworkspace.local',
     'admin_3@wizeworkspace.local'
   )) AS admins,
+  (SELECT count(*) FROM staff_users s
+   JOIN staff_assignments a ON a.staff_id = s.id AND a.is_primary
+   JOIN roles r ON r.id = a.role_id
+   WHERE r.code IN ('sales_manager','marketing_manager','accounting_manager','documentation_manager')) AS managers,
+  (SELECT count(*) FROM staff_users s
+   JOIN staff_assignments a ON a.staff_id = s.id AND a.is_primary
+   JOIN roles r ON r.id = a.role_id
+   WHERE r.code IN ('marketing_officer','case_officer','accountant','documentation_officer')) AS officers,
   (SELECT count(*) FROM staff_users) AS staff,
+  (SELECT count(*) FROM leads) AS leads,
   (SELECT count(*) FROM clients) AS clients,
   (SELECT count(*) FROM portal_users) AS portals,
   (SELECT count(*) FROM payments) AS payments,
