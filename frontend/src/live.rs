@@ -47,6 +47,7 @@ pub fn provide_toasts(toasts: Signal<Vec<LiveToast>>) {
     use_context_provider(|| toasts);
 }
 
+#[allow(dead_code)]
 pub fn use_toasts() -> Signal<Vec<LiveToast>> {
     use_context()
 }

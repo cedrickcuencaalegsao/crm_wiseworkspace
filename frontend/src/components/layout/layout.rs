@@ -1,5 +1,4 @@
 use dioxus::prelude::*;
-<<<<<<< Updated upstream
 
 use crate::access::{use_access, Access};
 use crate::assets::{COMPANY_LOGO, OWLY};
@@ -149,32 +148,12 @@ pub fn PortalLayout() -> Element {
 
     rsx! {
         div { class: "portal-layout",
-            header { class: "portal-bar",
-                PortalChrome {}
-            }
-            main { class: "portal-main",
-=======
-use shared::APP_NAME;
-
-use crate::routes::Route;
-
-/// Layout for login, forgot password, and any other page that doesn't need a session.
-#[component]
-pub fn PublicLayout() -> Element {
-    rsx! {
-        document::Stylesheet { href: asset!("/assets/auth.css") }
-
-        main { class: "public-layout",
-            div { class: "auth-card",
-                div { class: "auth-brand", "{APP_NAME}" }
->>>>>>> Stashed changes
-                Outlet::<Route> {}
-            }
+            header { class: "portal-bar", PortalChrome {} }
+            main { class: "portal-main", Outlet::<Route> {} }
         }
     }
 }
 
-<<<<<<< Updated upstream
 // ===================== signed-in app shell (rail + sidebar + main panel) =====================
 
 /// Status badge shown at the right of a sidebar item.
@@ -1090,18 +1069,10 @@ fn NavRow(
                 }
             }
         }
-=======
-/// Layout for the client-facing portal.
-#[component]
-pub fn PortalLayout() -> Element {
-    rsx! {
-        main { class: "portal-layout", Outlet::<Route> {} }
->>>>>>> Stashed changes
     }
 }
 
 /// Layout for staff, admin, and super admin.
-<<<<<<< Updated upstream
 ///
 /// An admin account keeps the module rail and navy frame on every page.
 /// A department account drops the rail and uses that department's sidebar.
@@ -1231,7 +1202,10 @@ pub fn AuthenticatedLayout() -> Element {
                 }
             },
             if !toast_rows.is_empty() {
-                div { class: "note-toasts", role: "status", aria_live: "polite",
+                div {
+                    class: "note-toasts",
+                    role: "status",
+                    aria_live: "polite",
                     for toast in toast_rows {
                         {
                             let id = toast.id.clone();
@@ -1248,11 +1222,12 @@ pub fn AuthenticatedLayout() -> Element {
                                             let link = link.clone();
                                             move |_| {
                                                 toasts.with_mut(|rows| rows.retain(|row| row.id != id));
-                                                notes.with_mut(|rows| {
-                                                    if let Some(note) = rows.iter_mut().find(|note| note.id == id) {
-                                                        note.read = true;
-                                                    }
-                                                });
+                                                notes
+                                                    .with_mut(|rows| {
+                                                        if let Some(note) = rows.iter_mut().find(|note| note.id == id) {
+                                                            note.read = true;
+                                                        }
+                                                    });
                                                 if let Some(token) = auth.session().map(|session| session.access_token) {
                                                     let id = id.clone();
                                                     spawn(async move {
@@ -1264,9 +1239,13 @@ pub fn AuthenticatedLayout() -> Element {
                                                 } else if link == "/marketing/leads" {
                                                     nav.push(Route::MarketingLeads {});
                                                 } else if let Some(lead) = link.strip_prefix("/sales/leads/") {
-                                                    nav.push(Route::SalesLead { id: lead.to_owned() });
+                                                    nav.push(Route::SalesLead {
+                                                        id: lead.to_owned(),
+                                                    });
                                                 } else if let Some(lead) = link.strip_prefix("/marketing/leads/") {
-                                                    nav.push(Route::MarketingLead { id: lead.to_owned() });
+                                                    nav.push(Route::MarketingLead {
+                                                        id: lead.to_owned(),
+                                                    });
                                                 }
                                             }
                                         },
@@ -1292,7 +1271,7 @@ pub fn AuthenticatedLayout() -> Element {
                         }
                     }
                 }
-            },
+            }
 
             // ---------- far-left module rail (admin shell only) ----------
             if department.is_none() {
@@ -1408,12 +1387,7 @@ pub fn AuthenticatedLayout() -> Element {
                 onclick: move |_: MouseEvent| drawer_open.set(false),
             }
         }
-=======
-#[component]
-pub fn AuthenticatedLayout() -> Element {
-    rsx! {
-        main { class: "authenticated-layout", Outlet::<Route> {} }
->>>>>>> Stashed changes
+
     }
 }
 
@@ -1421,25 +1395,16 @@ pub fn AuthenticatedLayout() -> Element {
 #[component]
 pub fn ErrorLayout() -> Element {
     rsx! {
-<<<<<<< Updated upstream
-=======
-        document::Stylesheet { href: asset!("/assets/auth.css") }
->>>>>>> Stashed changes
         main { class: "error-layout", Outlet::<Route> {} }
     }
 }
 
-<<<<<<< Updated upstream
-/// Friendly 404: Owly explains in a speech bubble that the page doesn't exist.
-=======
->>>>>>> Stashed changes
 #[component]
 pub fn NotFound(segments: Vec<String>) -> Element {
     let path = format!("/{}", segments.join("/"));
     let nav = navigator();
 
     rsx! {
-<<<<<<< Updated upstream
         div { class: "nf",
             div { class: "nf-scene",
                 div { class: "nf-bubble", role: "status",
@@ -1471,16 +1436,6 @@ pub fn NotFound(segments: Vec<String>) -> Element {
                     "Take me home"
                 }
                 SecondaryButton { onclick: move |_| nav.go_back(), "Go back" }
-=======
-        div { class: "not-found",
-            h1 { "404" }
-            h2 { "Page not found" }
-            p { "Nothing exists at " code { "{path}" } "." }
-
-            div { class: "not-found-actions",
-                Link { to: Route::AuthUI {}, "Go to login" }
-                button { onclick: move |_| nav.go_back(), "Go back" }
->>>>>>> Stashed changes
             }
         }
     }

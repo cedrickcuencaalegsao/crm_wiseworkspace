@@ -1,4 +1,3 @@
-<<<<<<< Updated upstream
 // The Routable derive generates a fallback step after the catch-all 404 route
 // that can never run; this silences that warning for this file only.
 #![allow(unreachable_code)]
@@ -268,24 +267,6 @@ pub enum Route {
 
         #[route("/admin/api")]
         AdminApi {},
-=======
-use dioxus::prelude::*;
-
-use crate::components::layout::{ErrorLayout, NotFound, PublicLayout};
-use crate::views::auth::{AuthUI, ForgetPassword};
-
-#[derive(Routable, PartialEq, Clone, Debug)]
-#[rustfmt::skip]
-#[allow(unreachable_code)]
-pub enum Route {
-    // Public pages: login, forgot password, anything that doesn't need a session.
-    #[layout(PublicLayout)]
-        #[route("/")]
-        AuthUI {},
-
-        #[route("/forgot-password")]
-        ForgetPassword {},
->>>>>>> Stashed changes
     #[end_layout]
 
     // Catch-all 404. Keep this last.

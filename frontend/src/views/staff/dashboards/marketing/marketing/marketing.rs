@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
@@ -975,7 +976,9 @@ pub fn MarketingDashboard() -> Element {
         section { class: "page page--marketing",
             div { class: "page-header",
                 h1 { class: "page-title", "Marketing" }
-                p { class: "page-sub", "Leads, cost per lead, and campaign spend for the marketing team." }
+                p { class: "page-sub",
+                    "Leads, cost per lead, and campaign spend for the marketing team."
+                }
             }
 
             div {
@@ -1038,7 +1041,7 @@ pub fn MarketingDashboard() -> Element {
                     reset_swipe(swipe_start_x, swipe_dx);
                 },
 
-                for (stat, deck_pos, deck_last) in deck {
+                for (stat , deck_pos , deck_last) in deck {
                     StatCard {
                         key: "{stat.id}",
                         id: stat.id,
@@ -1050,7 +1053,7 @@ pub fn MarketingDashboard() -> Element {
                         active: active_id() == stat.id,
                         dragging: dragging_id() == Some(stat.id),
                         drop_target: drop_target_id() == Some(stat.id)
-                                                    && dragging_id().is_some()
+                                                                                                                                                                            && dragging_id().is_some()
                             && dragging_id() != Some(stat.id),
                         deck_pos,
                         deck_last,

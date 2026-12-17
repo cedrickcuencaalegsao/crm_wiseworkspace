@@ -1,4 +1,3 @@
-<<<<<<< Updated upstream
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -128,23 +127,10 @@ fn request_sent_message(name: &str, email: &str) -> String {
 #[component]
 pub fn AuthUI() -> Element {
     let nav = navigator();
-=======
-use dioxus::prelude::*;
-use serde_json::json;
-
-use crate::api_url;
-use crate::components::buttons::PrimaryButton;
-use crate::components::hyperlink::Hyperlink;
-use crate::routes::Route;
-
-#[component]
-pub fn AuthUI() -> Element {
->>>>>>> Stashed changes
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let mut loading = use_signal(|| false);
-<<<<<<< Updated upstream
     let owly = use_owly();
     let auth = use_auth();
 
@@ -156,10 +142,6 @@ pub fn AuthUI() -> Element {
             nav.replace(session.home());
         }
     });
-=======
-    let mut error = use_signal(|| None::<String>);
-    let nav = navigator();
->>>>>>> Stashed changes
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -171,7 +153,6 @@ pub fn AuthUI() -> Element {
         let password_val = password();
 
         if email_val.is_empty() || password_val.is_empty() {
-<<<<<<< Updated upstream
             owly.error("Please enter your email and password.");
             return;
         }
@@ -582,18 +563,10 @@ pub fn RequestAccess() -> Element {
             return;
         }
 
-=======
-            error.set(Some("Please enter your email and password.".into()));
-            return;
-        }
-
-        error.set(None);
->>>>>>> Stashed changes
         loading.set(true);
 
         spawn(async move {
             let res = reqwest::Client::new()
-<<<<<<< Updated upstream
                 .post(api_url("/api/auth/request-access"))
                 .json(&json!({
                     "name": name_val,
@@ -601,16 +574,11 @@ pub fn RequestAccess() -> Element {
                     "team": team_val,
                     "reason": reason_val,
                 }))
-=======
-                .post(api_url("/api/auth/login"))
-                .json(&json!({ "email": email_val, "password": password_val }))
->>>>>>> Stashed changes
                 .send()
                 .await;
 
             match res {
                 Ok(r) if r.status().is_success() => {
-<<<<<<< Updated upstream
                     owly.success(request_sent_message(&name_val, &email_val));
                     sent.set(true);
                 }
@@ -619,23 +587,12 @@ pub fn RequestAccess() -> Element {
                 }
                 Ok(r) => owly.error(format!("Request failed ({}).", r.status())),
                 Err(_) => owly.error("Can't reach the server. Please try again."),
-=======
-                    // TODO: store the session/token, then redirect once the route exists:
-                    // navigator().push(Route::Dashboard {});
-                }
-                Ok(r) if r.status() == 401 => {
-                    error.set(Some("Invalid email or password.".into()));
-                }
-                Ok(r) => error.set(Some(format!("Login failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
->>>>>>> Stashed changes
             }
 
             loading.set(false);
         });
     };
 
-<<<<<<< Updated upstream
     // The confirmation itself is Owly's job (green bubble); the panel only offers the way out.
     if sent() {
         return rsx! {
@@ -726,62 +683,10 @@ pub fn RequestAccess() -> Element {
         div { class: "auth-link-row",
             span { "Already have an account? " }
             Hyperlink { to: Route::AuthUI {}, "Sign in" }
-=======
-    rsx! {
-        h1 { "Login" }
-        p { class: "auth-subtitle", "Sign in to your account" }
-
-        form { onsubmit: on_submit,
-            if let Some(msg) = error() {
-                div { class: "auth-error", role: "alert", "{msg}" }
-            }
-
-            label { r#for: "email", "Email" }
-            input {
-                id: "email",
-                r#type: "email",
-                autocomplete: "email",
-                placeholder: "you@company.com",
-                value: "{email}",
-                disabled: loading(),
-                oninput: move |e| email.set(e.value()),
-            }
-
-            label { r#for: "password", "Password" }
-            div { class: "password-field",
-                input {
-                    id: "password",
-                    r#type: if show_password() { "text" } else { "password" },
-                    autocomplete: "current-password",
-                    placeholder: "••••••••",
-                    value: "{password}",
-                    disabled: loading(),
-                    oninput: move |e| password.set(e.value()),
-                }
-                button {
-                    r#type: "button",
-                    class: "toggle-password",
-                    onclick: move |_| show_password.set(!show_password()),
-                    if show_password() { "Hide" } else { "Show" }
-                }
-            }
-
-            div { class: "auth-link-row",
-                Hyperlink { to: Route::ForgetPassword {}, "Did you forget your password?" }
-            }
-
-            PrimaryButton {
-                kind: "submit",
-                disabled: loading(),
-                class: "auth-action",
-                if loading() { "Signing in..." } else { "Sign in" }
-            }
->>>>>>> Stashed changes
         }
     }
 }
 
-<<<<<<< Updated upstream
 // =====================================================================
 // Forgot password: ask for the email, send a code, go to ConfirmOTP
 // =====================================================================
@@ -791,14 +696,6 @@ pub fn ForgetPassword() -> Element {
     let mut email = use_signal(String::new);
     let mut loading = use_signal(|| false);
     let owly = use_owly();
-=======
-#[component]
-pub fn ForgetPassword() -> Element {
-    let mut email = use_signal(String::new);
-    let mut loading = use_signal(|| false);
-    let mut sent = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
->>>>>>> Stashed changes
 
     let on_submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -808,7 +705,6 @@ pub fn ForgetPassword() -> Element {
 
         let email_val = email().trim().to_string();
         if email_val.is_empty() {
-<<<<<<< Updated upstream
             owly.error("Please enter your email.");
             return;
         }
@@ -827,13 +723,6 @@ pub fn ForgetPassword() -> Element {
         }
 
         owly.clear();
-=======
-            error.set(Some("Please enter your email.".into()));
-            return;
-        }
-
-        error.set(None);
->>>>>>> Stashed changes
         loading.set(true);
 
         spawn(async move {
@@ -844,7 +733,6 @@ pub fn ForgetPassword() -> Element {
                 .await;
 
             match res {
-<<<<<<< Updated upstream
                 // The backend should answer success whether or not the account exists,
                 // so this form can't be used to check which emails are registered.
                 Ok(r) if r.status().is_success() => {
@@ -857,13 +745,7 @@ pub fn ForgetPassword() -> Element {
                 }
                 Ok(r) => owly.error(format!("Request failed ({}).", r.status())),
                 Err(_) => owly.error("Can't reach the server. Please try again."),
-=======
-                // Same message whether or not the account exists, so the form
-                // can't be used to check which emails are registered.
-                Ok(r) if r.status().is_success() => sent.set(true),
-                Ok(r) => error.set(Some(format!("Request failed ({}).", r.status()))),
-                Err(_) => error.set(Some("Can't reach the server. Please try again.".into())),
->>>>>>> Stashed changes
+
             }
 
             loading.set(false);
@@ -872,31 +754,13 @@ pub fn ForgetPassword() -> Element {
 
     rsx! {
         h1 { "Forgot password" }
-<<<<<<< Updated upstream
         p { class: "auth-subtitle",
             "Enter your email and we'll send you a 6-digit code to reset your password."
         }
 
         form { novalidate: true, onsubmit: on_submit,
             div { class: "auth-field",
-=======
 
-        if sent() {
-            p { class: "auth-success",
-                "If an account exists for {email}, we've sent a link to reset your password."
-            }
-            Link { class: "auth-back", to: Route::AuthUI {}, "Back to login" }
-        } else {
-            p { class: "auth-subtitle",
-                "Enter your email and we'll send you a link to reset your password."
-            }
-
-            form { onsubmit: on_submit,
-                if let Some(msg) = error() {
-                    div { class: "auth-error", role: "alert", "{msg}" }
-                }
-
->>>>>>> Stashed changes
                 label { r#for: "email", "Email" }
                 input {
                     id: "email",
@@ -905,7 +769,6 @@ pub fn ForgetPassword() -> Element {
                     placeholder: "you@company.com",
                     value: "{email}",
                     disabled: loading(),
-<<<<<<< Updated upstream
                     oninput: move |e: FormEvent| email.set(e.value()),
                 }
             }
@@ -1366,20 +1229,6 @@ pub fn ResetPassword(token: String) -> Element {
 
         div { class: "auth-link-row",
             Hyperlink { to: Route::AuthUI {}, "Back to login" }
-=======
-                    oninput: move |e| email.set(e.value()),
-                }
-
-                button {
-                    r#type: "submit",
-                    class: "auth-submit",
-                    disabled: loading(),
-                    if loading() { "Sending..." } else { "Send reset link" }
-                }
-            }
-
-            Link { class: "auth-back", to: Route::AuthUI {}, "Back to login" }
->>>>>>> Stashed changes
         }
     }
 }

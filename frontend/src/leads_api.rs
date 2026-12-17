@@ -117,6 +117,7 @@ pub struct LeadRecord {
 #[derive(Clone, Debug, Deserialize)]
 pub struct PartnerOption {
     pub id: String,
+    #[allow(dead_code)]
     pub kind: String,
     pub name: String,
     #[serde(default)]
@@ -451,6 +452,7 @@ pub struct EventRegistrant {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct MarketingEventDetail {
+    #[allow(dead_code)]
     pub id: String,
     pub name: String,
     pub venue: String,

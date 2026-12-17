@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use dioxus::prelude::*;
 
 use crate::access::use_access;
@@ -459,7 +460,7 @@ pub fn DepartmentPortal(work: DepartmentWork) -> Element {
                                         td { colspan: "3", "Nothing to rank yet." }
                                     }
                                 }
-                                for (index, row) in rankings.iter().enumerate() {
+                                for (index , row) in rankings.iter().enumerate() {
                                     tr { key: "{index}-{row.label}",
                                         td { "{index + 1}" }
                                         td { "{row.label}" }
@@ -474,11 +475,13 @@ pub fn DepartmentPortal(work: DepartmentWork) -> Element {
                     header { class: "card-head",
                         div { class: "card-head-text",
                             h3 { class: "card-title", "Shared" }
-                            p { class: "card-desc", "Notifications, tasks, calendar, chats, and security." }
+                            p { class: "card-desc",
+                                "Notifications, tasks, calendar, chats, and security."
+                            }
                         }
                     }
                     div { class: "portal-inline",
-                        for (label, route) in shared {
+                        for (label , route) in shared {
                             button {
                                 key: "{label}",
                                 class: "card-link",
