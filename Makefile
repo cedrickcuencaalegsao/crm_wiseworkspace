@@ -152,7 +152,7 @@ docker-migrate-refresh: check-config
 
 # Migrate, then wipe and reload dev data
 docker-seed: docker-migrate
-	$(COMPOSE) run --rm --no-deps api1 seed
+	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed
 
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)
