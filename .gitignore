@@ -4,3 +4,4 @@ config.local.toml
 .env
 .envconfig.local.toml
 .DS_Store
+.idea
