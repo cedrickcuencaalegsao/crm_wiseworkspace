@@ -1,4 +1,3 @@
-<<<<<<< Updated upstream
 use dioxus::prelude::*;
 
 use crate::components::buttons::PrimaryButton;
@@ -67,7 +66,9 @@ pub fn ClientHome() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
     let Some(client) = ws.portal_client().cloned() else {
-        return rsx! { p { class: "page-sub", "{text.missing_client}" } };
+        return rsx! {
+            p { class: "page-sub", "{text.missing_client}" }
+        };
     };
     let open = ws
         .proposals
@@ -146,7 +147,7 @@ pub fn ClientHome() -> Element {
                 }
             }
             div { class: "portal-inline",
-                for (label, route) in links {
+                for (label , route) in links {
                     Link {
                         key: "{label}",
                         class: "card-link",
@@ -211,16 +212,18 @@ pub fn ClientUpdates() -> Element {
                 columns: vec!["Title".into(), "Detail".into(), "When".into(), "State".into()],
                 rows,
                 on_open: move |id: String| {
-                    store.update(move |ws| {
-                        if let Some(note) = ws.notifications.iter_mut().find(|note| note.id == id) {
-                            note.read = true;
-                        }
-                    });
+                    store
+                        .update(move |ws| {
+                            if let Some(note) = ws
+                                .notifications
+                                .iter_mut()
+                                .find(|note| note.id == id)
+                            {
+                                note.read = true;
+                            }
+                        });
                 },
             }
         }
     }
 }
-=======
-
->>>>>>> Stashed changes

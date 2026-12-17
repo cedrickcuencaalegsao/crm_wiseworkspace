@@ -493,6 +493,7 @@ struct MetricSnapshot {
     success_rate: f64,
     error_rate: f64,
     queued_requests: f64,
+    #[allow(dead_code)]
     pending_requests: f64,
     requests_per_second: f64,
 }

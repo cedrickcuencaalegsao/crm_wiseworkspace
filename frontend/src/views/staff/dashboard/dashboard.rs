@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
@@ -2094,7 +2095,7 @@ pub fn Dashboard() -> Element {
                     reset_swipe(swipe_start_x, swipe_dx);
                 },
 
-                for (stat, deck_pos, deck_last) in deck {
+                for (stat , deck_pos , deck_last) in deck {
                     StatCard {
                         key: "{stat.id}",
                         id: stat.id,
@@ -2106,7 +2107,7 @@ pub fn Dashboard() -> Element {
                         active: active_id() == stat.id,
                         dragging: dragging_id() == Some(stat.id),
                         drop_target: drop_target_id() == Some(stat.id)
-                                                    && dragging_id().is_some()
+                                                                            && dragging_id().is_some()
                             && dragging_id() != Some(stat.id),
                         deck_pos,
                         deck_last,

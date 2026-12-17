@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
@@ -1081,7 +1082,7 @@ pub fn DocumentationDashboard() -> Element {
                     reset_swipe(swipe_start_x, swipe_dx);
                 },
 
-                for (stat, deck_pos, deck_last) in deck {
+                for (stat , deck_pos , deck_last) in deck {
                     StatCard {
                         key: "{stat.id}",
                         id: stat.id,
@@ -1093,7 +1094,7 @@ pub fn DocumentationDashboard() -> Element {
                         active: active_id() == stat.id,
                         dragging: dragging_id() == Some(stat.id),
                         drop_target: drop_target_id() == Some(stat.id)
-                                                    && dragging_id().is_some()
+                                                                            && dragging_id().is_some()
                             && dragging_id() != Some(stat.id),
                         deck_pos,
                         deck_last,
@@ -1281,7 +1282,7 @@ pub fn DocumentationDashboard() -> Element {
                         description: "Monthly average days from request to receipt, January - December 2026",
                         tag: "Placeholder data",
                         labels: labels.clone(),
-                        full_labels: full_labels,
+                        full_labels,
                         series: days_series,
                         format_value: days_axis,
                         format_tooltip: days_tip,

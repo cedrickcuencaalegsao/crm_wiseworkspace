@@ -14,7 +14,7 @@ use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-
+#[allow(dead_code)]
 fn month_index(date: &str) -> Option<usize> {
     date.get(5..7)?
         .parse::<usize>()
@@ -151,7 +151,7 @@ pub fn FinanceDashboard() -> Element {
                 p { class: "page-sub", "Collections, outstanding invoices, refunds, and renewals." }
             }
             div { class: "stat-grid",
-                for (id, title, value, change, icon, accent, data) in cards {
+                for (id , title , value , change , icon , accent , data) in cards {
                     StatCard {
                         key: "{id}",
                         id,
@@ -227,7 +227,9 @@ pub fn FinanceDashboard() -> Element {
                 transactions: recent,
                 title: "Recent payments".to_owned(),
                 description: "Latest amounts recorded in Finance.".to_owned(),
-                on_view_all: move |_| { nav.push(Route::FinancePayments {}); },
+                on_view_all: move |_| {
+                    nav.push(Route::FinancePayments {});
+                },
             }
             DepartmentPortal { work }
         }
