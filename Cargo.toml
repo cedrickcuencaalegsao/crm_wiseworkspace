@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+<<<<<<< Updated upstream
 members = [
     "backend",
     "backend/crates/api",
@@ -8,3 +9,6 @@ members = [
     "frontend",
     "shared",
 ]
+=======
+members = ["backend", "frontend", "shared"]
+>>>>>>> Stashed changes

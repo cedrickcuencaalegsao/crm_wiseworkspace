@@ -1,6 +1,28 @@
 mod config;
 
+<<<<<<< Updated upstream
 use std::{env, net::SocketAddr, sync::Arc};
+=======
+use axum::{
+    body::Body,
+    extract::State,
+    http::{Request, StatusCode},
+    routing::get,
+    Router,
+};
+use redis::aio::ConnectionManager;
+use sqlx::{
+    postgres::{PgConnectOptions, PgPoolOptions},
+    PgPool,
+};
+use std::{env, sync::Arc};
+use tower_http::{
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+    trace::{DefaultOnResponse, TraceLayer},
+};
+use tracing::{error, info, info_span, Level};
+use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+>>>>>>> Stashed changes
 
 use redis::aio::ConnectionManager;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};

@@ -861,7 +861,8 @@ INSERT INTO lead_sources (code, name) VALUES
   ('website', 'Website'),
   ('tiktok', 'TikTok'),
   ('partner_school', 'Partner school'),
-  ('seminar', 'Seminar')
+  ('seminar', 'Seminar'),
+  ('event_registration', 'Event Registration')
 "#;
 
 const SCHOOLS_AND_PROGRAMS: &str = r#"

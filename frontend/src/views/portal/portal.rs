@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 use dioxus::prelude::*;
 
 use crate::components::buttons::PrimaryButton;
@@ -220,3 +221,6 @@ pub fn ClientUpdates() -> Element {
         }
     }
 }
+=======
+
+>>>>>>> Stashed changes

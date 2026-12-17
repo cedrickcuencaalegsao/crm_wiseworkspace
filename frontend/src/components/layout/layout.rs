@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+<<<<<<< Updated upstream
 
 use crate::access::{use_access, Access};
 use crate::assets::{COMPANY_LOGO, OWLY};
@@ -49,7 +50,8 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         | Route::MarketingEvents {}
         | Route::MarketingEvent { .. }
         | Route::MarketingFsw {}
-        | Route::MarketingForms {} => "Marketing.",
+        | Route::MarketingForms {}
+        | Route::MarketingWalkIn {} => "Marketing.",
         Route::SalesLeads {}
         | Route::SalesLead { .. }
         | Route::SalesPipeline {}
@@ -151,12 +153,28 @@ pub fn PortalLayout() -> Element {
                 PortalChrome {}
             }
             main { class: "portal-main",
+=======
+use shared::APP_NAME;
+
+use crate::routes::Route;
+
+/// Layout for login, forgot password, and any other page that doesn't need a session.
+#[component]
+pub fn PublicLayout() -> Element {
+    rsx! {
+        document::Stylesheet { href: asset!("/assets/auth.css") }
+
+        main { class: "public-layout",
+            div { class: "auth-card",
+                div { class: "auth-brand", "{APP_NAME}" }
+>>>>>>> Stashed changes
                 Outlet::<Route> {}
             }
         }
     }
 }
 
+<<<<<<< Updated upstream
 // ===================== signed-in app shell (rail + sidebar + main panel) =====================
 
 /// Status badge shown at the right of a sidebar item.
@@ -381,6 +399,7 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
                 leaf("mkt-events", "Events", None, Route::MarketingEvents {}),
                 leaf("mkt-fsw", "FSW leads", None, Route::MarketingFsw {}),
                 leaf("mkt-forms", "Web forms", None, Route::MarketingForms {}),
+                leaf("mkt-walk-in", "Walk-in", None, Route::MarketingWalkIn {}),
             ],
         ));
     }
@@ -577,7 +596,8 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
         | Route::MarketingEvents {}
         | Route::MarketingEvent { .. }
         | Route::MarketingFsw {}
-        | Route::MarketingForms {} => Some(Department::Marketing),
+        | Route::MarketingForms {}
+        | Route::MarketingWalkIn {} => Some(Department::Marketing),
         Route::SalesDashboard {}
         | Route::SalesLeads {}
         | Route::SalesLead { .. }
@@ -685,6 +705,12 @@ fn department_links(department: Department, access: &Access) -> Vec<NavItem> {
                 "Web forms",
                 Some(icons::FILE_TEXT),
                 Route::MarketingForms {},
+            ),
+            leaf(
+                "mkt-walk-in",
+                "Walk-in",
+                Some(icons::PERSON_WALKING),
+                Route::MarketingWalkIn {},
             ),
         ],
         Department::Sales => {
@@ -1064,10 +1090,18 @@ fn NavRow(
                 }
             }
         }
+=======
+/// Layout for the client-facing portal.
+#[component]
+pub fn PortalLayout() -> Element {
+    rsx! {
+        main { class: "portal-layout", Outlet::<Route> {} }
+>>>>>>> Stashed changes
     }
 }
 
 /// Layout for staff, admin, and super admin.
+<<<<<<< Updated upstream
 ///
 /// An admin account keeps the module rail and navy frame on every page.
 /// A department account drops the rail and uses that department's sidebar.
@@ -1374,6 +1408,12 @@ pub fn AuthenticatedLayout() -> Element {
                 onclick: move |_: MouseEvent| drawer_open.set(false),
             }
         }
+=======
+#[component]
+pub fn AuthenticatedLayout() -> Element {
+    rsx! {
+        main { class: "authenticated-layout", Outlet::<Route> {} }
+>>>>>>> Stashed changes
     }
 }
 
@@ -1381,17 +1421,25 @@ pub fn AuthenticatedLayout() -> Element {
 #[component]
 pub fn ErrorLayout() -> Element {
     rsx! {
+<<<<<<< Updated upstream
+=======
+        document::Stylesheet { href: asset!("/assets/auth.css") }
+>>>>>>> Stashed changes
         main { class: "error-layout", Outlet::<Route> {} }
     }
 }
 
+<<<<<<< Updated upstream
 /// Friendly 404: Owly explains in a speech bubble that the page doesn't exist.
+=======
+>>>>>>> Stashed changes
 #[component]
 pub fn NotFound(segments: Vec<String>) -> Element {
     let path = format!("/{}", segments.join("/"));
     let nav = navigator();
 
     rsx! {
+<<<<<<< Updated upstream
         div { class: "nf",
             div { class: "nf-scene",
                 div { class: "nf-bubble", role: "status",
@@ -1423,6 +1471,16 @@ pub fn NotFound(segments: Vec<String>) -> Element {
                     "Take me home"
                 }
                 SecondaryButton { onclick: move |_| nav.go_back(), "Go back" }
+=======
+        div { class: "not-found",
+            h1 { "404" }
+            h2 { "Page not found" }
+            p { "Nothing exists at " code { "{path}" } "." }
+
+            div { class: "not-found-actions",
+                Link { to: Route::AuthUI {}, "Go to login" }
+                button { onclick: move |_| nav.go_back(), "Go back" }
+>>>>>>> Stashed changes
             }
         }
     }

@@ -35,7 +35,16 @@ impl DepartmentWork {
             .iter()
             .map(|event| event.registrations.len())
             .sum();
-        let captures: u32 = ws.forms.iter().map(|form| form.captures).sum();
+        let website = ws
+            .leads
+            .iter()
+            .filter(|lead| lead.source == "Website")
+            .count();
+        let walk_in = ws
+            .leads
+            .iter()
+            .filter(|lead| lead.source == "Walk-in")
+            .count();
         Self {
             rankings_title: "Leads by source".into(),
             rankings: tally(ws.leads.iter().map(|lead| lead.source.clone())),
@@ -60,9 +69,15 @@ impl DepartmentWork {
                 ),
                 link(
                     "Web forms",
-                    &format!("{captures} captures"),
-                    ws.forms.len(),
+                    "Capture a lead into the lead list.",
+                    website,
                     Route::MarketingForms {},
+                ),
+                link(
+                    "Walk-in",
+                    "Register a walk-in into the lead list.",
+                    walk_in,
+                    Route::MarketingWalkIn {},
                 ),
             ],
         }

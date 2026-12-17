@@ -33,10 +33,13 @@ SELECT l.id::text AS id,
        COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
        COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
        COALESCE(c.client_no, '') AS client_no,
+       COALESCE(partner.name, '') AS partner_name,
+       COALESCE(partner.kind, '') AS partner_kind,
        to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
        to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
 FROM leads l
 LEFT JOIN lead_sources src ON src.id = l.source_id
+LEFT JOIN partner_institutions partner ON partner.id = l.partner_institution_id
 LEFT JOIN stages st ON st.id = l.stage_id
 LEFT JOIN staff_users u ON u.id = l.assigned_to
 LEFT JOIN staff_users creator ON creator.id = l.created_by
@@ -58,33 +61,37 @@ pub(super) fn routes() -> Router<Arc<ApiState>> {
 }
 
 pub(super) fn client_routes() -> Router<Arc<ApiState>> {
-    Router::new().route("/{id}", get(client_one))
+    Router::new()
+        .route("/", get(client_list))
+        .route("/{id}", get(client_one))
 }
 
 #[derive(Deserialize)]
-struct CreateLead {
+pub(super) struct CreateLead {
     #[serde(default)]
-    first_name: String,
+    pub(super) first_name: String,
     #[serde(default)]
-    last_name: String,
+    pub(super) last_name: String,
     #[serde(default)]
-    email: String,
+    pub(super) email: String,
     #[serde(default)]
-    phone: String,
+    pub(super) phone: String,
     #[serde(default)]
-    source: String,
+    pub(super) source: String,
     #[serde(default)]
-    interest: String,
+    pub(super) interest: String,
     #[serde(default)]
-    is_fsw: bool,
+    pub(super) is_fsw: bool,
     /// Appointment day, `YYYY-MM-DD`. Empty means today in Asia/Manila.
     #[serde(default)]
-    schedule_on: String,
+    pub(super) schedule_on: String,
     /// Appointment start, `HH:MM`. Empty means 09:00.
     #[serde(default)]
-    starts_at: String,
+    pub(super) starts_at: String,
     #[serde(default)]
-    confirm_duplicate: bool,
+    pub(super) confirm_duplicate: bool,
+    #[serde(default)]
+    pub(super) partner_institution_id: String,
 }
 
 #[derive(Deserialize)]
@@ -134,12 +141,14 @@ struct LeadRow {
     assignee_name: String,
     created_by_name: String,
     client_no: String,
+    partner_name: String,
+    partner_kind: String,
     created_at: String,
     updated_at: String,
 }
 
 #[derive(serde::Serialize)]
-struct LeadBody {
+pub(super) struct LeadBody {
     id: String,
     lead_no: String,
     first_name: String,
@@ -161,6 +170,8 @@ struct LeadBody {
     assignee_name: String,
     created_by_name: String,
     client_no: String,
+    partner_name: String,
+    partner_kind: String,
     created_at: String,
     updated_at: String,
     /// Set on create. Names the officer, or says nobody was available that day.
@@ -262,30 +273,31 @@ struct LeadEvent {
 }
 
 #[derive(serde::Serialize)]
-struct ErrorBody {
-    error: String,
-    message: String,
+pub(super) struct ErrorBody {
+    pub(super) error: String,
+    pub(super) message: String,
 }
 
-struct Caller {
-    staff_id: String,
-    branch_id: String,
-    role: String,
+pub(super) struct Caller {
+    pub(super) staff_id: String,
+    pub(super) branch_id: String,
+    pub(super) role: String,
 }
 
-struct Draft {
-    first_name: String,
-    last_name: String,
-    email: String,
-    phone: Option<String>,
-    source_id: Option<String>,
-    interest: String,
-    is_fsw: bool,
-    schedule_on: Option<String>,
-    starts_at: String,
+pub(super) struct Draft {
+    pub(super) first_name: String,
+    pub(super) last_name: String,
+    pub(super) email: String,
+    pub(super) phone: Option<String>,
+    pub(super) source_id: Option<String>,
+    pub(super) interest: String,
+    pub(super) is_fsw: bool,
+    pub(super) schedule_on: Option<String>,
+    pub(super) starts_at: String,
+    pub(super) partner_institution_id: Option<String>,
 }
 
-enum WriteError {
+pub(super) enum WriteError {
     Http((StatusCode, Json<ErrorBody>)),
     Unique,
 }
@@ -315,7 +327,7 @@ async fn create(
         .await?;
     }
     for attempt in 0..2 {
-        match insert_lead(&state.db, &caller, &draft, &ip).await {
+        match insert_lead(&state.db, &caller, &draft, &ip, None).await {
             Ok(lead) => {
                 after_create(&state, &caller, &lead).await;
                 return Ok((StatusCode::CREATED, Json(lead)));
@@ -502,7 +514,7 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn after_create(state: &ApiState, caller: &Caller, lead: &LeadBody) {
+pub(super) async fn after_create(state: &ApiState, caller: &Caller, lead: &LeadBody) {
     let mut already = Vec::new();
     if let Some(assignee) = lead.assigned_to.as_deref() {
         if tell_assignee(state, caller, lead, assignee, true, false).await {
@@ -729,7 +741,7 @@ fn manager_link(role: &str, lead_id: &str, to_list: bool) -> String {
     }
 }
 
-async fn authorize(
+pub(super) async fn authorize(
     state: &ApiState,
     headers: &HeaderMap,
 ) -> Result<Caller, (StatusCode, Json<ErrorBody>)> {
@@ -757,7 +769,7 @@ async fn authorize(
     })
 }
 
-async fn draft_from_create(
+pub(super) async fn draft_from_create(
     db: &PgPool,
     _caller: &Caller,
     body: &CreateLead,
@@ -770,6 +782,7 @@ async fn draft_from_create(
     let interest = optional_label(&body.interest, "Interest")?;
     let schedule_on = calendar_day(&body.schedule_on)?;
     let starts_at = clock_time(&body.starts_at)?;
+    let partner_institution_id = active_partner(db, &body.partner_institution_id).await?;
     Ok(Draft {
         first_name,
         last_name,
@@ -780,7 +793,36 @@ async fn draft_from_create(
         is_fsw: body.is_fsw,
         schedule_on,
         starts_at,
+        partner_institution_id,
     })
+}
+
+async fn active_partner(
+    db: &PgPool,
+    raw: &str,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let id: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM partner_institutions WHERE id = $1::uuid AND is_active",
+    )
+    .bind(raw)
+    .fetch_optional(db)
+    .await
+    .map_err(|error| {
+        if error
+            .as_database_error()
+            .and_then(|db| db.code())
+            .is_some_and(|code| code == "22P02")
+        {
+            return invalid("Unknown partner.".into());
+        }
+        tracing::error!(%error, "partner lookup failed");
+        unexpected()
+    })?;
+    id.map(Some).ok_or_else(|| invalid("Unknown partner.".into()))
 }
 
 struct Patched {
@@ -858,11 +900,12 @@ async fn apply_patch(
     })
 }
 
-async fn insert_lead(
+pub(super) async fn insert_lead(
     db: &PgPool,
     caller: &Caller,
     draft: &Draft,
     ip: &str,
+    event_id: Option<&str>,
 ) -> Result<LeadBody, WriteError> {
     let mut tx = db.begin().await.map_err(|error| {
         tracing::error!(%error, "lead insert transaction failed");
@@ -890,7 +933,8 @@ async fn insert_lead(
         )
         INSERT INTO leads (
           branch_id, lead_no, first_name, last_name, email, phone,
-          source_id, interest, stage_id, status, is_fsw, rank_score, assigned_to, created_by
+          source_id, interest, stage_id, status, is_fsw, rank_score, assigned_to, created_by,
+          partner_institution_id
         )
         SELECT $1::uuid,
                'LD-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
@@ -898,7 +942,7 @@ async fn insert_lead(
                $2, $3, $4, $5,
                $6::uuid, $7,
                (SELECT id FROM stages WHERE scope = 'lead' AND code = 'new'),
-               'new', $8, 0, $9::uuid, $10::uuid
+               'new', $8, 0, $9::uuid, $10::uuid, $11::uuid
         FROM next_no
         RETURNING id::text
         "#,
@@ -913,6 +957,7 @@ async fn insert_lead(
     .bind(draft.is_fsw)
     .bind(&assignee)
     .bind(&caller.staff_id)
+    .bind(&draft.partner_institution_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
@@ -949,6 +994,28 @@ async fn insert_lead(
     )
     .await
     .map_err(WriteError::Http)?;
+    if let Some(event_id) = event_id {
+        sqlx::query(
+            "INSERT INTO lead_event_registrations (lead_id, event_id) VALUES ($1::uuid, $2::uuid)",
+        )
+        .bind(&id)
+        .bind(event_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            if is_unique(&error) {
+                return WriteError::Http((
+                    StatusCode::CONFLICT,
+                    Json(ErrorBody {
+                        error: "already_registered".into(),
+                        message: "This lead is already registered.".into(),
+                    }),
+                ));
+            }
+            tracing::error!(%error, "event registration insert failed");
+            WriteError::Http(unexpected())
+        })?;
+    }
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "lead insert commit failed");
         WriteError::Http(unexpected())
@@ -1039,7 +1106,7 @@ async fn save_patch(
     Ok(())
 }
 
-async fn reject_duplicates(
+pub(super) async fn reject_duplicates(
     db: &PgPool,
     branch_id: &str,
     email: &str,
@@ -1839,6 +1906,38 @@ async fn convert_once(
     Ok(ConvertedBody { id: client_id, client_no })
 }
 
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct ClientListItem {
+    id: String,
+    client_no: String,
+    name: String,
+}
+
+async fn client_list(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ClientListItem>>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let rows = sqlx::query_as(
+        r#"
+        SELECT c.id::text AS id,
+               c.client_no,
+               trim(c.first_name || ' ' || c.last_name) AS name
+        FROM clients c
+        WHERE c.branch_id = $1::uuid
+        ORDER BY c.client_no
+        "#,
+    )
+    .bind(&caller.branch_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "client list failed");
+        unexpected()
+    })?;
+    Ok(Json(rows))
+}
+
 async fn client_one(
     State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
@@ -2096,6 +2195,8 @@ impl LeadRow {
             assignee_name: self.assignee_name,
             created_by_name: self.created_by_name,
             client_no: self.client_no,
+            partner_name: self.partner_name,
+            partner_kind: self.partner_kind,
             created_at: self.created_at,
             updated_at: self.updated_at,
             assignment_note: String::new(),
@@ -2108,7 +2209,7 @@ impl LeadRow {
     }
 }
 
-fn calendar_day(raw: &str) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+pub(super) fn calendar_day(raw: &str) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(None);
@@ -2468,7 +2569,7 @@ fn is_foreign_key(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "23503")
 }
 
-fn invalid(message: String) -> (StatusCode, Json<ErrorBody>) {
+pub(super) fn invalid(message: String) -> (StatusCode, Json<ErrorBody>) {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(ErrorBody {
@@ -2528,7 +2629,7 @@ fn not_found() -> (StatusCode, Json<ErrorBody>) {
     )
 }
 
-fn unexpected() -> (StatusCode, Json<ErrorBody>) {
+pub(super) fn unexpected() -> (StatusCode, Json<ErrorBody>) {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(ErrorBody {

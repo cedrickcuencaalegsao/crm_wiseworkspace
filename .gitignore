@@ -1,8 +1,6 @@
 /target
 config.toml
-<<<<<<< Updated upstream
 config.local.toml
 .env
-=======
 .envconfig.local.toml
->>>>>>> Stashed changes
+.DS_Store

@@ -965,6 +965,7 @@ pub fn MarketingDashboard() -> Element {
             ("Events", Route::MarketingEvents {}),
             ("FSW leads", Route::MarketingFsw {}),
             ("Web forms", Route::MarketingForms {}),
+            ("Walk-in", Route::MarketingWalkIn {}),
         ],
         &[],
         true,

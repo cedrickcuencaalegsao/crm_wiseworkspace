@@ -1877,6 +1877,26 @@ async fn read_marketing(db: &PgPool, branch: Option<&str>) -> async_graphql::Res
         &format!("SELECT COUNT(*)::float8 FROM leads WHERE is_fsw AND {BRANCH_LEAD}"),
     )
     .await?;
+    let walk_in_count = number(
+        db,
+        branch,
+        "SELECT COUNT(*)::float8
+         FROM leads l
+         JOIN lead_sources s ON s.id = l.source_id
+         WHERE s.name = 'Walk-in'
+           AND ($1::text IS NULL OR l.branch_id = $1::uuid)",
+    )
+    .await?;
+    let website_count = number(
+        db,
+        branch,
+        "SELECT COUNT(*)::float8
+         FROM leads l
+         JOIN lead_sources s ON s.id = l.source_id
+         WHERE s.name = 'Website'
+           AND ($1::text IS NULL OR l.branch_id = $1::uuid)",
+    )
+    .await?;
     let mut ranks = Vec::new();
     for item in &sources.items {
         ranks.push(DashRank {
@@ -1903,7 +1923,8 @@ async fn read_marketing(db: &PgPool, branch: Option<&str>) -> async_graphql::Res
             link("Leads", lead_count, "Add, update, assign, notes, reassignment history, duplicates, and import or export."),
             link("Events", event_count, &format!("{registrations:.0} lead registrations")),
             link("FSW leads", fsw_count, "FSW leads management."),
-            link("Web forms", 0.0, "Web form captures are not stored yet."),
+            link("Web forms", website_count, "Capture a lead into the lead list."),
+            link("Walk-in", walk_in_count, "Register a walk-in into the lead list."),
         ],
     })
 }
@@ -1918,10 +1939,24 @@ async fn read_finance(db: &PgPool, branch: Option<&str>) -> async_graphql::Resul
              FROM invoices i
              JOIN clients c ON c.id = i.client_id
              LEFT JOIN (
-               SELECT invoice_id, SUM(amount_minor) AS amount
-               FROM payments
-               WHERE status = 'succeeded' AND invoice_id IS NOT NULL
-               GROUP BY invoice_id
+               SELECT p.invoice_id,
+                      SUM(
+                        CASE
+                          WHEN p.status = 'succeeded' THEN p.amount_minor
+                          WHEN p.status = 'partially_refunded' THEN GREATEST(
+                            p.amount_minor - COALESCE((
+                              SELECT SUM(r.amount_minor)
+                              FROM refunds r
+                              WHERE r.payment_id = p.id AND r.status = 'succeeded'
+                            ), 0),
+                            0
+                          )
+                          ELSE 0
+                        END
+                      ) AS amount
+               FROM payments p
+               WHERE p.invoice_id IS NOT NULL
+               GROUP BY p.invoice_id
              ) paid ON paid.invoice_id = i.id
              WHERE i.status IN ('issued','partially_paid') AND {BRANCH_CLIENT}"
         ),

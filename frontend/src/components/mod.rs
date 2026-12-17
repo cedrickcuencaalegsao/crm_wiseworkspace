@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 pub mod approvals_by_officer;
 pub mod area_chart;
 pub mod avatar;
@@ -15,6 +16,7 @@ pub mod line_chart;
 pub mod needs_attention;
 pub mod owly;
 pub mod page_toolbar;
+pub mod partner_field;
 pub mod portal_form;
 pub mod radial_chart;
 pub mod recent_approvals;
@@ -28,3 +30,8 @@ pub mod stat_card;
 pub mod system_logs;
 pub mod top_agents;
 pub mod topbar;
+=======
+pub mod buttons;
+pub mod hyperlink;
+pub mod layout;
+>>>>>>> Stashed changes
