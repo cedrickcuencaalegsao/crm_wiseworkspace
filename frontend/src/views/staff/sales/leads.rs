@@ -716,6 +716,20 @@ fn shown(value: &str) -> String {
     }
 }
 
+fn shown_partner(name: &str, kind: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return "—".to_owned();
+    }
+    let kind = match kind.trim() {
+        "school" => "School",
+        "company" => "Company",
+        other if other.is_empty() => return name.to_owned(),
+        other => other,
+    };
+    format!("{name} ({kind})")
+}
+
 fn shown_time(value: &str) -> String {
     let value = value.trim();
     if value.is_empty() {
@@ -1066,6 +1080,7 @@ pub fn SalesLead(id: String) -> Element {
                                 ("Phone".into(), shown(&row.phone)),
                                 ("Source".into(), shown(&row.source)),
                                 ("Interest".into(), shown(&row.interest)),
+                                ("Partner".into(), shown_partner(&row.partner_name, &row.partner_kind)),
                                 ("Nationality".into(), shown(&row.nationality)),
                                 ("Residence".into(), shown(&row.residence)),
                                 ("Language".into(), shown(&row.preferred_language)),
@@ -1619,24 +1634,51 @@ pub fn SalesFollowUps() -> Element {
 
 #[component]
 pub fn SalesApprovals() -> Element {
-    let store = use_workspace();
     let nav = navigator();
-    let ws = store.snapshot();
-    let rows: Vec<TableRow> = ws
-        .proposals
+    let auth = use_auth();
+    let mut proposals = use_signal(Vec::<crate::proposals_api::ProposalRecord>::new);
+    let mut loading = use_signal(|| true);
+    let mut notice = use_signal(String::new);
+    let mut tone = use_signal(|| "ok");
+    let session_token = auth.session().map(|session| session.access_token);
+    use_effect(move || {
+        let Some(token) = session_token.clone() else {
+            loading.set(false);
+            tone.set("error");
+            notice.set("Sign in to continue.".to_owned());
+            return;
+        };
+        spawn(async move {
+            match crate::proposals_api::list_proposals(&token).await {
+                Ok(rows) => proposals.set(rows),
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            loading.set(false);
+        });
+    });
+    let loaded = proposals();
+    let rows: Vec<TableRow> = loaded
         .iter()
-        .filter(|p| {
-            p.status == "pending" || p.status == "draft" || p.approvals_done < p.approvals_needed
+        .filter(|proposal| {
+            proposal.status == "pending"
+                || proposal.status == "draft"
+                || proposal.approvals_done < proposal.approvals_needed
         })
-        .map(|p| TableRow {
-            id: p.id.clone(),
+        .map(|proposal| TableRow {
+            id: proposal.id.clone(),
             cells: vec![
-                Cell::text(p.title.clone()),
-                Cell::text(ws.client_name(&p.client_id)),
-                Cell::text(crate::state::format_money(p.price, &p.currency)),
-                Cell::text(format!("{}%", p.discount_pct)),
-                Cell::text(format!("{}/{}", p.approvals_done, p.approvals_needed)),
-                Cell::badge(p.status.clone()),
+                Cell::text(proposal.title.clone()),
+                Cell::text(proposal.client_name.clone()),
+                Cell::text(crate::state::format_money(proposal.price, &proposal.currency)),
+                Cell::text(format!("{}%", proposal.discount_pct)),
+                Cell::text(format!(
+                    "{}/{}",
+                    proposal.approvals_done, proposal.approvals_needed
+                )),
+                Cell::badge(proposal.status.clone()),
             ],
         })
         .collect();
@@ -1646,10 +1688,18 @@ pub fn SalesApprovals() -> Element {
                 h1 { class: "page-title", "Approvals" }
                 p { class: "page-sub", "Sales managers approve proposals. A 15% discount or a price of PHP 150,000 or more needs a second approval." }
             }
-            RecordTable {
-                columns: vec!["Proposal".into(), "Client".into(), "Price".into(), "Discount".into(), "Approvals".into(), "Status".into()],
-                rows,
-                on_open: move |id: String| { nav.push(Route::SalesProposal { id }); },
+            if !notice().is_empty() {
+                Notice { tone: tone(), text: notice() }
+            }
+            if loading() && loaded.is_empty() {
+                p { class: "page-sub", "Loading proposals." }
+            } else {
+                RecordTable {
+                    columns: vec!["Proposal".into(), "Client".into(), "Price".into(), "Discount".into(), "Approvals".into(), "Status".into()],
+                    rows,
+                    empty: "No proposals to approve.".to_owned(),
+                    on_open: move |id: String| { nav.push(Route::SalesProposal { id }); },
+                }
             }
         }
     }

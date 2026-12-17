@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 // The Routable derive generates a fallback step after the catch-all 404 route
 // that can never run; this silences that warning for this file only.
 #![allow(unreachable_code)]
@@ -34,6 +35,7 @@ use crate::views::staff::finance::{
 };
 use crate::views::staff::marketing::{
     MarketingEvent, MarketingEvents, MarketingForms, MarketingFsw, MarketingLead, MarketingLeads,
+    MarketingWalkIn,
 };
 use crate::views::staff::sales::{
     SalesAppointments, SalesApprovals, SalesClient, SalesClients, SalesFollowUps, SalesLead,
@@ -162,6 +164,9 @@ pub enum Route {
         #[route("/marketing/forms")]
         MarketingForms {},
 
+        #[route("/marketing/walk-in")]
+        MarketingWalkIn {},
+
         #[route("/sales/leads")]
         SalesLeads {},
 
@@ -263,6 +268,24 @@ pub enum Route {
 
         #[route("/admin/api")]
         AdminApi {},
+=======
+use dioxus::prelude::*;
+
+use crate::components::layout::{ErrorLayout, NotFound, PublicLayout};
+use crate::views::auth::{AuthUI, ForgetPassword};
+
+#[derive(Routable, PartialEq, Clone, Debug)]
+#[rustfmt::skip]
+#[allow(unreachable_code)]
+pub enum Route {
+    // Public pages: login, forgot password, anything that doesn't need a session.
+    #[layout(PublicLayout)]
+        #[route("/")]
+        AuthUI {},
+
+        #[route("/forgot-password")]
+        ForgetPassword {},
+>>>>>>> Stashed changes
     #[end_layout]
 
     // Catch-all 404. Keep this last.

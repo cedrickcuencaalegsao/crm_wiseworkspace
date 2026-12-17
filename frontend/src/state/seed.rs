@@ -594,16 +594,6 @@ pub fn seed() -> Workspace {
         });
     }
 
-    let mut forms = Vec::with_capacity(12);
-    for i in 0..12 {
-        forms.push(WebForm {
-            id: format!("FM-{i:04}"),
-            name: format!("{} inquiry", pick(INTERESTS, i)),
-            source: pick(SOURCES, i).to_owned(),
-            captures: (i * 3) as u32,
-        });
-    }
-
     let mut master = Vec::new();
     fill_master(
         "document_types",
@@ -763,7 +753,6 @@ pub fn seed() -> Workspace {
     Workspace {
         leads,
         events,
-        forms,
         clients,
         proposals,
         contracts,

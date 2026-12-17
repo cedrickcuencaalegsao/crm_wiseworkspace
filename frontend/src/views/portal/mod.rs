@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 mod chrome;
 mod locale;
 mod messages;
@@ -15,3 +16,6 @@ pub use portal::{ClientHome, ClientUpdates, Landing};
 pub use profile::ClientProfile;
 pub use proposals::{ClientContract, ClientContracts, ClientProposal, ClientProposals};
 pub use reminders::ClientReminders;
+=======
+mod portal;
+>>>>>>> Stashed changes

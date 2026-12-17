@@ -124,14 +124,6 @@ pub struct MarketingEvent {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct WebForm {
-    pub id: String,
-    pub name: String,
-    pub source: String,
-    pub captures: u32,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Client {
     pub id: String,
     pub lead_id: Option<String>,
@@ -469,7 +461,6 @@ pub struct BackupRun {
 pub struct Workspace {
     pub leads: Vec<Lead>,
     pub events: Vec<MarketingEvent>,
-    pub forms: Vec<WebForm>,
     pub clients: Vec<Client>,
     pub proposals: Vec<Proposal>,
     pub contracts: Vec<Contract>,

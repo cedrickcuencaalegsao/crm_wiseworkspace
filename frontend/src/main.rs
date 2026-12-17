@@ -1,8 +1,11 @@
+<<<<<<< Updated upstream
 mod access;
 mod assets;
 mod components;
+mod finance_api;
 mod hooks;
 mod leads_api;
+mod proposals_api;
 mod live;
 mod routes;
 mod state;
@@ -16,6 +19,17 @@ use hooks::use_auth::use_auth_provider;
 use routes::Route;
 use shared::APP_NAME;
 use state::use_workspace_provider;
+=======
+mod components;
+mod routes;
+mod views;
+
+use dioxus::prelude::*;
+use routes::Route;
+use shared::APP_NAME;
+
+const FAVICON: Asset = asset!("/assets/icons/owly.png");
+>>>>>>> Stashed changes
 
 fn main() {
     launch(App);
@@ -45,6 +59,7 @@ fn font_faces() -> String {
 
 #[component]
 fn App() -> Element {
+<<<<<<< Updated upstream
     let fonts = font_faces();
     use_auth_provider();
     use_workspace_provider();
@@ -54,6 +69,11 @@ fn App() -> Element {
         document::Link { rel: "icon", r#type: "image/png", href: FAVICON }
         document::Style { "{fonts}" }
         document::Stylesheet { href: DESIGN_CSS }
+=======
+    rsx! {
+        document::Title { "{APP_NAME}" }
+        document::Link { rel: "icon", r#type: "image/png", href: FAVICON }
+>>>>>>> Stashed changes
 
         Router::<Route> {}
     }

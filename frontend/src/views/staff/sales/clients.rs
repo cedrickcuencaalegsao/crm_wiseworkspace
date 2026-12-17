@@ -6,10 +6,12 @@ use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
 use crate::components::record_detail::RecordDetail;
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
+use crate::hooks::use_auth::use_auth;
+use crate::proposals_api::ProposalRecord;
 use crate::routes::Route;
 use crate::state::{
-    format_money, use_audit_view, use_workspace, Proposal, ProposalItem, ProposalVersion,
-    CLIENT_STAGES, CURRENCIES, PROPOSAL_TEMPLATES, TODAY,
+    format_money, parse_money, use_audit_view, use_workspace, CLIENT_STAGES, CURRENCIES,
+    PROPOSAL_TEMPLATES, TODAY,
 };
 
 #[component]
@@ -239,16 +241,7 @@ pub fn SalesClient(id: String) -> Element {
                     ul {
                         for proposal in proposals.iter() {
                             li { key: "{proposal.id}",
-                                button {
-                                    class: "card-link",
-                                    r#type: "button",
-                                    onclick: {
-                                        let pid = proposal.id.clone();
-                                        move |_| { nav.push(Route::SalesProposal { id: pid.clone() }); }
-                                    },
-                                    "{proposal.title}"
-                                }
-                                " · {format_money(proposal.price, &proposal.currency)} · {proposal.status}"
+                                "{proposal.title} · {format_money(proposal.price, &proposal.currency)} · {proposal.status}"
                                 if proposal.confirmed { " · confirmed" }
                             }
                         }
@@ -303,20 +296,61 @@ pub fn SalesClient(id: String) -> Element {
 
 #[component]
 pub fn SalesProposals() -> Element {
-    let store = use_workspace();
     let nav = navigator();
-    let ws = store.snapshot();
-    let mut client_id = use_signal(|| ws.clients.first().map(|c| c.id.clone()).unwrap_or_default());
+    let auth = use_auth();
+    let mut client_id = use_signal(String::new);
     let mut title = use_signal(|| "Study program".to_owned());
     let mut template = use_signal(|| "Study program".to_owned());
     let mut currency = use_signal(|| "PHP".to_owned());
     let mut amount = use_signal(|| "80000".to_owned());
     let mut discount = use_signal(|| "0".to_owned());
     let mut notice = use_signal(String::new);
-    let clients: Vec<(String, String)> = ws
-        .clients
+    let mut tone = use_signal(|| "ok");
+    let mut saving = use_signal(|| false);
+    let mut loading = use_signal(|| true);
+    let mut proposals = use_signal(Vec::<ProposalRecord>::new);
+    let mut client_rows = use_signal(Vec::<crate::proposals_api::ClientOption>::new);
+
+    let session_token = auth.session().map(|session| session.access_token);
+    use_effect(move || {
+        let Some(token) = session_token.clone() else {
+            loading.set(false);
+            tone.set("error");
+            notice.set("Sign in to continue.".to_owned());
+            return;
+        };
+        spawn(async move {
+            loading.set(true);
+            let listed = crate::proposals_api::list_proposals(&token).await;
+            let clients = crate::proposals_api::list_clients(&token).await;
+            match listed {
+                Ok(rows) => proposals.set(rows),
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            match clients {
+                Ok(rows) => {
+                    if client_id.peek().is_empty() {
+                        if let Some(first) = rows.first() {
+                            client_id.set(first.id.clone());
+                        }
+                    }
+                    client_rows.set(rows);
+                }
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            loading.set(false);
+        });
+    });
+
+    let clients: Vec<(String, String)> = client_rows()
         .iter()
-        .map(|c| (c.id.clone(), c.name.clone()))
+        .map(|client| (client.id.clone(), client.name.clone()))
         .collect();
     let templates: Vec<(String, String)> = PROPOSAL_TEMPLATES
         .iter()
@@ -326,17 +360,17 @@ pub fn SalesProposals() -> Element {
         .iter()
         .map(|c| (c.to_string(), c.to_string()))
         .collect();
-    let rows: Vec<TableRow> = ws
-        .proposals
+    let loaded = proposals();
+    let rows: Vec<TableRow> = loaded
         .iter()
-        .map(|p| TableRow {
-            id: p.id.clone(),
+        .map(|proposal| TableRow {
+            id: proposal.id.clone(),
             cells: vec![
-                Cell::text(p.title.clone()),
-                Cell::text(ws.client_name(&p.client_id)),
-                Cell::text(p.template.clone()),
-                Cell::text(format_money(p.price, &p.currency)),
-                Cell::badge(p.status.clone()),
+                Cell::text(proposal.title.clone()),
+                Cell::text(proposal.client_name.clone()),
+                Cell::text(proposal.template.clone()),
+                Cell::text(format_money(proposal.price, &proposal.currency)),
+                Cell::badge(proposal.status.clone()),
             ],
         })
         .collect();
@@ -351,7 +385,7 @@ pub fn SalesProposals() -> Element {
                 export_rows: rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),
             }
             if !notice().is_empty() {
-                Notice { tone: "ok", text: notice() }
+                Notice { tone: tone(), text: notice() }
             }
             div { class: "card",
                 h3 { class: "card-title", "New proposal" }
@@ -364,45 +398,62 @@ pub fn SalesProposals() -> Element {
                     TextField { label: "Discount %".to_owned(), value: discount(), on_input: move |v| discount.set(v) }
                 }
                 PrimaryButton {
-                    onclick: move |_| {
-                        let Some(price) = crate::state::parse_money(&amount()) else {
+                    disabled: saving(),
+                    onclick: {
+                        let token = auth.session().map(|session| session.access_token);
+                        let nav = nav.clone();
+                        move |_| {
+                        let Some(price) = parse_money(&amount()) else {
+                            tone.set("error");
                             notice.set("Enter a valid amount.".to_owned());
                             return;
                         };
+                        if client_id().trim().is_empty() {
+                            tone.set("error");
+                            notice.set("Choose a client.".to_owned());
+                            return;
+                        }
+                        let Some(token) = token.clone() else {
+                            tone.set("error");
+                            notice.set("Sign in to continue.".to_owned());
+                            return;
+                        };
                         let discount_pct = discount().trim().parse::<u32>().unwrap_or(0);
-                        let new_id = store.update(|ws| {
-                            let id = ws.alloc("PR");
-                            let mut proposal = Proposal {
-                                id: id.clone(),
-                                client_id: client_id(),
-                                title: title(),
-                                template: template(),
-                                status: "draft".into(),
-                                currency: currency(),
-                                price,
-                                discount_pct,
-                                items: vec![ProposalItem { name: "Professional fees".into(), amount: price }],
-                                versions: vec![ProposalVersion { version: 1, note: "Created from template.".into(), at: TODAY.into() }],
-                                comments: Vec::new(),
-                                signature: String::new(),
-                                approvals_needed: 1,
-                                approvals_done: 0,
-                                confirmed: false,
-                            };
-                            proposal.sync_policy();
-                            ws.proposals.insert(0, proposal);
-                            ws.audit("changed", &format!("created proposal {id}"));
-                            id
+                        let body = serde_json::json!({
+                            "client_id": client_id(),
+                            "title": title(),
+                            "template": template(),
+                            "currency": currency(),
+                            "price": price,
+                            "discount_pct": discount_pct,
                         });
-                        nav.push(Route::SalesProposal { id: new_id });
+                        saving.set(true);
+                        spawn(async move {
+                            match crate::proposals_api::create_proposal(&token, body).await {
+                                Ok(created) => {
+                                    nav.push(Route::SalesProposal { id: created.id });
+                                }
+                                Err(err) => {
+                                    tone.set("error");
+                                    notice.set(err.message);
+                                    saving.set(false);
+                                }
+                            }
+                        });
+                        }
                     },
                     "Create proposal"
                 }
             }
-            RecordTable {
-                columns: vec!["Title".into(), "Client".into(), "Template".into(), "Price".into(), "Status".into()],
-                rows,
-                on_open: move |id: String| { nav.push(Route::SalesProposal { id }); },
+            if loading() && loaded.is_empty() {
+                p { class: "page-sub", "Loading proposals." }
+            } else {
+                RecordTable {
+                    columns: vec!["Title".into(), "Client".into(), "Template".into(), "Price".into(), "Status".into()],
+                    rows,
+                    empty: "No proposals yet.".to_owned(),
+                    on_open: move |id: String| { nav.push(Route::SalesProposal { id }); },
+                }
             }
         }
     }
@@ -410,11 +461,10 @@ pub fn SalesProposals() -> Element {
 
 #[component]
 pub fn SalesProposal(id: String) -> Element {
-    let store = use_workspace();
     let nav = navigator();
     let access = use_access();
+    let auth = use_auth();
     use_audit_view(format!("proposal {id}"));
-    let mut loaded = use_signal(String::new);
     let mut title = use_signal(String::new);
     let mut discount = use_signal(String::new);
     let mut item_name = use_signal(|| "Professional fees".to_owned());
@@ -422,31 +472,61 @@ pub fn SalesProposal(id: String) -> Element {
     let mut version_note = use_signal(String::new);
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let record_id = use_signal(|| id.clone());
+    let saving = use_signal(|| false);
+    let mut phase = use_signal(|| "loading".to_owned());
+    let mut proposal = use_signal(|| None::<ProposalRecord>);
 
     use_effect(use_reactive!(|id| {
-        if loaded.peek().as_str() == id.as_str() {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            phase.set("missing".to_owned());
+            tone.set("error");
+            notice.set("Sign in to continue.".to_owned());
             return;
-        }
-        let ws = store.peek_clone();
-        if let Some(proposal) = ws.proposals.iter().find(|p| p.id == id) {
-            title.set(proposal.title.clone());
-            discount.set(proposal.discount_pct.to_string());
-        }
-        loaded.set(id.clone());
+        };
+        let id = id.clone();
+        phase.set("loading".to_owned());
+        spawn(async move {
+            match crate::proposals_api::get_proposal(&token, &id).await {
+                Ok(row) => {
+                    title.set(row.title.clone());
+                    discount.set(row.discount_pct.to_string());
+                    proposal.set(Some(row));
+                    phase.set("ready".to_owned());
+                }
+                Err(err) if err.status == 404 => {
+                    proposal.set(None);
+                    phase.set("missing".to_owned());
+                }
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                    phase.set("missing".to_owned());
+                }
+            }
+        });
     }));
 
-    let ws = store.snapshot();
-    let Some(proposal) = ws.proposals.iter().find(|p| p.id == record_id()).cloned() else {
-        return rsx! { p { class: "page-sub", "Proposal not found." } };
+    if phase() == "loading" && proposal().is_none() {
+        return rsx! { p { class: "page-sub", "Loading proposal." } };
+    }
+    let Some(record) = proposal() else {
+        return rsx! {
+            section { class: "portal-stack",
+                if !notice().is_empty() {
+                    Notice { tone: tone(), text: notice() }
+                }
+                p { class: "page-sub", "Proposal not found." }
+            }
+        };
     };
+    let record_id = record.id.clone();
 
     rsx! {
         section { class: "portal-stack",
             button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::SalesProposals {}); }, "Back to proposals" }
-            h1 { class: "page-title", "{proposal.title}" }
+            h1 { class: "page-title", "{record.title}" }
             p { class: "page-sub",
-                "{ws.client_name(&proposal.client_id)} · {proposal.template} · {format_money(proposal.price, &proposal.currency)} · approvals {proposal.approvals_done}/{proposal.approvals_needed}"
+                "{record.client_name} · {record.template} · {format_money(record.price, &record.currency)} · approvals {record.approvals_done}/{record.approvals_needed}"
             }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
@@ -455,8 +535,8 @@ pub fn SalesProposal(id: String) -> Element {
                 TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
                 TextField { label: "Discount %".to_owned(), value: discount(), on_input: move |v| discount.set(v) }
                 ul {
-                    for (index, item) in proposal.items.iter().enumerate() {
-                        li { key: "{index}", "{item.name} · {format_money(item.amount, &proposal.currency)}" }
+                    for (index, item) in record.items.iter().enumerate() {
+                        li { key: "{index}", "{item.name} · {format_money(item.amount, &record.currency)}" }
                     }
                 }
                 div { class: "portal-form",
@@ -465,76 +545,158 @@ pub fn SalesProposal(id: String) -> Element {
                 }
                 div { class: "portal-inline",
                     SecondaryButton {
-                        onclick: move |_| {
-                            let Some(amount) = crate::state::parse_money(&item_amount()) else {
+                        disabled: saving(),
+                        onclick: {
+                            let token = auth.session().map(|session| session.access_token);
+                            move |_| {
+                            let Some(amount) = parse_money(&item_amount()) else {
                                 tone.set("error");
                                 notice.set("Enter a line amount.".to_owned());
                                 return;
                             };
-                            let id = record_id();
-                            store.update(move |ws| {
-                                if let Some(row) = ws.proposals.iter_mut().find(|p| p.id == id) {
-                                    row.items.push(ProposalItem { name: item_name(), amount });
-                                    row.price = row.items.iter().map(|i| i.amount).sum();
-                                    row.discount_pct = discount().trim().parse().unwrap_or(row.discount_pct);
-                                    row.title = title();
-                                    row.sync_policy();
-                                }
-                            });
+                            let Some(current) = proposal() else { return };
+                            let mut items: Vec<serde_json::Value> = current
+                                .items
+                                .iter()
+                                .map(|item| serde_json::json!({ "name": item.name, "amount": item.amount }))
+                                .collect();
+                            items.push(serde_json::json!({ "name": item_name(), "amount": amount }));
+                            let discount_pct = discount().trim().parse::<u32>().unwrap_or(current.discount_pct);
+                            save_proposal(
+                                token.clone(),
+                                current.id,
+                                serde_json::json!({
+                                    "title": title(),
+                                    "discount_pct": discount_pct,
+                                    "items": items,
+                                }),
+                                proposal,
+                                title,
+                                discount,
+                                notice,
+                                tone,
+                                saving,
+                                SaveNotice::Silent,
+                            );
+                            }
                         },
                         "Add line"
                     }
                     SecondaryButton {
-                        onclick: move |_| {
-                            let id = record_id();
-                            store.update(move |ws| {
-                                if let Some(row) = ws.proposals.iter_mut().find(|p| p.id == id) {
-                                    let version = row.versions.last().map(|v| v.version + 1).unwrap_or(1);
-                                    row.title = title();
-                                    row.discount_pct = discount().trim().parse().unwrap_or(0);
-                                    row.sync_policy();
-                                    row.versions.push(ProposalVersion {
-                                        version,
-                                        note: if version_note().trim().is_empty() { "Updated".into() } else { version_note() },
-                                        at: TODAY.into(),
-                                    });
-                                }
-                                ws.audit("changed", &format!("version of proposal {id}"));
-                            });
+                        disabled: saving(),
+                        onclick: {
+                            let token = auth.session().map(|session| session.access_token);
+                            move |_| {
+                            let Some(current) = proposal() else { return };
+                            let note = version_note();
+                            let discount_pct = discount().trim().parse::<u32>().unwrap_or(0);
                             version_note.set(String::new());
-                            notice.set("Version saved.".to_owned());
+                            save_proposal(
+                                token.clone(),
+                                current.id,
+                                serde_json::json!({
+                                    "save_version": true,
+                                    "title": title(),
+                                    "discount_pct": discount_pct,
+                                    "note": note,
+                                }),
+                                proposal,
+                                title,
+                                discount,
+                                notice,
+                                tone,
+                                saving,
+                                SaveNotice::Text("Version saved."),
+                            );
+                            }
                         },
                         "Save version"
                     }
                 }
                 AreaField { label: "Version note".to_owned(), value: version_note(), on_input: move |v| version_note.set(v) }
                 ul {
-                    for version in proposal.versions.iter() {
+                    for version in record.versions.iter() {
                         li { key: "{version.version}", "v{version.version} · {version.at} · {version.note}" }
                     }
                 }
                 div { class: "portal-inline",
-                    SecondaryButton { onclick: move |_| mark(store, record_id(), "pending", notice, tone), "Submit for approval" }
-                    SecondaryButton { onclick: move |_| mark(store, record_id(), "sent", notice, tone), "Mark sent" }
-                    SecondaryButton { onclick: move |_| mark(store, record_id(), "viewed", notice, tone), "Mark viewed" }
-                    PrimaryButton { onclick: move |_| mark(store, record_id(), "confirmed", notice, tone), "Confirm" }
+                    SecondaryButton {
+                        disabled: saving(),
+                        onclick: {
+                            let id = record_id.clone();
+                            let token = auth.session().map(|session| session.access_token);
+                            move |_| mark_status(token.clone(), id.clone(), "pending", proposal, title, discount, notice, tone, saving)
+                        },
+                        "Submit for approval"
+                    }
+                    SecondaryButton {
+                        disabled: saving(),
+                        onclick: {
+                            let id = record_id.clone();
+                            let token = auth.session().map(|session| session.access_token);
+                            move |_| mark_status(token.clone(), id.clone(), "sent", proposal, title, discount, notice, tone, saving)
+                        },
+                        "Mark sent"
+                    }
+                    SecondaryButton {
+                        disabled: saving(),
+                        onclick: {
+                            let id = record_id.clone();
+                            let token = auth.session().map(|session| session.access_token);
+                            move |_| mark_status(token.clone(), id.clone(), "viewed", proposal, title, discount, notice, tone, saving)
+                        },
+                        "Mark viewed"
+                    }
+                    PrimaryButton {
+                        disabled: saving(),
+                        onclick: {
+                            let id = record_id.clone();
+                            let token = auth.session().map(|session| session.access_token);
+                            move |_| mark_status(token.clone(), id.clone(), "confirmed", proposal, title, discount, notice, tone, saving)
+                        },
+                        "Confirm"
+                    }
                     if access.sales_manager {
                         SecondaryButton {
-                            onclick: move |_| {
-                                let id = record_id();
-                                match store.update(|ws| ws.approve_proposal(&id)) {
-                                    Ok(msg) => { tone.set("ok"); notice.set(msg); }
-                                    Err(err) => { tone.set("error"); notice.set(err); }
+                            disabled: saving(),
+                            onclick: {
+                                let token = auth.session().map(|session| session.access_token);
+                                move |_| {
+                                let Some(current) = proposal() else { return };
+                                save_proposal(
+                                    token.clone(),
+                                    current.id,
+                                    serde_json::json!({ "decision": "approve" }),
+                                    proposal,
+                                    title,
+                                    discount,
+                                    notice,
+                                    tone,
+                                    saving,
+                                    SaveNotice::Approved,
+                                );
                                 }
                             },
                             "Approve"
                         }
                         SecondaryButton {
-                            onclick: move |_| {
-                                let id = record_id();
-                                match store.update(|ws| ws.reject_proposal(&id)) {
-                                    Ok(()) => { tone.set("ok"); notice.set("Rejected.".to_owned()); }
-                                    Err(err) => { tone.set("error"); notice.set(err); }
+                            disabled: saving(),
+                            onclick: {
+                                let token = auth.session().map(|session| session.access_token);
+                                move |_| {
+                                let Some(current) = proposal() else { return };
+                                save_proposal(
+                                    token.clone(),
+                                    current.id,
+                                    serde_json::json!({ "decision": "reject" }),
+                                    proposal,
+                                    title,
+                                    discount,
+                                    notice,
+                                    tone,
+                                    saving,
+                                    SaveNotice::Text("Rejected."),
+                                );
                                 }
                             },
                             "Reject"
@@ -546,22 +708,90 @@ pub fn SalesProposal(id: String) -> Element {
     }
 }
 
-fn mark(
-    store: crate::state::WorkspaceStore,
+enum SaveNotice {
+    Silent,
+    Text(&'static str),
+    Approved,
+}
+
+fn mark_status(
+    token: Option<String>,
     id: String,
     status: &'static str,
+    proposal: Signal<Option<ProposalRecord>>,
+    title: Signal<String>,
+    discount: Signal<String>,
+    notice: Signal<String>,
+    tone: Signal<&'static str>,
+    saving: Signal<bool>,
+) {
+    save_proposal(
+        token,
+        id,
+        serde_json::json!({ "status": status }),
+        proposal,
+        title,
+        discount,
+        notice,
+        tone,
+        saving,
+        SaveNotice::Text(match status {
+            "pending" => "Proposal marked pending.",
+            "sent" => "Proposal marked sent.",
+            "viewed" => "Proposal marked viewed.",
+            "confirmed" => "Proposal marked confirmed.",
+            _ => "Proposal updated.",
+        }),
+    );
+}
+
+fn save_proposal(
+    token: Option<String>,
+    id: String,
+    body: serde_json::Value,
+    mut proposal: Signal<Option<ProposalRecord>>,
+    mut title: Signal<String>,
+    mut discount: Signal<String>,
     mut notice: Signal<String>,
     mut tone: Signal<&'static str>,
+    mut saving: Signal<bool>,
+    saved: SaveNotice,
 ) {
-    let status_owned = status.to_owned();
-    match store.update(move |ws| ws.mark_proposal(&id, &status_owned)) {
-        Ok(()) => {
-            tone.set("ok");
-            notice.set(format!("Proposal marked {status}."));
+    let Some(token) = token else {
+        tone.set("error");
+        notice.set("Sign in to continue.".to_owned());
+        return;
+    };
+    saving.set(true);
+    spawn(async move {
+        match crate::proposals_api::patch_proposal(&token, &id, body).await {
+            Ok(row) => {
+                let message = match saved {
+                    SaveNotice::Silent => String::new(),
+                    SaveNotice::Text(text) => text.to_owned(),
+                    SaveNotice::Approved => {
+                        if row.approvals_done >= row.approvals_needed {
+                            "Approved.".to_owned()
+                        } else {
+                            "First approval recorded. A second approval is required because of the price or discount.".to_owned()
+                        }
+                    }
+                };
+                title.set(row.title.clone());
+                discount.set(row.discount_pct.to_string());
+                proposal.set(Some(row));
+                if message.is_empty() {
+                    notice.set(String::new());
+                } else {
+                    tone.set("ok");
+                    notice.set(message);
+                }
+            }
+            Err(err) => {
+                tone.set("error");
+                notice.set(err.message);
+            }
         }
-        Err(err) => {
-            tone.set("error");
-            notice.set(err);
-        }
-    }
+        saving.set(false);
+    });
 }

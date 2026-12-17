@@ -1786,12 +1786,17 @@ dependencies = [
  "gloo-timers",
  "js-sys",
  "reqwest",
+<<<<<<< Updated upstream
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "shared",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+=======
+ "serde_json",
+ "shared",
+>>>>>>> Stashed changes
  "web-sys",
 ]
 
@@ -3851,6 +3856,7 @@ name = "shared"
 version = "0.1.0"
 
 [[package]]
+<<<<<<< Updated upstream
 name = "shared_kernel"
 version = "0.1.0"
 dependencies = [
@@ -3860,6 +3866,8 @@ dependencies = [
 ]
 
 [[package]]
+=======
+>>>>>>> Stashed changes
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

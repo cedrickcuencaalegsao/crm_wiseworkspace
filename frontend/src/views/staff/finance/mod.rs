@@ -4,6 +4,8 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, RecordTable, TableRow};
+use crate::finance_api::{InvoiceRecord, PaymentRecord};
+use crate::hooks::use_auth::use_auth;
 use crate::state::{
     contract_label, format_money, parse_money, use_workspace, CONTRACT_KINDS, CURRENCIES,
 };
@@ -58,57 +60,79 @@ pub fn FinanceClients() -> Element {
 
 #[component]
 pub fn FinancePayments() -> Element {
-    let store = use_workspace();
-    let ws = store.snapshot();
-    let confirmed: Vec<String> = ws
-        .proposals
-        .iter()
-        .filter(|p| p.confirmed)
-        .map(|p| p.id.clone())
-        .collect();
-    let invoices: Vec<_> = ws
-        .invoices
-        .iter()
-        .filter(|i| confirmed.iter().any(|id| id == &i.proposal_id))
-        .cloned()
-        .collect();
-    let mut invoice_id = use_signal(|| invoices.first().map(|i| i.id.clone()).unwrap_or_default());
+    let auth = use_auth();
+    let mut invoices = use_signal(Vec::<InvoiceRecord>::new);
+    let mut payments = use_signal(Vec::<PaymentRecord>::new);
+    let mut invoice_id = use_signal(String::new);
     let mut amount = use_signal(|| "1000".to_owned());
     let mut note = use_signal(|| "Bank transfer".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let options: Vec<(String, String)> = invoices
+    let mut loading = use_signal(|| true);
+    let mut saving = use_signal(|| false);
+    let mut revision = use_signal(|| 0u32);
+
+    let session_token = auth.session().map(|session| session.access_token);
+    use_effect(move || {
+        let _ = revision();
+        let Some(token) = session_token.clone() else {
+            loading.set(false);
+            tone.set("error");
+            notice.set("Sign in to continue.".to_owned());
+            return;
+        };
+        spawn(async move {
+            loading.set(true);
+            match crate::finance_api::list_invoices(&token).await {
+                Ok(rows) => {
+                    let current = invoice_id.peek().clone();
+                    if !payable(&rows).iter().any(|row| row.id == current) {
+                        if let Some(first) = payable(&rows).first() {
+                            invoice_id.set(first.id.clone());
+                        }
+                    }
+                    invoices.set(rows);
+                }
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            match crate::finance_api::list_payments(&token).await {
+                Ok(rows) => payments.set(rows),
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            loading.set(false);
+        });
+    });
+
+    let options: Vec<(String, String)> = payable(&invoices())
         .iter()
-        .map(|i| {
+        .map(|invoice| {
             (
-                i.id.clone(),
+                invoice.id.clone(),
                 format!(
                     "{} · {} · due {}",
-                    ws.client_name(&i.client_id),
-                    i.id,
-                    format_money(i.total - i.paid, &i.currency)
+                    invoice.client_name,
+                    invoice.invoice_no,
+                    format_money(invoice.outstanding_minor, &invoice.currency)
                 ),
             )
         })
         .collect();
-    let rows: Vec<TableRow> = ws
-        .payments
+    let rows: Vec<TableRow> = payments()
         .iter()
-        .filter(|p| {
-            ws.invoices
-                .iter()
-                .find(|i| i.id == p.invoice_id)
-                .map(|i| confirmed.iter().any(|id| id == &i.proposal_id))
-                .unwrap_or(false)
-        })
-        .map(|p| TableRow {
-            id: p.id.clone(),
+        .map(|payment| TableRow {
+            id: payment.id.clone(),
             cells: vec![
-                Cell::text(ws.client_name(&p.client_id)),
-                Cell::text(format_money(p.amount, &p.currency)),
-                Cell::badge(p.kind.clone()),
-                Cell::text(p.at.clone()),
-                Cell::text(p.note.clone()),
+                Cell::text(payment.client_name.clone()),
+                Cell::text(format_money(payment.amount_minor, &payment.currency)),
+                Cell::badge(payment.kind.clone()),
+                Cell::text(payment.at.clone()),
+                Cell::text(payment.note.clone()),
             ],
         })
         .collect();
@@ -125,7 +149,9 @@ pub fn FinancePayments() -> Element {
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            if options.is_empty() {
+            if loading() && invoices().is_empty() {
+                p { class: "page-sub", "Loading payments." }
+            } else if options.is_empty() {
                 p { class: "page-sub", "No confirmed proposals have an invoice yet." }
             } else {
                 div { class: "card",
@@ -135,25 +161,53 @@ pub fn FinancePayments() -> Element {
                         TextField { label: "Note".to_owned(), value: note(), on_input: move |v| note.set(v) }
                     }
                     PrimaryButton {
+                        disabled: saving(),
                         onclick: move |_| {
                             let Some(value) = parse_money(&amount()) else {
                                 tone.set("error");
                                 notice.set("Enter an amount.".to_owned());
                                 return;
                             };
-                            match store.update(|ws| ws.record_payment(&invoice_id(), value, &note())) {
-                                Ok(()) => { tone.set("ok"); notice.set("Payment recorded.".to_owned()); }
-                                Err(err) => { tone.set("error"); notice.set(err); }
-                            }
+                            let Some(token) = auth.session().map(|session| session.access_token) else {
+                                tone.set("error");
+                                notice.set("Sign in to continue.".to_owned());
+                                return;
+                            };
+                            let reference = note().trim().to_owned();
+                            let body = serde_json::json!({
+                                "invoice_id": invoice_id(),
+                                "amount_minor": value,
+                                "method": "bank_transfer",
+                                "reference_no": if reference.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(reference) },
+                            });
+                            saving.set(true);
+                            spawn(async move {
+                                match crate::finance_api::record_payment(&token, body).await {
+                                    Ok(()) => {
+                                        tone.set("ok");
+                                        notice.set("Payment recorded.".to_owned());
+                                        let next = revision.peek().saturating_add(1);
+                                        revision.set(next);
+                                    }
+                                    Err(err) => {
+                                        tone.set("error");
+                                        notice.set(err.message);
+                                    }
+                                }
+                                saving.set(false);
+                            });
                         },
                         "Record payment"
                     }
                 }
             }
-            RecordTable {
-                columns: vec!["Client".into(), "Amount".into(), "Kind".into(), "Date".into(), "Note".into()],
-                rows,
-                on_open: move |_| {},
+            if !(loading() && payments().is_empty()) {
+                RecordTable {
+                    columns: vec!["Client".into(), "Amount".into(), "Kind".into(), "Date".into(), "Note".into()],
+                    rows,
+                    empty: "No payments yet.".to_owned(),
+                    on_open: move |_| {},
+                }
             }
         }
     }
@@ -217,47 +271,82 @@ pub fn FinanceContracts() -> Element {
 
 #[component]
 pub fn FinanceInvoices() -> Element {
-    let store = use_workspace();
-    let ws = store.snapshot();
-    let mut invoice_id = use_signal(|| {
-        ws.invoices
-            .first()
-            .map(|i| i.id.clone())
-            .unwrap_or_default()
-    });
+    let auth = use_auth();
+    let mut invoices = use_signal(Vec::<InvoiceRecord>::new);
+    let mut payments = use_signal(Vec::<PaymentRecord>::new);
+    let mut invoice_id = use_signal(String::new);
     let mut amount = use_signal(|| "500".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let options: Vec<(String, String)> = ws
-        .invoices
+    let mut loading = use_signal(|| true);
+    let mut saving = use_signal(|| false);
+    let mut revision = use_signal(|| 0u32);
+
+    let session_token = auth.session().map(|session| session.access_token);
+    use_effect(move || {
+        let _ = revision();
+        let Some(token) = session_token.clone() else {
+            loading.set(false);
+            tone.set("error");
+            notice.set("Sign in to continue.".to_owned());
+            return;
+        };
+        spawn(async move {
+            loading.set(true);
+            match crate::finance_api::list_invoices(&token).await {
+                Ok(rows) => {
+                    let current = invoice_id.peek().clone();
+                    if !rows.iter().any(|row| row.id == current) {
+                        if let Some(first) = rows.first() {
+                            invoice_id.set(first.id.clone());
+                        }
+                    }
+                    invoices.set(rows);
+                }
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            match crate::finance_api::list_payments(&token).await {
+                Ok(rows) => payments.set(rows),
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            loading.set(false);
+        });
+    });
+
+    let options: Vec<(String, String)> = invoices()
         .iter()
-        .map(|i| {
+        .map(|invoice| {
             (
-                i.id.clone(),
+                invoice.id.clone(),
                 format!(
                     "{} · {} {}",
-                    ws.client_name(&i.client_id),
-                    i.currency,
-                    i.status
+                    invoice.client_name,
+                    invoice.currency,
+                    invoice_badge(&invoice.status)
                 ),
             )
         })
         .collect();
-    let rows: Vec<TableRow> = ws
-        .invoices
+    let rows: Vec<TableRow> = invoices()
         .iter()
-        .map(|i| TableRow {
-            id: i.id.clone(),
+        .map(|invoice| TableRow {
+            id: invoice.id.clone(),
             cells: vec![
-                Cell::text(ws.client_name(&i.client_id)),
-                Cell::text(i.currency.clone()),
-                Cell::text(format_money(i.total, &i.currency)),
-                Cell::text(format_money(i.paid, &i.currency)),
-                Cell::badge(i.status.clone()),
-                Cell::text(if i.stripe == "none" {
+                Cell::text(invoice.client_name.clone()),
+                Cell::text(invoice.currency.clone()),
+                Cell::text(format_money(invoice.total_minor, &invoice.currency)),
+                Cell::text(format_money(invoice.paid_minor, &invoice.currency)),
+                Cell::badge(invoice_badge(&invoice.status)),
+                Cell::text(if invoice.stripe == "none" {
                     "—".into()
                 } else {
-                    i.stripe.clone()
+                    invoice.stripe.clone()
                 }),
             ],
         })
@@ -273,74 +362,242 @@ pub fn FinanceInvoices() -> Element {
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            div { class: "card",
-                div { class: "portal-form",
-                    SelectField { label: "Invoice".to_owned(), value: invoice_id(), options, on_input: move |v| invoice_id.set(v) }
-                    TextField { label: "Amount".to_owned(), value: amount(), on_input: move |v| amount.set(v) }
-                }
-                div { class: "portal-inline",
-                    SecondaryButton {
-                        onclick: move |_| {
-                            let Some(value) = parse_money(&amount()) else { tone.set("error"); notice.set("Enter an amount.".into()); return; };
-                            match store.update(|ws| ws.record_payment(&invoice_id(), value, "Partial payment")) {
-                                Ok(()) => { tone.set("ok"); notice.set("Partial payment recorded.".into()); }
-                                Err(err) => { tone.set("error"); notice.set(err); }
-                            }
-                        },
-                        "Partial payment"
+            if loading() && invoices().is_empty() {
+                p { class: "page-sub", "Loading invoices." }
+            } else if options.is_empty() {
+                p { class: "page-sub", "No invoices yet." }
+            } else {
+                div { class: "card",
+                    div { class: "portal-form",
+                        SelectField { label: "Invoice".to_owned(), value: invoice_id(), options, on_input: move |v| invoice_id.set(v) }
+                        TextField { label: "Amount".to_owned(), value: amount(), on_input: move |v| amount.set(v) }
                     }
-                    SecondaryButton {
-                        onclick: move |_| {
-                            let Some(value) = parse_money(&amount()) else { tone.set("error"); notice.set("Enter an amount.".into()); return; };
-                            match store.update(|ws| ws.refund_payment(&invoice_id(), value, "Refund")) {
-                                Ok(()) => { tone.set("ok"); notice.set("Refund recorded.".into()); }
-                                Err(err) => { tone.set("error"); notice.set(err); }
-                            }
-                        },
-                        "Refund"
-                    }
-                    SecondaryButton {
-                        onclick: move |_| {
-                            let id = invoice_id();
-                            store.update(move |ws| {
-                                if let Some(row) = ws.invoices.iter_mut().find(|i| i.id == id) {
-                                    row.reminder = format!("Reminder sent {}", crate::state::TODAY);
+                    div { class: "portal-inline",
+                        SecondaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let Some(value) = parse_money(&amount()) else { tone.set("error"); notice.set("Enter an amount.".into()); return; };
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".into());
+                                    return;
+                                };
+                                let body = serde_json::json!({
+                                    "invoice_id": invoice_id(),
+                                    "amount_minor": value,
+                                    "method": "other",
+                                    "reference_no": "Partial payment",
+                                });
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::finance_api::record_payment(&token, body).await {
+                                        Ok(()) => {
+                                            tone.set("ok");
+                                            notice.set("Partial payment recorded.".into());
+                                            let next = revision.peek().saturating_add(1);
+                                        revision.set(next);
+                                        }
+                                        Err(err) => {
+                                            tone.set("error");
+                                            notice.set(err.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            "Partial payment"
+                        }
+                        SecondaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let Some(value) = parse_money(&amount()) else { tone.set("error"); notice.set("Enter an amount.".into()); return; };
+                                let selected = invoice_id();
+                                let Some(payment) = payments().iter().find(|payment| {
+                                    payment.kind == "payment"
+                                        && payment.invoice_id.as_deref() == Some(selected.as_str())
+                                        && matches!(payment.status.as_str(), "succeeded" | "partially_refunded")
+                                }).cloned() else {
+                                    tone.set("error");
+                                    notice.set("This invoice has no payment to refund.".into());
+                                    return;
+                                };
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".into());
+                                    return;
+                                };
+                                let body = serde_json::json!({
+                                    "amount_minor": value,
+                                    "reason": "Refund",
+                                });
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::finance_api::refund_payment(&token, &payment.payment_id, body).await {
+                                        Ok(()) => {
+                                            tone.set("ok");
+                                            notice.set("Refund recorded.".into());
+                                            let next = revision.peek().saturating_add(1);
+                                        revision.set(next);
+                                        }
+                                        Err(err) => {
+                                            tone.set("error");
+                                            notice.set(err.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            "Refund"
+                        }
+                        SecondaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".into());
+                                    return;
+                                };
+                                let id = invoice_id();
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::finance_api::remind_invoice(&token, &id).await {
+                                        Ok(()) => {
+                                            tone.set("ok");
+                                            notice.set("Reminder sent.".into());
+                                        }
+                                        Err(err) => {
+                                            tone.set("error");
+                                            notice.set(err.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            "Send reminder"
+                        }
+                        PrimaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let selected = invoice_id();
+                                let Some(invoice) = invoices().iter().find(|invoice| invoice.id == selected).cloned() else {
+                                    tone.set("error");
+                                    notice.set("Invoice not found.".into());
+                                    return;
+                                };
+                                if invoice.outstanding_minor <= 0 {
+                                    tone.set("ok");
+                                    notice.set("This invoice is already paid.".into());
+                                    return;
                                 }
-                                ws.notify("Payment reminder", &format!("Reminder sent for {id}"));
-                                ws.audit("changed", &format!("reminder {id}"));
-                            });
-                            tone.set("ok");
-                            notice.set("Reminder sent.".into());
-                        },
-                        "Send reminder"
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".into());
+                                    return;
+                                };
+                                let body = serde_json::json!({
+                                    "invoice_id": invoice.id,
+                                    "amount_minor": invoice.outstanding_minor,
+                                    "method": "stripe",
+                                    "status": "succeeded",
+                                    "reference_no": "Stripe checkout",
+                                });
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::finance_api::record_payment(&token, body).await {
+                                        Ok(()) => {
+                                            tone.set("ok");
+                                            notice.set("Stripe marked this invoice paid. No card was charged.".into());
+                                            let next = revision.peek().saturating_add(1);
+                                        revision.set(next);
+                                        }
+                                        Err(err) => {
+                                            tone.set("error");
+                                            notice.set(err.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            "Stripe success"
+                        }
+                        SecondaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let selected = invoice_id();
+                                let Some(invoice) = invoices().iter().find(|invoice| invoice.id == selected).cloned() else {
+                                    tone.set("error");
+                                    notice.set("Invoice not found.".into());
+                                    return;
+                                };
+                                if invoice.outstanding_minor <= 0 {
+                                    tone.set("warn");
+                                    notice.set("Stripe marked this invoice failed. No card was charged.".into());
+                                    return;
+                                }
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".into());
+                                    return;
+                                };
+                                let body = serde_json::json!({
+                                    "invoice_id": invoice.id,
+                                    "amount_minor": invoice.outstanding_minor,
+                                    "method": "stripe",
+                                    "status": "failed",
+                                    "reference_no": "Stripe failed",
+                                });
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::finance_api::record_payment(&token, body).await {
+                                        Ok(()) => {
+                                            tone.set("warn");
+                                            notice.set("Stripe marked this invoice failed. No card was charged.".into());
+                                            let next = revision.peek().saturating_add(1);
+                                        revision.set(next);
+                                        }
+                                        Err(err) => {
+                                            tone.set("error");
+                                            notice.set(err.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            "Stripe failed"
+                        }
                     }
-                    PrimaryButton {
-                        onclick: move |_| {
-                            match store.update(|ws| ws.stripe_checkout(&invoice_id(), true)) {
-                                Ok(msg) => { tone.set("ok"); notice.set(msg); }
-                                Err(err) => { tone.set("error"); notice.set(err); }
-                            }
-                        },
-                        "Stripe success"
-                    }
-                    SecondaryButton {
-                        onclick: move |_| {
-                            match store.update(|ws| ws.stripe_checkout(&invoice_id(), false)) {
-                                Ok(msg) => { tone.set("warn"); notice.set(msg); }
-                                Err(err) => { tone.set("error"); notice.set(err); }
-                            }
-                        },
-                        "Stripe failed"
-                    }
+                    p { class: "page-sub", "Stripe here is a local stand-in. No card number is collected or charged." }
                 }
-                p { class: "page-sub", "Stripe here is a local stand-in. No card number is collected or charged." }
             }
-            RecordTable {
-                columns: vec!["Client".into(), "Currency".into(), "Total".into(), "Paid".into(), "Status".into(), "Stripe".into()],
-                rows,
-                on_open: move |id: String| invoice_id.set(id),
+            if !(loading() && invoices().is_empty()) {
+                RecordTable {
+                    columns: vec!["Client".into(), "Currency".into(), "Total".into(), "Paid".into(), "Status".into(), "Stripe".into()],
+                    rows,
+                    empty: "No invoices yet.".to_owned(),
+                    on_open: move |id: String| invoice_id.set(id),
+                }
             }
         }
+    }
+}
+
+fn payable(invoices: &[InvoiceRecord]) -> Vec<InvoiceRecord> {
+    invoices
+        .iter()
+        .filter(|invoice| {
+            invoice.outstanding_minor > 0
+                && matches!(invoice.status.as_str(), "issued" | "partially_paid")
+        })
+        .cloned()
+        .collect()
+}
+
+fn invoice_badge(status: &str) -> String {
+    match status {
+        "issued" => "open".to_owned(),
+        "partially_paid" => "partial".to_owned(),
+        "void" => "refunded".to_owned(),
+        other => other.to_owned(),
     }
 }
 

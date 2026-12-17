@@ -171,6 +171,7 @@ logs:
 	$(COMPOSE) $(ALL_PROFILES) logs -f
 
 ps:
+<<<<<<< Updated upstream
 	$(COMPOSE) $(ALL_PROFILES) ps
 
 # ---------- cleanup ----------
@@ -211,6 +212,16 @@ seed: migrate
 	APP_CONFIG=config.local.toml cargo run -p backend --bin seed
 
 local-config: check-config
+=======
+	$(COMPOSE) ps
+# ---------- local (no Docker for api/frontend) ----------
+LOCAL_COMPOSE = CONFIG_FILE=../config.local.toml docker compose -p crm-local -f infra/docker-compose.yaml -f infra/docker-compose.local.yaml
+
+.PHONY: local-config local-infra api-local web-local run-local local-down
+
+local-config:
+	@test -f config.toml || (echo "config.toml is missing" && exit 1)
+>>>>>>> Stashed changes
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")
 
 local-infra: local-config
@@ -220,6 +231,7 @@ api-local: local-config
 	APP_CONFIG=config.local.toml INSTANCE_NAME=local RUST_LOG=info cargo run -p backend --bin api
 
 web-local:
+<<<<<<< Updated upstream
 	cd frontend && $(DX) serve --platform web --port 8081
 
 run-local: local-infra
@@ -227,10 +239,19 @@ run-local: local-infra
 	@trap 'kill 0' INT TERM EXIT; \
 	    APP_CONFIG=config.local.toml INSTANCE_NAME=local RUST_LOG=info cargo run -p backend --bin api & \
 	    (cd frontend && $(DX) serve --platform web --port 8081) & \
+=======
+	cd frontend && dx serve --platform web --port 8081
+
+run-local: local-infra
+	@echo "API: http://localhost:3000  |  App: http://localhost:8081  |  Ctrl+C stops both"
+	@APP_CONFIG=config.local.toml INSTANCE_NAME=local RUST_LOG=info cargo run -p backend --bin api & \
+	    (cd frontend && dx serve --platform web --port 8081) & \
+>>>>>>> Stashed changes
 	    wait
 
 local-down:
 	$(LOCAL_COMPOSE) down
+<<<<<<< Updated upstream
 
 # ---------- icons (Lucide) ----------
 ICONS_DIR  := frontend/assets/icons
@@ -264,3 +285,5 @@ add-icon:
 	        echo "✓ Added $$file  →  icons::$$const"; \
 	    fi; \
 	done
+=======
+>>>>>>> Stashed changes

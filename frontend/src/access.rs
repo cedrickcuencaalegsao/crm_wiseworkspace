@@ -84,7 +84,7 @@ impl Access {
                     access.sales_manager = true;
                 }
                 "case_officer" => access.sales = true,
-                "accountant" => access.finance = true,
+                "accountant" | "accounting_manager" => access.finance = true,
                 "documentation_officer" => access.documentation = true,
                 _ => {}
             }
@@ -127,7 +127,8 @@ impl Access {
             | Route::MarketingEvents {}
             | Route::MarketingEvent { .. }
             | Route::MarketingFsw {}
-            | Route::MarketingForms {} => self.marketing,
+            | Route::MarketingForms {}
+            | Route::MarketingWalkIn {} => self.marketing,
             Route::SalesDashboard {}
             | Route::SalesLeads {}
             | Route::SalesLead { .. }
@@ -178,7 +179,7 @@ fn home_for(session: &crate::hooks::use_auth::Session) -> Home {
         match assignment.role.as_str() {
             "marketing_officer" | "marketing_manager" => return Home::Marketing,
             "sales_manager" | "case_officer" => return Home::Sales,
-            "accountant" => return Home::Finance,
+            "accountant" | "accounting_manager" => return Home::Finance,
             "documentation_officer" => return Home::Documentation,
             _ => {}
         }

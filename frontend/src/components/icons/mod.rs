@@ -57,3 +57,4 @@ pub const LOG_OUT: &str = include_str!("../../../assets/icons/log-out.svg");
 pub const PLUS: &str = include_str!("../../../assets/icons/plus.svg");
 pub const SHEET: &str = include_str!("../../../assets/icons/sheet.svg");
 pub const FILE_SPREADSHEET: &str = include_str!("../../../assets/icons/file-spreadsheet.svg");
+pub const PERSON_WALKING: &str = include_str!("../../../assets/icons/person-walking.svg");

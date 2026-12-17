@@ -108,6 +108,50 @@ pub struct LeadRecord {
     /// Present on create. Names the officer, or says nobody was available.
     #[serde(default)]
     pub assignment_note: String,
+    #[serde(default)]
+    pub partner_name: String,
+    #[serde(default)]
+    pub partner_kind: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct PartnerOption {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    #[serde(default)]
+    pub city: String,
+}
+
+pub async fn fetch_partners(
+    token: &str,
+    kind: &str,
+    query: &str,
+) -> Result<Vec<PartnerOption>, ApiFailure> {
+    read_json(
+        reqwest::Method::GET,
+        token,
+        &format!(
+            "/api/partners?kind={}&q={}",
+            urlencoding_piece(kind),
+            urlencoding_piece(query)
+        ),
+        None,
+    )
+    .await
+}
+
+fn urlencoding_piece(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -217,6 +261,7 @@ pub const SOURCES: &[&str] = &[
     "TikTok",
     "Partner school",
     "Seminar",
+    "Event Registration",
 ];
 
 const BOARD_QUERY: &str = "query { leadBoard { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdByName createdOn } }";
@@ -388,6 +433,75 @@ pub async fn create_lead(token: &str, body: serde_json::Value) -> Result<LeadRec
     send(reqwest::Method::POST, token, "/api/leads", Some(body)).await
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct MarketingEventRow {
+    pub id: String,
+    pub name: String,
+    pub venue: String,
+    pub starts_on: String,
+    pub registrations: i64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct EventRegistrant {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct MarketingEventDetail {
+    pub id: String,
+    pub name: String,
+    pub venue: String,
+    pub starts_on: String,
+    pub registrants: Vec<EventRegistrant>,
+}
+
+pub async fn fetch_marketing_events(token: &str) -> Result<Vec<MarketingEventRow>, ApiFailure> {
+    read_json(reqwest::Method::GET, token, "/api/marketing-events", None).await
+}
+
+pub async fn create_marketing_event(
+    token: &str,
+    body: serde_json::Value,
+) -> Result<MarketingEventRow, ApiFailure> {
+    read_json(
+        reqwest::Method::POST,
+        token,
+        "/api/marketing-events",
+        Some(body),
+    )
+    .await
+}
+
+pub async fn fetch_marketing_event(
+    token: &str,
+    id: &str,
+) -> Result<MarketingEventDetail, ApiFailure> {
+    read_json(
+        reqwest::Method::GET,
+        token,
+        &format!("/api/marketing-events/{id}"),
+        None,
+    )
+    .await
+}
+
+pub async fn register_for_event(
+    token: &str,
+    id: &str,
+    body: serde_json::Value,
+) -> Result<LeadRecord, ApiFailure> {
+    read_json(
+        reqwest::Method::POST,
+        token,
+        &format!("/api/marketing-events/{id}/registrations"),
+        Some(body),
+    )
+    .await
+}
+
 pub async fn get_lead(token: &str, id: &str) -> Result<LeadRecord, ApiFailure> {
     send(
         reqwest::Method::GET,
@@ -521,6 +635,30 @@ pub async fn delete_lead(token: &str, id: &str) -> Result<(), ApiFailure> {
         return Ok(());
     }
     Err(failure_from(response).await)
+}
+
+async fn read_json<T: serde::de::DeserializeOwned>(
+    method: reqwest::Method,
+    token: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<T, ApiFailure> {
+    let request = reqwest::Client::new()
+        .request(method, crate::api_url(path))
+        .bearer_auth(token);
+    let request = if let Some(body) = body {
+        request.json(&body)
+    } else {
+        request
+    };
+    let response = request.send().await.map_err(|_| unreachable_failure())?;
+    if !response.status().is_success() {
+        return Err(failure_from(response).await);
+    }
+    response.json().await.map_err(|_| ApiFailure {
+        status: 500,
+        message: "The response could not be read.".to_owned(),
+    })
 }
 
 async fn send(
