@@ -208,7 +208,7 @@ migrate-refresh: local-infra
 	$(MAKE) --no-print-directory migrate
 
 seed: migrate
-	APP_CONFIG=config.local.toml cargo run -p backend --bin seed
+	APP_CONFIG=config.local.toml ALLOW_DESTRUCTIVE_DEV_SEED=1 cargo run -p backend --bin seed
 
 local-config: check-config
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")

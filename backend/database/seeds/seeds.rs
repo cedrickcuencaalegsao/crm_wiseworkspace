@@ -326,8 +326,10 @@ async fn seed_client_activity(conn: &mut PgConnection) -> Result<(), Box<dyn Err
 
 async fn seed_leads_activity(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
     step(conn, "lead comments and assignments", LEAD_FOLLOWUP).await?;
+    step(conn, "lead engagements", LEAD_ENGAGEMENTS).await?;
     step(conn, "event registrations", REGISTRATIONS).await?;
-    step(conn, "lead schedules", SCHEDULES).await
+    step(conn, "lead schedules", SCHEDULES).await?;
+    step(conn, "staff absences", STAFF_ABSENCES).await
 }
 
 async fn seed_proposals(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
@@ -1059,6 +1061,28 @@ SELECT id, assigned_to, 'Initial assignment', assigned_to, created_at
 FROM leads
 WHERE assigned_to IS NOT NULL
   AND lead_no <= 'LD-2026-0005000'
+"#;
+
+const LEAD_ENGAGEMENTS: &str = r#"
+INSERT INTO lead_engagements (lead_id, staff_id, kind, summary, occurred_at)
+SELECT id, assigned_to,
+       (ARRAY['call','meeting','email','chat','visit','other'])[1 + ((substring(lead_no FROM '([0-9]+)$'))::int % 6)],
+       'Follow-up with the lead.',
+       created_at + INTERVAL '1 day'
+FROM leads
+WHERE assigned_to IS NOT NULL
+  AND lead_no <= 'LD-2026-0005000'
+"#;
+
+const STAFF_ABSENCES: &str = r#"
+INSERT INTO staff_absences (staff_id, absent_on, created_by)
+SELECT s.id,
+       DATE '2026-11-02' + (row_number() OVER (ORDER BY s.id))::int,
+       (SELECT id FROM staff_users ORDER BY email LIMIT 1)
+FROM staff_users s
+ORDER BY s.id
+LIMIT 5
+ON CONFLICT (staff_id, absent_on) DO NOTHING
 "#;
 
 const REGISTRATIONS: &str = r#"

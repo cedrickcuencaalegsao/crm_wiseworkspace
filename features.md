@@ -2,12 +2,16 @@
 
 > Feature inventory for the Wise CRM rebuild, organized by who uses it: **Client, Marketing, Sales, Documentation, Admin, Dev**. It merges parity with the existing PHP Wise CRM, the CEO's reference CRM (Mirailit "Education Agency CRM" demo), and decisions made on the project so far.
 
-**Status:** Proposal. Nothing here is implemented yet.
+**Status:** Checked against the code at commit d1264d8. Of 99 features, 17 are implemented, 60 are partial and 22 are not implemented. See the Status column in each feature table.
 
 **Legend**
 
 - **Source:** `P` = parity with existing Wise CRM, `R` = CEO reference demo, `G` = gap versus popular CRMs, `D` = project decision
 - **Priority:** `H` = release 1 (parity and core journey), `M` = soon after, `L` = later
+- **Migrations:** database tables and columns the feature needs. `Done` = all exist, `Partial` = only some exist, `Missing` = none exist, `N/A` = the feature needs no database changes
+- **Frontend:** the screens for the feature. `Done` = the UI implements it with real data, `Partial` = the UI exists but uses sample data or misses parts, `Missing` = no UI, `N/A` = no UI is needed
+- **Backend:** the API endpoints and server logic for the feature. `Done` = implemented, `Partial` = only some parts, `Missing` = none, `N/A` = no backend is needed
+- **Status:** overall state of the feature. `Implemented` = working end to end, `Partial` = some parts work, `Not implemented` = not built yet
 
 ## Contents
 
@@ -42,21 +46,21 @@ Staff may belong to several departments and then see the combined menu and dashb
 
 Mobile-friendly portal, separate login, multi-language.
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| C.1 | Journey dashboard: current stage and clear "what to do next" | R | H |
-| C.2 | Notifications and updates | P, R | H |
-| C.3 | Upload documents with a tap; see rejection reason; re-upload | R | H |
-| C.4 | Follow applications live (draft, offer, enrollment) | R | H |
-| C.5 | Follow visa progress | R | H |
-| C.6 | View payments, invoices and receipts | R | H |
-| C.7 | Proposal and contract lookup and confirmation | P | H |
-| C.8 | Profile with engagement, payment, document, proposal and contract history | P | H |
-| C.9 | Chat with consultant | R | M |
-| C.10 | Comment on proposals, request revisions; payment status in own currency | G | M |
-| C.11 | Pay online from anywhere in the world through Stripe | D | M |
-| C.12 | E-signature for contracts | G | M |
-| C.13 | Portal language selection, regional date and phone formats | G | M |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| C.1 | Journey dashboard: current stage and clear "what to do next" | R | H | Done | Partial | Missing | Partial |
+| C.2 | Notifications and updates | P, R | H | Done | Partial | Partial | Partial |
+| C.3 | Upload documents with a tap; see rejection reason; re-upload | R | H | Partial | Partial | Missing | Partial |
+| C.4 | Follow applications live (draft, offer, enrollment) | R | H | Partial | Missing | Missing | Not implemented |
+| C.5 | Follow visa progress | R | H | Partial | Missing | Missing | Not implemented |
+| C.6 | View payments, invoices and receipts | R | H | Done | Partial | Partial | Partial |
+| C.7 | Proposal and contract lookup and confirmation | P | H | Done | Partial | Partial | Partial |
+| C.8 | Profile with engagement, payment, document, proposal and contract history | P | H | Done | Partial | Missing | Partial |
+| C.9 | Chat with consultant | R | M | Done | Partial | Missing | Partial |
+| C.10 | Comment on proposals, request revisions; payment status in own currency | G | M | Done | Partial | Partial | Partial |
+| C.11 | Pay online from anywhere in the world through Stripe | D | M | Done | Partial | Partial | Partial |
+| C.12 | E-signature for contracts | G | M | Done | Partial | Missing | Partial |
+| C.13 | Portal language selection, regional date and phone formats | G | M | Partial | Partial | Missing | Partial |
 
 ```mermaid
 flowchart TD
@@ -77,19 +81,19 @@ flowchart TD
 
 ## 3. Marketing
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| M.1 | Marketing dashboard and notifications; new leads by source | P, R | H |
-| M.2 | Lead add, update, view; comments and notes | P | H |
-| M.3 | Lead assignment to case officer schedules | P | H |
-| M.4 | Lead reassignment with full history | P | H |
-| M.5 | Event management and lead registration | P | H |
-| M.6 | FSW leads management | P | H |
-| M.7 | **Kanban leads pipeline:** source, study plans, next follow-up on each card; drag to move stage (drag and drop built in Rust, no JavaScript) | R, G, D | H |
-| M.8 | Free counseling web form on the public website that creates leads | R, G | H |
-| M.9 | Walk-in registration form laid out like the paper form; printable | R | H |
-| M.10 | Duplicate detection; lead import/export | G | M |
-| M.11 | Facebook lead forms | R | L |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| M.1 | Marketing dashboard and notifications; new leads by source | P, R | H | Done | Done | Done | Implemented |
+| M.2 | Lead add, update, view; comments and notes | P | H | Done | Done | Done | Implemented |
+| M.3 | Lead assignment to case officer schedules | P | H | Done | Done | Done | Implemented |
+| M.4 | Lead reassignment with full history | P | H | Done | Done | Done | Implemented |
+| M.5 | Event management and lead registration | P | H | Done | Done | Done | Implemented |
+| M.6 | FSW leads management | P | H | Done | Done | Done | Implemented |
+| M.7 | **Kanban leads pipeline:** source, study plans, next follow-up on each card; drag to move stage (drag and drop built in Rust, no JavaScript) | R, G, D | H | Done | Partial | Done | Partial |
+| M.8 | Free counseling web form on the public website that creates leads | R, G | H | Done | Partial | Done | Partial |
+| M.9 | Walk-in registration form laid out like the paper form; printable | R | H | Done | Partial | Done | Partial |
+| M.10 | Duplicate detection; lead import/export | G | M | Done | Done | Done | Implemented |
+| M.11 | Facebook lead forms | R | L | Partial | Missing | Missing | Not implemented |
 
 ```mermaid
 flowchart TD
@@ -112,47 +116,47 @@ Covers Sales Managers, Case Officers/Consultants and Finance (Accounting). Finan
 
 ### 4.1 Sales Manager and Case Officer / Consultant
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| S.1 | Sales dashboard and notifications; lead listings, assignments, engagements, Top-50 | P | H |
-| S.2 | **My Day** (consultant home): tasks, follow-ups, documents to review, unread chats; own students only | R | H |
-| S.3 | Lead scheduling, appointments, conflict detection | P, G | H |
-| S.4 | One-click **lead to client folio conversion**, keeping engagement and reassignment history | P, R | H |
-| S.5 | Searchable client list; filter by status, destination, consultant, branch; bulk reassign; Excel export | R | H |
-| S.6 | Client file in tabs: personal, academics, English scores, budget; documents, applications, visa, payments, tasks, messages | R | H |
-| S.7 | Applicant details: nationality, residence, language, time zone, destination and program | G | H |
-| S.8 | Per-client activity log | R | H |
-| S.9 | **Course finder:** match grades, English score, budget to eligible courses; one click starts an application | R | H |
-| S.10 | **Institution hub** lookup: universities, courses, fees, intakes, commission rates, entry requirements | R | H |
-| S.11 | **Applications board** (Kanban): draft, submitted, offer, enrollment; offer conditions and history | R | H |
-| S.12 | Accepted offer automatically opens a visa file | R | H |
-| S.13 | **Visa tracker:** CAS/COE, biometrics, lodgement, decision; per-country checklist; success rate | R | H |
-| S.14 | Client proposals (study programs and other services) with portal confirmation | P | H |
-| S.15 | Contracts and proposal lookup; immutable versions | P, G | H |
-| S.16 | Endorsement to Accounting and Documentation | P | H |
-| S.17 | Tasks linked to leads, clients and proposals; overdue auto-flagged | R, G | H |
-| S.18 | Calendars, reminders, time zones | G | M |
-| S.19 | Messages and direct chat (WhatsApp first, Messenger, email, SMS) in one inbox | R, G | M |
-| S.20 | Proposal builder: templates, blocks, line items, discounts, taxes, milestones, PDF | G | M |
-| S.21 | Multi-level approvals conditional on price or discount | G | M |
-| S.22 | Team and branches view: caseload and results | R | M |
-| S.23 | Family members/dependents on a folio (to confirm) | G | M |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| S.1 | Sales dashboard and notifications; lead listings, assignments, engagements, Top-50 | P | H | Done | Partial | Done | Partial |
+| S.2 | **My Day** (consultant home): tasks, follow-ups, documents to review, unread chats; own students only | R | H | Done | Missing | Missing | Not implemented |
+| S.3 | Lead scheduling, appointments, conflict detection | P, G | H | Done | Partial | Done | Partial |
+| S.4 | One-click **lead to client folio conversion**, keeping engagement and reassignment history | P, R | H | Done | Done | Done | Implemented |
+| S.5 | Searchable client list; filter by status, destination, consultant, branch; bulk reassign; Excel export | R | H | Done | Partial | Partial | Partial |
+| S.6 | Client file in tabs: personal, academics, English scores, budget; documents, applications, visa, payments, tasks, messages | R | H | Partial | Partial | Partial | Partial |
+| S.7 | Applicant details: nationality, residence, language, time zone, destination and program | G | H | Done | Partial | Partial | Partial |
+| S.8 | Per-client activity log | R | H | Done | Partial | Partial | Partial |
+| S.9 | **Course finder:** match grades, English score, budget to eligible courses; one click starts an application | R | H | Partial | Missing | Missing | Not implemented |
+| S.10 | **Institution hub** lookup: universities, courses, fees, intakes, commission rates, entry requirements | R | H | Partial | Partial | Partial | Partial |
+| S.11 | **Applications board** (Kanban): draft, submitted, offer, enrollment; offer conditions and history | R | H | Partial | Missing | Missing | Not implemented |
+| S.12 | Accepted offer automatically opens a visa file | R | H | Partial | Missing | Missing | Not implemented |
+| S.13 | **Visa tracker:** CAS/COE, biometrics, lodgement, decision; per-country checklist; success rate | R | H | Missing | Missing | Missing | Not implemented |
+| S.14 | Client proposals (study programs and other services) with portal confirmation | P | H | Done | Partial | Partial | Partial |
+| S.15 | Contracts and proposal lookup; immutable versions | P, G | H | Done | Partial | Partial | Partial |
+| S.16 | Endorsement to Accounting and Documentation | P | H | Done | Partial | Missing | Partial |
+| S.17 | Tasks linked to leads, clients and proposals; overdue auto-flagged | R, G | H | Done | Partial | Missing | Partial |
+| S.18 | Calendars, reminders, time zones | G | M | Done | Partial | Partial | Partial |
+| S.19 | Messages and direct chat (WhatsApp first, Messenger, email, SMS) in one inbox | R, G | M | Done | Partial | Missing | Partial |
+| S.20 | Proposal builder: templates, blocks, line items, discounts, taxes, milestones, PDF | G | M | Done | Partial | Partial | Partial |
+| S.21 | Multi-level approvals conditional on price or discount | G | M | Done | Done | Done | Implemented |
+| S.22 | Team and branches view: caseload and results | R | M | Done | Partial | Partial | Partial |
+| S.23 | Family members/dependents on a folio (to confirm) | G | M | Done | Missing | Missing | Not implemented |
 
 ### 4.2 Finance (Accounting)
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| S.F1 | Finance dashboard and notifications; client lookup | P | H |
-| S.F2 | Payments management for confirmed proposals | P | H |
-| S.F3 | Contracts management: initial consultation, MOA education services, MOA generic services, retainer | P | H |
-| S.F4 | Record payments by method (cash, bank transfer, local e-wallets) | R | H |
-| S.F5 | **Instant receipts**, printable and shareable | R | H |
-| S.F6 | Invoices, partial payments, refunds, payment reminders | R, G | H |
-| S.F7 | **University commission tracking:** expected, invoiced, received | R | H |
-| S.F8 | Stripe payments from clients abroad | D | M |
-| S.F9 | Multi-currency (PHP, USD, CAD, EUR, SGD) with integer minor units | G | M |
-| S.F10 | Finance reports and export | G | M |
-| S.F11 | Accounting integration | R | L |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| S.F1 | Finance dashboard and notifications; client lookup | P | H | Done | Partial | Done | Partial |
+| S.F2 | Payments management for confirmed proposals | P | H | Done | Done | Done | Implemented |
+| S.F3 | Contracts management: initial consultation, MOA education services, MOA generic services, retainer | P | H | Done | Partial | Missing | Partial |
+| S.F4 | Record payments by method (cash, bank transfer, local e-wallets) | R | H | Done | Partial | Done | Partial |
+| S.F5 | **Instant receipts**, printable and shareable | R | H | Partial | Missing | Missing | Not implemented |
+| S.F6 | Invoices, partial payments, refunds, payment reminders | R, G | H | Done | Done | Done | Implemented |
+| S.F7 | **University commission tracking:** expected, invoiced, received | R | H | Missing | Missing | Missing | Not implemented |
+| S.F8 | Stripe payments from clients abroad | D | M | Done | Partial | Partial | Partial |
+| S.F9 | Multi-currency (PHP, USD, CAD, EUR, SGD) with integer minor units | G | M | Done | Done | Done | Implemented |
+| S.F10 | Finance reports and export | G | M | Done | Partial | Partial | Partial |
+| S.F11 | Accounting integration | R | L | Missing | Missing | Missing | Not implemented |
 
 ```mermaid
 flowchart TD
@@ -178,19 +182,19 @@ flowchart TD
 
 Documentation, Processing and Admission Officers.
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| D.1 | Documentation dashboard and notifications | P | H |
-| D.2 | Client assignment to admission and processing officers | P | H |
-| D.3 | Client, proposal and contract lookups | P | H |
-| D.4 | Client notes; progress and stages | P | H |
-| D.5 | Client document management by document type | P | H |
-| D.6 | **Document checklist adapts to destination country** | R | H |
-| D.7 | View files in browser; **approve in one click or reject with a reason** shown to the client at once | R | H |
-| D.8 | **Document hub:** everything awaiting review across the agency | R | H |
-| D.9 | Application and visa checklist support | R | H |
-| D.10 | Document and permit expiry reminders (passport, permit, test results) | G | M |
-| D.11 | Strict controls on passports and IDs: field-level access, access logging, expiring downloads | G | H |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| D.1 | Documentation dashboard and notifications | P | H | Done | Done | Done | Implemented |
+| D.2 | Client assignment to admission and processing officers | P | H | Done | Partial | Missing | Partial |
+| D.3 | Client, proposal and contract lookups | P | H | Done | Partial | Partial | Partial |
+| D.4 | Client notes; progress and stages | P | H | Done | Partial | Missing | Partial |
+| D.5 | Client document management by document type | P | H | Done | Partial | Missing | Partial |
+| D.6 | **Document checklist adapts to destination country** | R | H | Partial | Missing | Missing | Not implemented |
+| D.7 | View files in browser; **approve in one click or reject with a reason** shown to the client at once | R | H | Partial | Partial | Missing | Partial |
+| D.8 | **Document hub:** everything awaiting review across the agency | R | H | Done | Partial | Missing | Partial |
+| D.9 | Application and visa checklist support | R | H | Partial | Missing | Missing | Not implemented |
+| D.10 | Document and permit expiry reminders (passport, permit, test results) | G | M | Done | Partial | Missing | Partial |
+| D.11 | Strict controls on passports and IDs: field-level access, access logging, expiring downloads | G | H | Partial | Partial | Missing | Not implemented |
 
 ```mermaid
 flowchart TD
@@ -213,24 +217,24 @@ flowchart TD
 
 Owner, Manager and administrators. Full access.
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| A.1 | **Main dashboard:** new leads, active applications, visas granted, money collected this month | R | H |
-| A.2 | **Journey funnel** (inquiry to visa) showing drop-off | R | H |
-| A.3 | Consultant leaderboard and rankings; alerts (unassigned students, documents waiting, overdue follow-ups) | R, D | H |
-| A.4 | Users, roles and departments; per-branch permissions enforced on the server; staff in multiple departments | P, G | H |
-| A.5 | MFA policy; audit log viewer (who viewed, changed, downloaded, exported) | G | H |
-| A.6 | Management of leads, clients, proposals, payments, contracts, packages and services | P | H |
-| A.7 | Masterlists: document types, stages, programs, schools, lead sources, countries | P | H |
-| A.8 | **Institution management:** universities, courses, fees, intakes, commission rates, entry requirements | R | H |
-| A.9 | Settings: document checklists per country, application stages, visa checklists, fees, branding | R | H |
-| A.10 | Complete dashboards for each department | D | H |
-| A.11 | Export dashboards to spreadsheet, Excel or PDF | D | H |
-| A.12 | Reports: lead sources, conversions, revenue, commission, proposal performance | R, G | M |
-| A.13 | Team and branches: caseload and results across branches | R | M |
-| A.14 | Bulk reassign and Excel export of clients | R | H |
-| A.15 | Archive recovery (restore soft-deleted data) | D | H |
-| A.16 | Branches and countries on every record | P | H |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| A.1 | **Main dashboard:** new leads, active applications, visas granted, money collected this month | R | H | Done | Done | Done | Implemented |
+| A.2 | **Journey funnel** (inquiry to visa) showing drop-off | R | H | Done | Done | Done | Implemented |
+| A.3 | Consultant leaderboard and rankings; alerts (unassigned students, documents waiting, overdue follow-ups) | R, D | H | Done | Done | Done | Implemented |
+| A.4 | Users, roles and departments; per-branch permissions enforced on the server; staff in multiple departments | P, G | H | Done | Partial | Partial | Partial |
+| A.5 | MFA policy; audit log viewer (who viewed, changed, downloaded, exported) | G | H | Done | Partial | Partial | Partial |
+| A.6 | Management of leads, clients, proposals, payments, contracts, packages and services | P | H | Done | Partial | Partial | Partial |
+| A.7 | Masterlists: document types, stages, programs, schools, lead sources, countries | P | H | Done | Partial | Missing | Partial |
+| A.8 | **Institution management:** universities, courses, fees, intakes, commission rates, entry requirements | R | H | Partial | Missing | Partial | Partial |
+| A.9 | Settings: document checklists per country, application stages, visa checklists, fees, branding | R | H | Partial | Partial | Missing | Not implemented |
+| A.10 | Complete dashboards for each department | D | H | Done | Done | Done | Implemented |
+| A.11 | Export dashboards to spreadsheet, Excel or PDF | D | H | N/A | Missing | Missing | Not implemented |
+| A.12 | Reports: lead sources, conversions, revenue, commission, proposal performance | R, G | M | Done | Partial | Partial | Partial |
+| A.13 | Team and branches: caseload and results across branches | R | M | Partial | Partial | Partial | Partial |
+| A.14 | Bulk reassign and Excel export of clients | R | H | Done | Missing | Missing | Not implemented |
+| A.15 | Archive recovery (restore soft-deleted data) | D | H | Done | Partial | Partial | Partial |
+| A.16 | Branches and countries on every record | P | H | Partial | Partial | Partial | Partial |
 
 ```mermaid
 flowchart TD
@@ -250,22 +254,22 @@ flowchart TD
 
 Engineering and operations. These are system features, not client-facing.
 
-| # | Feature | Source | Pri |
-|---|---|---|---|
-| V.1 | **System performance dashboard:** requests per second, queued and pending requests, error rate, success rate | D | H |
-| V.2 | **Automatic database backup every 3 hours** with a tested restore | D | H |
-| V.3 | **Soft delete to an archive database** instead of permanent deletion | D | H |
-| V.4 | Error reporting: every error emailed to the team in detail, plus SMS alert | D | H |
-| V.5 | Speed: indexed tables, 50-row paging, no full-table loads | D | H |
-| V.6 | Dashboards through **GraphQL**; PDF report export through **gRPC**; REST elsewhere | D | H |
-| V.7 | Upload pipeline: compress image, encrypt, store on company server, update database, notify uploader | D | H |
-| V.8 | Files stored on company server (S3-compatible optional); Rust image compressor (candidate crate `imgc`) | D | H |
-| V.9 | Structured logs with request IDs, health endpoints, metrics and alerts | G | H |
-| V.10 | Data migration from old Wise CRM: mapping, import scripts, reconciliation, parallel run, rollback | P | H |
-| V.11 | CI/CD with automated tests and migrations | G | H |
-| V.12 | Fix known old-system defects (slow pages, inconsistent 404 then 500 errors) | D | H |
-| V.13 | Public REST API, import/export tooling | G | L |
-| V.14 | Job queue and worker for emails, messages, reminders, PDFs | G | M |
+| # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
+|---|---|---|---|---|---|---|---|
+| V.1 | **System performance dashboard:** requests per second, queued and pending requests, error rate, success rate | D | H | Done | Partial | Partial | Partial |
+| V.2 | **Automatic database backup every 3 hours** with a tested restore | D | H | N/A | Partial | Missing | Not implemented |
+| V.3 | **Soft delete to an archive database** instead of permanent deletion | D | H | Done | Partial | Partial | Partial |
+| V.4 | Error reporting: every error emailed to the team in detail, plus SMS alert | D | H | Done | Partial | Partial | Partial |
+| V.5 | Speed: indexed tables, 50-row paging, no full-table loads | D | H | Done | Partial | Partial | Partial |
+| V.6 | Dashboards through **GraphQL**; PDF report export through **gRPC**; REST elsewhere | D | H | N/A | Done | Partial | Partial |
+| V.7 | Upload pipeline: compress image, encrypt, store on company server, update database, notify uploader | D | H | Partial | Partial | Missing | Not implemented |
+| V.8 | Files stored on company server (S3-compatible optional); Rust image compressor (candidate crate `imgc`) | D | H | Partial | Missing | Missing | Not implemented |
+| V.9 | Structured logs with request IDs, health endpoints, metrics and alerts | G | H | Partial | Partial | Partial | Partial |
+| V.10 | Data migration from old Wise CRM: mapping, import scripts, reconciliation, parallel run, rollback | P | H | Missing | Missing | Missing | Not implemented |
+| V.11 | CI/CD with automated tests and migrations | G | H | N/A | N/A | Partial | Partial |
+| V.12 | Fix known old-system defects (slow pages, inconsistent 404 then 500 errors) | D | H | N/A | Partial | Partial | Partial |
+| V.13 | Public REST API, import/export tooling | G | L | Done | Partial | Partial | Partial |
+| V.14 | Job queue and worker for emails, messages, reminders, PDFs | G | M | Done | Missing | Partial | Partial |
 
 **Technology decisions so far**
 
