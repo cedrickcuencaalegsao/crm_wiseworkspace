@@ -240,7 +240,7 @@ fn on_sales_leads(route: &Route) -> bool {
 
 /// One entry in the sidebar. A group has children; a leaf has a route.
 #[derive(Clone, PartialEq)]
-struct NavItem {
+pub(super) struct NavItem {
     id: String,
     label: String,
     icon: Option<&'static str>,
@@ -252,7 +252,7 @@ struct NavItem {
     children: Vec<NavItem>,
 }
 
-fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Route) -> NavItem {
+pub(super) fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Route) -> NavItem {
     NavItem {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -265,7 +265,7 @@ fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Route) -> NavI
     }
 }
 
-fn group(id: &str, label: &str, icon: &'static str, open: bool, children: Vec<NavItem>) -> NavItem {
+pub(super) fn group(id: &str, label: &str, icon: &'static str, open: bool, children: Vec<NavItem>) -> NavItem {
     NavItem {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -371,115 +371,16 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
     ]);
 
     if access.marketing {
-        menu.push(group(
-            "marketing",
-            "Marketing",
-            icons::MEGAPHONE,
-            false,
-            vec![
-                leaf("mkt-leads", "Leads", None, Route::MarketingLeads {}),
-                leaf("mkt-events", "Events", None, Route::MarketingEvents {}),
-                leaf("mkt-fsw", "FSW leads", None, Route::MarketingFsw {}),
-                leaf("mkt-forms", "Web forms", None, Route::MarketingForms {}),
-                leaf("mkt-walk-in", "Walk-in", None, Route::MarketingWalkIn {}),
-            ],
-        ));
+        menu.push(super::marketing::main_group());
     }
     if access.sales {
-        let mut children = vec![
-            leaf("sales-leads", "Leads", None, Route::SalesLeads {}),
-            leaf("sales-pipeline", "Pipeline", None, Route::SalesPipeline {}),
-            leaf("sales-clients", "Clients", None, Route::SalesClients {}),
-            leaf(
-                "sales-proposals",
-                "Proposals",
-                None,
-                Route::SalesProposals {},
-            ),
-            leaf(
-                "sales-appointments",
-                "Appointments",
-                None,
-                Route::SalesAppointments {},
-            ),
-            leaf(
-                "sales-followups",
-                "Follow-ups",
-                None,
-                Route::SalesFollowUps {},
-            ),
-            leaf("sales-lookups", "Lookups", None, Route::SalesLookups {}),
-        ];
-        if access.sales_manager {
-            children.push(leaf(
-                "sales-approvals",
-                "Approvals",
-                None,
-                Route::SalesApprovals {},
-            ));
-            children.push(leaf(
-                "sales-rankings",
-                "Rankings",
-                None,
-                Route::SalesRankings {},
-            ));
-        }
-        menu.push(group("sales", "Sales", icons::TRENDING_UP, false, children));
+        menu.push(super::sales::main_group(access));
     }
     if access.finance {
-        menu.push(group(
-            "finance",
-            "Finance",
-            icons::CHART_COLUMN,
-            false,
-            vec![
-                leaf(
-                    "fin-clients",
-                    "Client lookup",
-                    None,
-                    Route::FinanceClients {},
-                ),
-                leaf("fin-payments", "Payments", None, Route::FinancePayments {}),
-                leaf(
-                    "fin-contracts",
-                    "Contracts",
-                    None,
-                    Route::FinanceContracts {},
-                ),
-                leaf("fin-invoices", "Invoices", None, Route::FinanceInvoices {}),
-                leaf("fin-renewals", "Renewals", None, Route::FinanceRenewals {}),
-                leaf("fin-reports", "Revenue", None, Route::FinanceReports {}),
-            ],
-        ));
+        menu.push(super::finance::main_group());
     }
     if access.documentation {
-        menu.push(group(
-            "documentation",
-            "Documentation",
-            icons::FILE_TEXT,
-            false,
-            vec![
-                leaf(
-                    "doc-clients",
-                    "Clients",
-                    None,
-                    Route::DocumentationClients {},
-                ),
-                leaf(
-                    "doc-documents",
-                    "Documents",
-                    None,
-                    Route::DocumentationDocuments {},
-                ),
-                leaf("doc-stages", "Stages", None, Route::DocumentationStages {}),
-                leaf(
-                    "doc-reminders",
-                    "Reminders",
-                    None,
-                    Route::DocumentationReminders {},
-                ),
-            ],
-        ));
+        menu.push(super::documentation::main_group());
     }
     if access.admin {
         menu.push(group(
@@ -572,40 +473,10 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
         return None;
     }
     let from_route = match route {
-        Route::MarketingDashboard {}
-        | Route::MarketingLeads {}
-        | Route::MarketingLead { .. }
-        | Route::MarketingEvents {}
-        | Route::MarketingEvent { .. }
-        | Route::MarketingFsw {}
-        | Route::MarketingForms {}
-        | Route::MarketingWalkIn {} => Some(Department::Marketing),
-        Route::SalesDashboard {}
-        | Route::SalesLeads {}
-        | Route::SalesLead { .. }
-        | Route::SalesPipeline {}
-        | Route::SalesClients {}
-        | Route::SalesClient { .. }
-        | Route::SalesProposals {}
-        | Route::SalesProposal { .. }
-        | Route::SalesAppointments {}
-        | Route::SalesFollowUps {}
-        | Route::SalesLookups {}
-        | Route::SalesApprovals {}
-        | Route::SalesRankings {} => Some(Department::Sales),
-        Route::FinanceDashboard {}
-        | Route::FinanceClients {}
-        | Route::FinancePayments {}
-        | Route::FinanceContracts {}
-        | Route::FinanceInvoices {}
-        | Route::FinanceRenewals {}
-        | Route::FinanceReports {} => Some(Department::Finance),
-        Route::DocumentationDashboard {}
-        | Route::DocumentationClients {}
-        | Route::DocumentationClient { .. }
-        | Route::DocumentationDocuments {}
-        | Route::DocumentationStages {}
-        | Route::DocumentationReminders {} => Some(Department::Documentation),
+        _ if super::marketing::owns_route(route) => Some(Department::Marketing),
+        _ if super::sales::owns_route(route) => Some(Department::Sales),
+        _ if super::finance::owns_route(route) => Some(Department::Finance),
+        _ if super::documentation::owns_route(route) => Some(Department::Documentation),
         _ => None,
     };
     if from_route.is_some() {
@@ -668,187 +539,10 @@ fn workspace_links() -> Vec<NavItem> {
 
 fn department_links(department: Department, access: &Access) -> Vec<NavItem> {
     match department {
-        Department::Marketing => vec![
-            leaf(
-                "mkt-home",
-                "Dashboard",
-                Some(icons::LAYOUT_DASHBOARD),
-                Route::MarketingDashboard {},
-            ),
-            leaf(
-                "mkt-leads",
-                "Leads",
-                Some(icons::USERS),
-                Route::MarketingLeads {},
-            ),
-            leaf(
-                "mkt-events",
-                "Events",
-                Some(icons::CALENDAR),
-                Route::MarketingEvents {},
-            ),
-            leaf(
-                "mkt-fsw",
-                "FSW leads",
-                Some(icons::MEGAPHONE),
-                Route::MarketingFsw {},
-            ),
-            leaf(
-                "mkt-forms",
-                "Web forms",
-                Some(icons::FILE_TEXT),
-                Route::MarketingForms {},
-            ),
-            leaf(
-                "mkt-walk-in",
-                "Walk-in",
-                Some(icons::PERSON_WALKING),
-                Route::MarketingWalkIn {},
-            ),
-        ],
-        Department::Sales => {
-            let mut links = vec![
-                leaf(
-                    "sales-home",
-                    "Dashboard",
-                    Some(icons::LAYOUT_DASHBOARD),
-                    Route::SalesDashboard {},
-                ),
-                leaf(
-                    "sales-leads",
-                    "Leads",
-                    Some(icons::USERS),
-                    Route::SalesLeads {},
-                ),
-                leaf(
-                    "sales-pipeline",
-                    "Pipeline",
-                    Some(icons::TRENDING_UP),
-                    Route::SalesPipeline {},
-                ),
-                leaf(
-                    "sales-clients",
-                    "Clients",
-                    Some(icons::BRIEFCASE),
-                    Route::SalesClients {},
-                ),
-                leaf(
-                    "sales-proposals",
-                    "Proposals",
-                    Some(icons::FILE_TEXT),
-                    Route::SalesProposals {},
-                ),
-                leaf(
-                    "sales-appointments",
-                    "Appointments",
-                    Some(icons::CALENDAR),
-                    Route::SalesAppointments {},
-                ),
-                leaf(
-                    "sales-followups",
-                    "Follow-ups",
-                    Some(icons::BELL),
-                    Route::SalesFollowUps {},
-                ),
-                leaf(
-                    "sales-lookups",
-                    "Lookups",
-                    Some(icons::CHART_COLUMN),
-                    Route::SalesLookups {},
-                ),
-            ];
-            if access.sales_manager {
-                links.push(leaf(
-                    "sales-approvals",
-                    "Approvals",
-                    Some(icons::BADGE_CHECK),
-                    Route::SalesApprovals {},
-                ));
-                links.push(leaf(
-                    "sales-rankings",
-                    "Rankings",
-                    Some(icons::ACTIVITY),
-                    Route::SalesRankings {},
-                ));
-            }
-            links
-        }
-        Department::Finance => vec![
-            leaf(
-                "fin-home",
-                "Dashboard",
-                Some(icons::LAYOUT_DASHBOARD),
-                Route::FinanceDashboard {},
-            ),
-            leaf(
-                "fin-clients",
-                "Client lookup",
-                Some(icons::USERS),
-                Route::FinanceClients {},
-            ),
-            leaf(
-                "fin-payments",
-                "Payments",
-                Some(icons::CHART_COLUMN),
-                Route::FinancePayments {},
-            ),
-            leaf(
-                "fin-contracts",
-                "Contracts",
-                Some(icons::FILE_TEXT),
-                Route::FinanceContracts {},
-            ),
-            leaf(
-                "fin-invoices",
-                "Invoices",
-                Some(icons::FILE_TEXT),
-                Route::FinanceInvoices {},
-            ),
-            leaf(
-                "fin-renewals",
-                "Renewals",
-                Some(icons::CALENDAR),
-                Route::FinanceRenewals {},
-            ),
-            leaf(
-                "fin-reports",
-                "Revenue",
-                Some(icons::TRENDING_UP),
-                Route::FinanceReports {},
-            ),
-        ],
-        Department::Documentation => vec![
-            leaf(
-                "doc-home",
-                "Dashboard",
-                Some(icons::LAYOUT_DASHBOARD),
-                Route::DocumentationDashboard {},
-            ),
-            leaf(
-                "doc-clients",
-                "Clients",
-                Some(icons::USERS),
-                Route::DocumentationClients {},
-            ),
-            leaf(
-                "doc-documents",
-                "Documents",
-                Some(icons::FILE_TEXT),
-                Route::DocumentationDocuments {},
-            ),
-            leaf(
-                "doc-stages",
-                "Stages",
-                Some(icons::ACTIVITY),
-                Route::DocumentationStages {},
-            ),
-            leaf(
-                "doc-reminders",
-                "Reminders",
-                Some(icons::BELL),
-                Route::DocumentationReminders {},
-            ),
-        ],
+        Department::Marketing => super::marketing::sidebar_links(),
+        Department::Sales => super::sales::sidebar_links(access),
+        Department::Finance => super::finance::sidebar_links(),
+        Department::Documentation => super::documentation::sidebar_links(),
     }
 }
 
