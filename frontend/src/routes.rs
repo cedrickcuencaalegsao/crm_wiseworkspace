@@ -32,6 +32,9 @@ use crate::views::staff::finance::{
     FinanceClients, FinanceContracts, FinanceInvoices, FinancePayments, FinanceRenewals,
     FinanceReports,
 };
+use crate::views::staff::lead_management::{
+    LeadManagementLeads, LeadManagementRecentlyAssigned, LeadManagementRecentlyEncoded,
+};
 use crate::views::staff::marketing::{
     MarketingEvent, MarketingEvents, MarketingForms, MarketingFsw, MarketingLead, MarketingLeads,
     MarketingWalkIn,
@@ -144,6 +147,15 @@ pub enum Route {
 
         #[route("/settings/security")]
         Security {},
+
+        #[route("/lead-management/leads")]
+        LeadManagementLeads {},
+
+        #[route("/lead-management/recently-encoded")]
+        LeadManagementRecentlyEncoded {},
+
+        #[route("/lead-management/recently-assigned")]
+        LeadManagementRecentlyAssigned {},
 
         #[route("/marketing/leads")]
         MarketingLeads {},

@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
-    extract::{ConnectInfo, Path, State},
+    extract::{ConnectInfo, Path, Query, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -51,7 +51,7 @@ WHERE l.id = $1::uuid AND l.branch_id = $2::uuid
 
 pub(super) fn routes() -> Router<Arc<ApiState>> {
     Router::new()
-        .route("/", post(create))
+        .route("/", get(list).post(create))
         .route("/{id}/comments", post(add_comment))
         .route("/{id}/assignments", post(reassign))
         .route("/{id}/schedules", post(add_schedule))
@@ -282,6 +282,7 @@ pub(super) struct Caller {
     pub(super) staff_id: String,
     pub(super) branch_id: String,
     pub(super) role: String,
+    pub(super) sees_all: bool,
 }
 
 pub(super) struct Draft {
@@ -300,6 +301,372 @@ pub(super) struct Draft {
 pub(super) enum WriteError {
     Http((StatusCode, Json<ErrorBody>)),
     Unique,
+}
+
+#[derive(Deserialize)]
+struct LeadListQuery {
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    stage: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    date_from: String,
+    #[serde(default)]
+    date_to: String,
+    #[serde(default)]
+    page: Option<u32>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadListItem {
+    id: String,
+    lead_no: String,
+    first_name: String,
+    last_name: String,
+    email: String,
+    phone: String,
+    source: String,
+    stage: String,
+    status: String,
+    score: i32,
+    is_fsw: bool,
+    assigned_to: Option<String>,
+    assignee_name: String,
+    created_by_name: String,
+    assigned_by_name: String,
+    created_at: String,
+    assigned_at: String,
+    assignment_source: String,
+}
+
+#[derive(serde::Serialize)]
+struct LeadListResponse {
+    items: Vec<LeadListItem>,
+    page: u32,
+    limit: u32,
+    has_more: bool,
+}
+
+fn escape_like(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('%');
+    for ch in value.chars() {
+        match ch {
+            '%' | '_' | '\\' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push('%');
+    out
+}
+
+fn optional_filter_day(
+    raw: &str,
+    label: &str,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    calendar_day(trimmed).map_err(|_| invalid(format!("{label} must be YYYY-MM-DD.")))
+}
+
+async fn list(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<LeadListQuery>,
+) -> Result<Json<LeadListResponse>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let sort = match query.sort.trim().to_ascii_lowercase().as_str() {
+        "" | "encoded" => "encoded",
+        "assigned" => "assigned",
+        _ => {
+            return Err(invalid("Sort must be 'encoded' or 'assigned'.".to_owned()));
+        }
+    };
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let offset = i64::from(page - 1) * i64::from(limit);
+    let limit_plus_one = i64::from(limit) + 1;
+
+    let q_trimmed = query.q.trim();
+    let q_pattern = if q_trimmed.is_empty() {
+        None
+    } else {
+        Some(escape_like(q_trimmed))
+    };
+    let stage = {
+        let s = query.stage.trim();
+        if s.is_empty() || s.eq_ignore_ascii_case("all") {
+            None
+        } else {
+            Some(s.to_owned())
+        }
+    };
+    let source = {
+        let s = query.source.trim();
+        if s.is_empty() || s.eq_ignore_ascii_case("all") {
+            None
+        } else {
+            Some(s.to_owned())
+        }
+    };
+    let date_from = optional_filter_day(&query.date_from, "Start date")?;
+    let date_to = optional_filter_day(&query.date_to, "End date")?;
+
+    // Parameter slots:
+    // $1: branch_id (always)
+    // $2: sees_all (always bound; officers are limited to leads they captured or are assigned)
+    // $3: staff_id (always bound)
+    // Dynamic slots $4.. for optional filters so unused filters are omitted from SQL.
+    let mut binds: Vec<String> = Vec::new();
+    let mut build_filters = |ts_col: &str, record_binds: bool| -> String {
+        let mut clauses = Vec::new();
+        clauses.push("l.branch_id = $1::uuid".to_owned());
+        clauses.push(
+            "($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned(),
+        );
+        let mut idx = 4usize;
+        if let Some(ref pat) = q_pattern {
+            if record_binds {
+                binds.push(pat.clone());
+            }
+            clauses.push(format!(
+                "((l.first_name || ' ' || l.last_name) ILIKE ${idx} ESCAPE '\\'                  OR l.lead_no ILIKE ${idx} ESCAPE '\\'                  OR COALESCE(l.email::text, '') ILIKE ${idx} ESCAPE '\\'                  OR COALESCE(l.phone, '') ILIKE ${idx} ESCAPE '\\')"
+            ));
+            idx += 1;
+        }
+        if let Some(ref st) = stage {
+            if record_binds {
+                binds.push(st.clone());
+            }
+            clauses.push(format!(
+                "lower(COALESCE(st.name, initcap(l.status))) = lower(${idx})"
+            ));
+            idx += 1;
+        }
+        if let Some(ref src) = source {
+            if record_binds {
+                binds.push(src.clone());
+            }
+            clauses.push(format!("lower(COALESCE(src.name, '')) = lower(${idx})"));
+            idx += 1;
+        }
+        if let Some(ref df) = date_from {
+            if record_binds {
+                binds.push(df.clone());
+            }
+            clauses.push(format!(
+                "{ts_col} >= (${idx}::date::timestamp AT TIME ZONE 'Asia/Manila')"
+            ));
+            idx += 1;
+        }
+        if let Some(ref dt) = date_to {
+            if record_binds {
+                binds.push(dt.clone());
+            }
+            clauses.push(format!(
+                "{ts_col} < ((${idx}::date + 1)::timestamp AT TIME ZONE 'Asia/Manila')"
+            ));
+        }
+        clauses.join(" AND ")
+    };
+
+    let mut rows: Vec<LeadListItem> = if sort == "encoded" {
+        let where_sql = build_filters("l.created_at", true);
+        let limit_slot = 4 + binds.len();
+        let offset_slot = limit_slot + 1;
+        let sql = format!(
+            r#"
+            SELECT l.id::text AS id,
+                   l.lead_no,
+                   l.first_name,
+                   l.last_name,
+                   COALESCE(l.email::text, '') AS email,
+                   COALESCE(l.phone, '') AS phone,
+                   COALESCE(src.name, '') AS source,
+                   COALESCE(st.name, initcap(l.status)) AS stage,
+                   l.status,
+                   l.rank_score AS score,
+                   l.is_fsw,
+                   l.assigned_to::text AS assigned_to,
+                   COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                   COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+                   ''::text AS assigned_by_name,
+                   to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+                   ''::text AS assigned_at,
+                   ''::text AS assignment_source
+            FROM leads l
+            LEFT JOIN lead_sources src ON src.id = l.source_id
+            LEFT JOIN stages st ON st.id = l.stage_id
+            LEFT JOIN staff_users u ON u.id = l.assigned_to
+            LEFT JOIN staff_users creator ON creator.id = l.created_by
+            WHERE {where_sql}
+            ORDER BY l.created_at DESC, l.id DESC
+            LIMIT ${limit_slot} OFFSET ${offset_slot}
+            "#
+        );
+        let mut q = sqlx::query_as::<_, LeadListItem>(sqlx::AssertSqlSafe(sql))
+            .bind(&caller.branch_id)
+            .bind(caller.sees_all)
+            .bind(&caller.staff_id);
+        for value in &binds {
+            q = q.bind(value);
+        }
+        q.bind(limit_plus_one)
+            .bind(offset)
+            .fetch_all(&state.db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead list (encoded) failed");
+                unexpected()
+            })?
+    } else {
+        // Branch 1: leads with assignment history, ordered by latest lead_assignments.assigned_at.
+        // Branch 2: assigned leads without history rows, falling back to leads.updated_at.
+        let where_history = build_filters("la.assigned_at", true);
+        let where_fallback = build_filters("l.updated_at", false);
+        let fetch_cap = offset + limit_plus_one;
+        let cap_slot = 4 + binds.len();
+        let limit_slot = cap_slot + 1;
+        let offset_slot = cap_slot + 2;
+        let sql = format!(
+            r#"
+            SELECT merged.id::text AS id,
+                   merged.lead_no,
+                   merged.first_name,
+                   merged.last_name,
+                   merged.email,
+                   merged.phone,
+                   merged.source,
+                   merged.stage,
+                   merged.status,
+                   merged.score,
+                   merged.is_fsw,
+                   merged.assigned_to,
+                   merged.assignee_name,
+                   merged.created_by_name,
+                   merged.assigned_by_name,
+                   to_char(merged.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+                   to_char(merged.sort_ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS assigned_at,
+                   merged.assignment_source
+            FROM (
+                (
+                    SELECT l.id,
+                           l.lead_no,
+                           l.first_name,
+                           l.last_name,
+                           COALESCE(l.email::text, '') AS email,
+                           COALESCE(l.phone, '') AS phone,
+                           COALESCE(src.name, '') AS source,
+                           COALESCE(st.name, initcap(l.status)) AS stage,
+                           l.status,
+                           l.rank_score AS score,
+                           l.is_fsw,
+                           l.assigned_to::text AS assigned_to,
+                           COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                           COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+                           COALESCE(trim(assigner.first_name || ' ' || assigner.last_name), '') AS assigned_by_name,
+                           l.created_at,
+                           la.assigned_at AS sort_ts,
+                           'history'::text AS assignment_source
+                    FROM lead_assignments la
+                    JOIN leads l ON l.id = la.lead_id
+                    LEFT JOIN lead_sources src ON src.id = l.source_id
+                    LEFT JOIN stages st ON st.id = l.stage_id
+                    LEFT JOIN staff_users u ON u.id = l.assigned_to
+                    LEFT JOIN staff_users creator ON creator.id = l.created_by
+                    LEFT JOIN staff_users assigner ON assigner.id = la.assigned_by
+                    WHERE l.assigned_to IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM lead_assignments newer
+                          WHERE newer.lead_id = la.lead_id
+                            AND (
+                                newer.assigned_at > la.assigned_at
+                                OR (newer.assigned_at = la.assigned_at AND newer.id > la.id)
+                            )
+                      )
+                      AND {where_history}
+                    ORDER BY la.assigned_at DESC, la.id DESC
+                    LIMIT ${cap_slot}
+                )
+                UNION ALL
+                (
+                    SELECT l.id,
+                           l.lead_no,
+                           l.first_name,
+                           l.last_name,
+                           COALESCE(l.email::text, '') AS email,
+                           COALESCE(l.phone, '') AS phone,
+                           COALESCE(src.name, '') AS source,
+                           COALESCE(st.name, initcap(l.status)) AS stage,
+                           l.status,
+                           l.rank_score AS score,
+                           l.is_fsw,
+                           l.assigned_to::text AS assigned_to,
+                           COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                           COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+                           ''::text AS assigned_by_name,
+                           l.created_at,
+                           l.updated_at AS sort_ts,
+                           'fallback'::text AS assignment_source
+                    FROM leads l
+                    LEFT JOIN lead_sources src ON src.id = l.source_id
+                    LEFT JOIN stages st ON st.id = l.stage_id
+                    LEFT JOIN staff_users u ON u.id = l.assigned_to
+                    LEFT JOIN staff_users creator ON creator.id = l.created_by
+                    WHERE l.assigned_to IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM lead_assignments la WHERE la.lead_id = l.id
+                      )
+                      AND {where_fallback}
+                    ORDER BY l.updated_at DESC, l.id DESC
+                    LIMIT ${cap_slot}
+                )
+            ) merged
+            ORDER BY merged.sort_ts DESC, merged.id DESC
+            LIMIT ${limit_slot} OFFSET ${offset_slot}
+            "#
+        );
+        let mut q = sqlx::query_as::<_, LeadListItem>(sqlx::AssertSqlSafe(sql))
+            .bind(&caller.branch_id)
+            .bind(caller.sees_all)
+            .bind(&caller.staff_id);
+        for value in &binds {
+            q = q.bind(value);
+        }
+        q.bind(fetch_cap)
+            .bind(limit_plus_one)
+            .bind(offset)
+            .fetch_all(&state.db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead list (assigned) failed");
+                unexpected()
+            })?
+    };
+
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+
+    Ok(Json(LeadListResponse {
+        items: rows,
+        page,
+        limit,
+        has_more,
+    }))
 }
 
 async fn create(
@@ -410,7 +777,12 @@ async fn update(
         )
         .await?;
     }
-    let meta = changed_meta(&current, &next, body.stage.as_deref(), body.source.as_deref());
+    let meta = changed_meta(
+        &current,
+        &next,
+        body.stage.as_deref(),
+        body.source.as_deref(),
+    );
     save_patch(&state.db, &caller, &id, &current, &next, &meta, &ip).await?;
     let Some(row) = load_lead(&state.db, &id, &caller.branch_id).await? else {
         return Err(unexpected());
@@ -766,6 +1138,7 @@ pub(super) async fn authorize(
         staff_id: access.staff_id,
         branch_id: access.branch_id,
         role: access.role,
+        sees_all: access.sees_all,
     })
 }
 
@@ -822,7 +1195,8 @@ async fn active_partner(
         tracing::error!(%error, "partner lookup failed");
         unexpected()
     })?;
-    id.map(Some).ok_or_else(|| invalid("Unknown partner.".into()))
+    id.map(Some)
+        .ok_or_else(|| invalid("Unknown partner.".into()))
 }
 
 struct Patched {
@@ -1903,7 +2277,10 @@ async fn convert_once(
         tracing::error!(%error, "lead convert commit failed");
         WriteError::Http(unexpected())
     })?;
-    Ok(ConvertedBody { id: client_id, client_no })
+    Ok(ConvertedBody {
+        id: client_id,
+        client_no,
+    })
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -2078,8 +2455,16 @@ fn changed_meta(
             );
         }
     };
-    put("first_name", current.first_name.clone(), next.first_name.clone());
-    put("last_name", current.last_name.clone(), next.last_name.clone());
+    put(
+        "first_name",
+        current.first_name.clone(),
+        next.first_name.clone(),
+    );
+    put(
+        "last_name",
+        current.last_name.clone(),
+        next.last_name.clone(),
+    );
     put("email", current.email.clone(), next.email.clone());
     put("phone", current.phone.clone(), next.phone.clone());
     put("interest", current.interest.clone(), next.interest.clone());

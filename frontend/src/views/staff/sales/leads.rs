@@ -2,10 +2,13 @@ use dioxus::prelude::*;
 
 use crate::access::use_access;
 use crate::components::avatar::Avatar;
+use crate::components::bar_chart::BarChart;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::calendar::{hour_later, CalEvent, CalendarView};
+use crate::components::funnel_chart::{FunnelChart, FunnelStage};
 use crate::components::icons;
 use crate::components::lead_board::LeadBoard;
+use crate::components::line_chart::{format_compact_number, ChartSeries};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, CheckField, Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, FilterBar, LeadActionBar, RecordTable, TableRow};
@@ -148,7 +151,11 @@ struct LeadStat {
 }
 
 #[component]
-pub fn SalesLeads() -> Element {
+pub fn SalesLeads(
+    /// Shows the stage graphs under the summary cards (Lead management -> Leads only).
+    #[props(default)]
+    show_graphs: bool,
+) -> Element {
     let nav = navigator();
     let access = use_access();
     let auth = use_auth();
@@ -305,7 +312,9 @@ pub fn SalesLeads() -> Element {
             ]
         })
         .collect();
-    let can_add = access.admin || access.sales_manager;
+    // Marketing users can add leads on Marketing Leads, so they keep that action
+    // on Lead management -> Leads. /sales/leads keeps its original rule.
+    let can_add = access.admin || access.sales_manager || (show_graphs && access.marketing);
     let sources = crate::leads_api::source_options();
     let interests = named_options(&[
         "Student Visa",
@@ -353,7 +362,72 @@ pub fn SalesLeads() -> Element {
             })
         })
         .collect();
-
+    let stage_total = |name: &str| -> (f64, f64) {
+        page.totals
+            .iter()
+            .find(|t: &&crate::leads_api::StageTotal| t.stage.eq_ignore_ascii_case(name))
+            .map(|t: &crate::leads_api::StageTotal| (f64::from(t.total), f64::from(t.unassigned)))
+            .unwrap_or((0.0, 0.0))
+    };
+    let chart_labels: Vec<String> = LEAD_STAGES
+        .iter()
+        .map(|s: &&str| -> String { (*s).to_owned() })
+        .collect();
+    let stage_total_values: Vec<f64> = LEAD_STAGES
+        .iter()
+        .map(|s: &&str| -> f64 { stage_total(s).0 })
+        .collect();
+    let stage_unassigned_values: Vec<f64> = LEAD_STAGES
+        .iter()
+        .map(|s: &&str| -> f64 { stage_total(s).1 })
+        .collect();
+    let stage_bar_series: Vec<ChartSeries> = vec![
+        ChartSeries {
+            name: "Total leads".to_owned(),
+            color: "var(--chart-blue)".to_owned(),
+            data: stage_total_values,
+        },
+        ChartSeries {
+            name: "Unassigned".to_owned(),
+            color: "var(--chart-orange)".to_owned(),
+            data: stage_unassigned_values,
+        },
+    ];
+    let lost_count = stage_total("Lost").0 as i64;
+    let funnel_stages: Vec<FunnelStage> = vec![
+        FunnelStage::new("New", "new", stage_total("New").0, "var(--chart-blue)"),
+        FunnelStage::new(
+            "Contacted",
+            "contacted",
+            stage_total("Contacted").0,
+            "var(--chart-purple)",
+        ),
+        FunnelStage::new(
+            "Qualified",
+            "qualified",
+            stage_total("Qualified").0,
+            "var(--chart-orange)",
+        ),
+        FunnelStage::new(
+            "Converted",
+            "converted",
+            stage_total("Converted").0,
+            "var(--chart-teal)",
+        ),
+    ];
+    let bar_footer = format!(
+        "{} leads across {} stages",
+        format_compact_number(all_leads as f64),
+        LEAD_STAGES.len()
+    );
+    let bar_footer_note = format!("Average score: {board_avg} · Unassigned: {unassigned_count}");
+    let funnel_footer = if all_leads > 0 {
+        let pct = (converted_count as f64 / all_leads as f64) * 100.0;
+        format!("{pct:.1}% of leads converted ({converted_count})")
+    } else {
+        "No leads in the current view".to_owned()
+    };
+    let funnel_footer_note = format!("Lost: {lost_count} · Open: {open_leads}");
     rsx! {
         section { class: "portal-stack lead-page",
             div { class: "lead-board-bar",
@@ -387,7 +461,7 @@ pub fn SalesLeads() -> Element {
                             accent: stat.accent,
                             dragging: dragging_stat() == Some(stat.id),
                             drop_target: drop_stat() == Some(stat.id)
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        && dragging_stat().is_some()
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                && dragging_stat().is_some()
                                 && dragging_stat() != Some(stat.id),
                             on_activate: move |_| {},
                             on_drag_start: move |id: &'static str| {
@@ -415,6 +489,28 @@ pub fn SalesLeads() -> Element {
                                 shift_lead_stat(&mut stat_order.write(), id, step);
                                 save_lead_stat_order(&stat_order.read());
                             },
+                        }
+                    }
+                }
+                if show_graphs && !board_loading() && !page.totals.is_empty() {
+                    div { class: "chart-grid lead-mgmt-charts",
+                        BarChart {
+                            title: "Leads by stage".to_owned(),
+                            description: "Live per-stage totals and unassigned count".to_owned(),
+                            labels: chart_labels.clone(),
+                            full_labels: chart_labels,
+                            series: stage_bar_series,
+                            footer: bar_footer,
+                            footer_note: bar_footer_note,
+                            footer_icon: icons::CHART_COLUMN,
+                        }
+                        FunnelChart {
+                            title: "Pipeline funnel".to_owned(),
+                            description: "Active progression from New through Converted".to_owned(),
+                            stages: funnel_stages,
+                            footer: funnel_footer,
+                            footer_note: funnel_footer_note,
+                            footer_icon: icons::TRENDING_UP,
                         }
                     }
                 }
@@ -528,8 +624,13 @@ pub fn SalesLeads() -> Element {
                             leads: shown,
                             totals: page.totals.clone(),
                             loading: board_loading(),
-                            on_open: move |id: String| {
-                                nav.push(Route::SalesLead { id });
+                            on_open: {
+                                let access = access.clone();
+                                move |id: String| {
+                                    nav.push(
+                                        crate::views::staff::lead_management::lead_detail_route(&access, id),
+                                    );
+                                }
                             },
                             on_error: move |message: String| {
                                 tone.set("error");
@@ -571,8 +672,13 @@ pub fn SalesLeads() -> Element {
                         "Stage".into(),
                     ],
                     rows,
-                    on_open: move |id: String| {
-                        nav.push(Route::SalesLead { id });
+                    on_open: {
+                        let access = access.clone();
+                        move |id: String| {
+                            nav.push(
+                                crate::views::staff::lead_management::lead_detail_route(&access, id),
+                            );
+                        }
                     },
                 }
             }
@@ -1482,8 +1588,10 @@ pub fn SalesPipeline() -> Element {
             return;
         };
         spawn(async move {
-            match crate::leads_api::fetch_board(&token).await {
-                Ok(rows) => leads.set(rows),
+            match crate::leads_api::fetch_kanban(&token, &crate::leads_api::KanbanFilter::default())
+                .await
+            {
+                Ok(page) => leads.set(page.leads),
                 Err(message) => notice.set(message),
             }
             leads_loading.set(false);

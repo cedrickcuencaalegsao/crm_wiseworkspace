@@ -367,43 +367,98 @@ async fn read_lead_board(
     let scope = lead_scope(db, staff_id).await?;
     // At most 50 per stage. None keeps the old behavior of returning every lead.
     let limit: Option<i32> = per_stage.map(|value: i32| value.clamp(1, 50));
-    let sql = format!(
-        "WITH visible AS (
-            SELECT l.id::text AS id,
-                   l.lead_no,
-                   l.first_name,
-                   l.last_name,
-                   COALESCE(l.email::text, '') AS email,
-                   COALESCE(l.phone, '') AS phone,
-                   COALESCE(src.name, '') AS source,
-                   COALESCE(st.name, initcap(l.status)) AS stage,
-                   l.is_fsw,
-                   l.rank_score AS score,
-                   COALESCE(l.assigned_to::text, '') AS assigned_to,
-                   COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
-                   COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
-                   to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on,
-                   l.created_at,
-                   l.id AS lead_id,
-                   row_number() OVER (
-                       PARTITION BY COALESCE(st.name, initcap(l.status))
-                       ORDER BY l.created_at DESC, l.id DESC
-                   ) AS stage_position
-            FROM leads l
-            LEFT JOIN lead_sources src ON src.id = l.source_id
-            LEFT JOIN stages st ON st.id = l.stage_id
-            LEFT JOIN staff_users u ON u.id = l.assigned_to
-            LEFT JOIN staff_users creator ON creator.id = l.created_by
-            WHERE l.branch_id = $1::uuid
-              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
-              {BOARD_FILTER_SQL}
-         )
-         SELECT id, lead_no, first_name, last_name, email, phone, source, stage,
-                is_fsw, score, assigned_to, assignee_name, created_by_name, created_on
-         FROM visible
-         WHERE $7::int IS NULL OR stage_position <= $7::int
-         ORDER BY created_at DESC, lead_id DESC"
-    );
+
+    let sql = if limit.is_some() {
+        // One small lookup per stage name, so each lookup reads only its newest rows.
+        format!(
+            "WITH stage_names AS (
+                SELECT DISTINCT st.name AS stage
+                FROM stages st
+                UNION
+                SELECT initcap(s.status)
+                FROM (VALUES ('new'), ('contacted'), ('qualified'), ('converted'), ('lost')) AS s(status)
+             ),
+             picked AS (
+                SELECT l.*
+                FROM stage_names sn
+                CROSS JOIN LATERAL (
+                    SELECT l.id,
+                           l.lead_no,
+                           l.first_name,
+                           l.last_name,
+                           l.email,
+                           l.phone,
+                           l.source_id,
+                           l.stage_id,
+                           l.status,
+                           l.is_fsw,
+                           l.rank_score,
+                           l.assigned_to,
+                           l.created_by,
+                           l.created_at
+                    FROM leads l
+                    LEFT JOIN lead_sources src ON src.id = l.source_id
+                    WHERE l.branch_id = $1::uuid
+                      AND (
+                            l.stage_id IN (SELECT st.id FROM stages st WHERE st.name = sn.stage)
+                            OR (l.stage_id IS NULL AND initcap(l.status) = sn.stage)
+                          )
+                      AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+                      {BOARD_FILTER_SQL}
+                    ORDER BY l.created_at DESC, l.id DESC
+                    LIMIT $7::int
+                ) l
+             )
+             SELECT l.id::text AS id,
+                    l.lead_no,
+                    l.first_name,
+                    l.last_name,
+                    COALESCE(l.email::text, '') AS email,
+                    COALESCE(l.phone, '') AS phone,
+                    COALESCE(src.name, '') AS source,
+                    COALESCE(st.name, initcap(l.status)) AS stage,
+                    l.is_fsw,
+                    l.rank_score AS score,
+                    COALESCE(l.assigned_to::text, '') AS assigned_to,
+                    COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                    COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on
+             FROM picked l
+             LEFT JOIN lead_sources src ON src.id = l.source_id
+             LEFT JOIN stages st ON st.id = l.stage_id
+             LEFT JOIN staff_users u ON u.id = l.assigned_to
+             LEFT JOIN staff_users creator ON creator.id = l.created_by
+             ORDER BY l.created_at DESC, l.id DESC"
+        )
+    } else {
+        format!(
+            "SELECT l.id::text AS id,
+                    l.lead_no,
+                    l.first_name,
+                    l.last_name,
+                    COALESCE(l.email::text, '') AS email,
+                    COALESCE(l.phone, '') AS phone,
+                    COALESCE(src.name, '') AS source,
+                    COALESCE(st.name, initcap(l.status)) AS stage,
+                    l.is_fsw,
+                    l.rank_score AS score,
+                    COALESCE(l.assigned_to::text, '') AS assigned_to,
+                    COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                    COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on
+             FROM leads l
+             LEFT JOIN lead_sources src ON src.id = l.source_id
+             LEFT JOIN stages st ON st.id = l.stage_id
+             LEFT JOIN staff_users u ON u.id = l.assigned_to
+             LEFT JOIN staff_users creator ON creator.id = l.created_by
+             WHERE l.branch_id = $1::uuid
+               AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+               {BOARD_FILTER_SQL}
+               AND $7::int IS NULL
+             ORDER BY l.created_at DESC, l.id DESC"
+        )
+    };
+
     sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
         .bind(&scope.branch)
         .bind(scope.sees_all)
