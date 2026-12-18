@@ -863,7 +863,7 @@ SELECT
   l.created_by,
   l.created_at + INTERVAL '3 days'
 FROM generate_series(1, 500) AS gs(n)
-JOIN leads l ON l.lead_no = 'LD-2026-' || lpad(n::text, 5, '0')
+JOIN leads l ON l.lead_no = 'LD-2026-' || lpad(n::text, 7, '0')
 JOIN LATERAL (
   SELECT id FROM countries WHERE is_destination ORDER BY iso2
   OFFSET (n % (SELECT count(*)::int FROM countries WHERE is_destination))
