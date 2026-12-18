@@ -69,6 +69,7 @@ pub fn LeadBoard(
     on_error: EventHandler<String>,
     #[props(default)] on_add: Option<EventHandler<()>>,
     #[props(default)] add_label: String,
+    #[props(default)] totals: Vec<leads_api::StageTotal>,
 ) -> Element {
     let auth = use_auth();
     let access = use_access();
@@ -110,8 +111,18 @@ pub fn LeadBoard(
                         .filter(|lead| lead.stage == stage_name)
                         .cloned()
                         .collect();
-                    let count = cards.len();
-                    let avg_number = average_score(&cards);
+                    let stage_total = totals
+                        .iter()
+                        .find(|total| total.stage == stage_name);
+                    let count = match stage_total {
+                        Some(total) => total.total as usize,
+                        None => cards.len(),
+                    };
+                    let avg_number = match stage_total {
+                        Some(total) if total.total > 0 => Some(total.average_score),
+                        Some(_) => None,
+                        None => average_score(&cards),
+                    };
                     let avg_label = match avg_number {
                         Some(score) => format!("avg {score}"),
                         None => "avg —".to_owned(),
@@ -196,9 +207,7 @@ pub fn LeadBoard(
                                     let card_locked = locked_ids.iter().any(|row| row == &lead_id);
                                     let card_stages: Vec<String> = stages
                                         .iter()
-                                        .filter(|stage| {
-                                            **stage != "Converted" || lead.stage == "Converted"
-                                        })
+                                        .filter(|stage| { **stage != "Converted" || lead.stage == "Converted" })
                                         .cloned()
                                         .collect();
                                     rsx! {

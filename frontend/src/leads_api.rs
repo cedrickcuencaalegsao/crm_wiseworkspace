@@ -57,6 +57,30 @@ impl BoardLead {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StageTotal {
+    pub stage: String,
+    pub total: i32,
+    pub average_score: i32,
+    pub unassigned: i32,
+}
+
+/// Newest leads per stage for the kanban, plus the real totals of each stage.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KanbanPage {
+    pub leads: Vec<BoardLead>,
+    pub totals: Vec<StageTotal>,
+}
+
+/// Filters for the kanban request. Empty strings mean no filter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KanbanFilter {
+    pub search: String,
+    pub officer: String,
+    pub chip: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[allow(dead_code)]
 pub struct LeadRecord {
@@ -266,6 +290,9 @@ pub const SOURCES: &[&str] = &[
 ];
 
 const BOARD_QUERY: &str = "query { leadBoard { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdByName createdOn } }";
+/// Newest leads of each stage shown on the kanban.
+pub const KANBAN_PER_STAGE: i32 = 50;
+const KANBAN_QUERY: &str = "query($perStage: Int, $search: String, $officer: String, $chip: String) { leadBoard(perStage: $perStage, search: $search, officer: $officer, chip: $chip) { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdByName createdOn } leadBoardTotals(search: $search, officer: $officer, chip: $chip) { stage total averageScore unassigned } }";
 const COUNT_QUERY: &str = "query { newLeadCount }";
 const OFFICER_QUERY: &str = "query($role: String!) { leadOfficers(role: $role) { id name } }";
 
@@ -396,6 +423,56 @@ pub async fn fetch_board(token: &str) -> Result<Vec<BoardLead>, String> {
         .cloned()
         .ok_or_else(|| "The lead board could not be read.".to_owned())?;
     serde_json::from_value(rows).map_err(|_| "The lead board could not be read.".to_owned())
+}
+
+pub async fn fetch_kanban(token: &str, filter: &KanbanFilter) -> Result<KanbanPage, String> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/graphql"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({
+            "query": KANBAN_QUERY,
+            "variables": {
+                "perStage": KANBAN_PER_STAGE,
+                "search": filter.search,
+                "officer": filter.officer,
+                "chip": filter.chip,
+            },
+        }))
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "The lead board could not be read.".to_owned())?;
+    if let Some(message) = body
+        .get("errors")
+        .and_then(|errors| errors.as_array())
+        .and_then(|errors| errors.first())
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+    {
+        return Err(message.to_owned());
+    }
+    let data = body
+        .get("data")
+        .ok_or_else(|| "The lead board could not be read.".to_owned())?;
+    let leads: Vec<BoardLead> = serde_json::from_value(
+        data.get("leadBoard")
+            .cloned()
+            .ok_or_else(|| "The lead board could not be read.".to_owned())?,
+    )
+    .map_err(|_| "The lead board could not be read.".to_owned())?;
+    let totals: Vec<StageTotal> = serde_json::from_value(
+        data.get("leadBoardTotals")
+            .cloned()
+            .ok_or_else(|| "The lead board could not be read.".to_owned())?,
+    )
+    .map_err(|_| "The lead board could not be read.".to_owned())?;
+    Ok(KanbanPage { leads, totals })
 }
 
 pub async fn fetch_new_lead_count(token: &str) -> Result<u32, String> {

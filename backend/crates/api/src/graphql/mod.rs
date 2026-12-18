@@ -57,10 +57,34 @@ impl QueryRoot {
 
     /// Branch leads, newest first. An admin sees every lead in the branch.
     /// Everyone else sees leads they captured and leads assigned to them.
+    /// `perStage` keeps only the newest leads of each stage, at most 50.
+    /// `search`, `officer` and `chip` apply the Sales board filters in the database.
     #[graphql(name = "leadBoard")]
-    async fn lead_board(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<BoardLead>> {
+    async fn lead_board(
+        &self,
+        ctx: &Context<'_>,
+        per_stage: Option<i32>,
+        search: Option<String>,
+        officer: Option<String>,
+        chip: Option<String>,
+    ) -> async_graphql::Result<Vec<BoardLead>> {
         let ctx = ctx.data::<Ctx>()?;
-        read_lead_board(&ctx.db, &ctx.staff_id).await
+        let filter = BoardFilter::new(search, officer, chip);
+        read_lead_board(&ctx.db, &ctx.staff_id, per_stage, &filter).await
+    }
+
+    /// Real number of leads and average score per stage, with the same scope and filters as `leadBoard`.
+    #[graphql(name = "leadBoardTotals")]
+    async fn lead_board_totals(
+        &self,
+        ctx: &Context<'_>,
+        search: Option<String>,
+        officer: Option<String>,
+        chip: Option<String>,
+    ) -> async_graphql::Result<Vec<StageTotal>> {
+        let ctx = ctx.data::<Ctx>()?;
+        let filter = BoardFilter::new(search, officer, chip);
+        read_lead_board_totals(&ctx.db, &ctx.staff_id, &filter).await
     }
 
     /// New leads in the same scope as `leadBoard`.
@@ -164,6 +188,33 @@ struct BoardLead {
     assignee_name: String,
     created_by_name: String,
     created_on: String,
+}
+
+/// Per-stage totals for the lead board, so column headers stay correct when only some cards are loaded.
+#[derive(SimpleObject, Clone, Default, sqlx::FromRow)]
+#[graphql(rename_fields = "camelCase")]
+struct StageTotal {
+    stage: String,
+    total: i32,
+    average_score: i32,
+    unassigned: i32,
+}
+
+/// Sales board filters, applied in SQL before the per-stage limit.
+struct BoardFilter {
+    search: String,
+    officer: String,
+    chip: String,
+}
+
+impl BoardFilter {
+    fn new(search: Option<String>, officer: Option<String>, chip: Option<String>) -> Self {
+        Self {
+            search: search.unwrap_or_default().trim().to_lowercase(),
+            officer: officer.unwrap_or_default().trim().to_string(),
+            chip: chip.unwrap_or_default().trim().to_lowercase(),
+        }
+    }
 }
 
 #[derive(SimpleObject, Clone, Default)]
@@ -296,38 +347,105 @@ async fn read_new_lead_count(db: &PgPool, staff_id: &str) -> async_graphql::Resu
     Ok(i32::try_from(count).unwrap_or(i32::MAX))
 }
 
-async fn read_lead_board(db: &PgPool, staff_id: &str) -> async_graphql::Result<Vec<BoardLead>> {
+/// Filter conditions shared by the board rows and the board totals.
+/// $4 search, $5 officer id, $6 chip.
+const BOARD_FILTER_SQL: &str = "
+    AND ($4 = ''
+         OR position($4 in lower(l.first_name || ' ' || l.last_name)) > 0
+         OR position($4 in lower(COALESCE(src.name, ''))) > 0)
+    AND ($5 = '' OR l.assigned_to::text = $5)
+    AND ($6 <> 'unassigned' OR l.assigned_to IS NULL)
+    AND ($6 <> 'fsw' OR l.is_fsw)
+    AND ($6 <> 'score' OR l.rank_score >= 70)";
+
+async fn read_lead_board(
+    db: &PgPool,
+    staff_id: &str,
+    per_stage: Option<i32>,
+    filter: &BoardFilter,
+) -> async_graphql::Result<Vec<BoardLead>> {
     let scope = lead_scope(db, staff_id).await?;
-    sqlx::query_as(
-        "SELECT l.id::text AS id,
-                l.lead_no,
-                l.first_name,
-                l.last_name,
-                COALESCE(l.email::text, '') AS email,
-                COALESCE(l.phone, '') AS phone,
-                COALESCE(src.name, '') AS source,
-                COALESCE(st.name, initcap(l.status)) AS stage,
-                l.is_fsw,
-                l.rank_score AS score,
-                COALESCE(l.assigned_to::text, '') AS assigned_to,
-                COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
-                COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
-                to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on
+    // At most 50 per stage. None keeps the old behavior of returning every lead.
+    let limit: Option<i32> = per_stage.map(|value: i32| value.clamp(1, 50));
+    let sql = format!(
+        "WITH visible AS (
+            SELECT l.id::text AS id,
+                   l.lead_no,
+                   l.first_name,
+                   l.last_name,
+                   COALESCE(l.email::text, '') AS email,
+                   COALESCE(l.phone, '') AS phone,
+                   COALESCE(src.name, '') AS source,
+                   COALESCE(st.name, initcap(l.status)) AS stage,
+                   l.is_fsw,
+                   l.rank_score AS score,
+                   COALESCE(l.assigned_to::text, '') AS assigned_to,
+                   COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+                   COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+                   to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on,
+                   l.created_at,
+                   l.id AS lead_id,
+                   row_number() OVER (
+                       PARTITION BY COALESCE(st.name, initcap(l.status))
+                       ORDER BY l.created_at DESC, l.id DESC
+                   ) AS stage_position
+            FROM leads l
+            LEFT JOIN lead_sources src ON src.id = l.source_id
+            LEFT JOIN stages st ON st.id = l.stage_id
+            LEFT JOIN staff_users u ON u.id = l.assigned_to
+            LEFT JOIN staff_users creator ON creator.id = l.created_by
+            WHERE l.branch_id = $1::uuid
+              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+              {BOARD_FILTER_SQL}
+         )
+         SELECT id, lead_no, first_name, last_name, email, phone, source, stage,
+                is_fsw, score, assigned_to, assignee_name, created_by_name, created_on
+         FROM visible
+         WHERE $7::int IS NULL OR stage_position <= $7::int
+         ORDER BY created_at DESC, lead_id DESC"
+    );
+    sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
+        .bind(&scope.branch)
+        .bind(scope.sees_all)
+        .bind(staff_id)
+        .bind(&filter.search)
+        .bind(&filter.officer)
+        .bind(&filter.chip)
+        .bind(limit)
+        .fetch_all(db)
+        .await
+        .map_err(db_err)
+}
+
+async fn read_lead_board_totals(
+    db: &PgPool,
+    staff_id: &str,
+    filter: &BoardFilter,
+) -> async_graphql::Result<Vec<StageTotal>> {
+    let scope = lead_scope(db, staff_id).await?;
+    let sql = format!(
+        "SELECT COALESCE(st.name, initcap(l.status)) AS stage,
+                COUNT(*)::int AS total,
+                COALESCE(ROUND(AVG(l.rank_score)), 0)::int AS average_score,
+                (COUNT(*) FILTER (WHERE l.assigned_to IS NULL))::int AS unassigned
          FROM leads l
          LEFT JOIN lead_sources src ON src.id = l.source_id
          LEFT JOIN stages st ON st.id = l.stage_id
-         LEFT JOIN staff_users u ON u.id = l.assigned_to
-         LEFT JOIN staff_users creator ON creator.id = l.created_by
          WHERE l.branch_id = $1::uuid
            AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
-         ORDER BY l.created_at DESC, l.id DESC",
-    )
-    .bind(&scope.branch)
-    .bind(scope.sees_all)
-    .bind(staff_id)
-    .fetch_all(db)
-    .await
-    .map_err(db_err)
+           {BOARD_FILTER_SQL}
+         GROUP BY 1"
+    );
+    sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
+        .bind(&scope.branch)
+        .bind(scope.sees_all)
+        .bind(staff_id)
+        .bind(&filter.search)
+        .bind(&filter.officer)
+        .bind(&filter.chip)
+        .fetch_all(db)
+        .await
+        .map_err(db_err)
 }
 
 async fn read_lead_officers(
