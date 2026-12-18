@@ -24,14 +24,33 @@ Before you start, please keep in mind:
 - Use fake or sample data when testing, and keep screenshots free of real client information.
 - When in doubt about anything touching client data or access control, ask before merging.
 
+## 📋 Features
+
+The full list of features, grouped by user type (Client, Marketing, Sales, Finance, Documentation, Admin and Dev),
+is in **[features.md](features.md)**.
+
+Each feature there shows the status of its migrations, frontend and backend, and its overall status:
+Implemented, Partial or Not implemented.
+
+[Open the feature list](features.md)
+
 ## 🧰 Tech stack
 
-| Part      | Tech |
-|-----------|------|
-| Backend   | Rust, [axum](https://github.com/tokio-rs/axum) 0.8, [sqlx](https://github.com/launchbadge/sqlx) (PostgreSQL), Redis |
-| Frontend  | Rust, [Dioxus](https://dioxuslabs.com) **0.7.9** (web + router), pure CSS, [Lucide](https://lucide.dev) icons |
-| Shared    | `shared` crate with app name and brand colors used by both sides |
-| Infra     | Docker Compose (Postgres 18, Redis 8, two API instances, nginx), Cloudflare Tunnel, GitHub Actions |
+| Part           | Tech |
+|----------------|------|
+| Language       | [Rust](https://www.rust-lang.org) (edition 2021), organized as a Cargo workspace |
+| Backend        | Rust, [axum](https://github.com/tokio-rs/axum) 0.8 (REST and WebSocket), [Tokio](https://tokio.rs) 1, [sqlx](https://github.com/launchbadge/sqlx) 0.9.1 (PostgreSQL and migrations), [Redis](https://redis.io) |
+| API            | REST, GraphQL with [async-graphql](https://github.com/async-graphql/async-graphql) 7, server-sent events and WebSocket notifications |
+| Authentication | [argon2](https://github.com/RustCrypto/password-hashes) password hashing, [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 9 |
+| Logging        | [tracing](https://github.com/tokio-rs/tracing) with JSON output, [tower-http](https://github.com/tower-rs/tower-http) request IDs |
+| Database       | [PostgreSQL](https://www.postgresql.org) 18 |
+| Cache          | [Redis](https://redis.io) 8 |
+| Frontend       | Rust, [Dioxus](https://dioxuslabs.com) **0.7.9** (web + router) compiled to WebAssembly, [reqwest](https://github.com/seanmonstar/reqwest) for API calls, pure CSS, [Lucide](https://lucide.dev) icons, Inter font (self-hosted) |
+| Spreadsheets   | [calamine](https://github.com/tafia/calamine) for reading Excel files in the frontend |
+| Shared         | `shared` crate with app name and brand colors used by both sides |
+| Architecture   | Domain-Driven Design, with backend code split into domain crates |
+| Infra          | Docker Compose (Postgres 18, Redis 8, two API instances, nginx), [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), [GitHub Actions](https://github.com/features/actions) for deployment |
+| Build          | [Makefile](Makefile), Dioxus CLI 0.7.9 |
 
 ## 📁 Project structure
 
