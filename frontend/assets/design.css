@@ -5262,7 +5262,79 @@ button.cal-pill:disabled { cursor: default; }
     text-align: left;
   }
 }
-
+/* ---------- Kanban loading skeleton ---------- */
+.kanban-skeleton {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--surface-hover) 25%,
+    var(--border-soft) 50%,
+    var(--surface-hover) 75%
+  );
+  background-size: 200% 100%;
+  animation: kanban-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.kanban-skeleton-card {
+  pointer-events: none;
+}
+.kanban-skeleton-avatar {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.kanban-skeleton-line {
+  width: 100%;
+  height: 10px;
+}
+.kanban-skeleton-line.is-title {
+  width: 70%;
+  height: 12px;
+}
+.kanban-skeleton-line.is-short {
+  width: 45%;
+}
+.kanban-skeleton-chip {
+  width: 64px;
+  height: 20px;
+  border-radius: var(--radius-pill, 999px);
+}
+.kanban-skeleton-select {
+  width: 100%;
+  height: 32px;
+}
+.kanban-skeleton-count {
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+}
+.kanban-skeleton-meta {
+  width: 44px;
+  height: 12px;
+}
+.kanban-skeleton-summary {
+  width: 56px;
+  height: 28px;
+  margin: var(--space-1) 0;
+}
+@keyframes kanban-skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+/* ---------- Stat card loading skeleton ---------- */
+.stat-skeleton-value {
+  width: 88px;
+  height: 30px;
+  margin-top: 2px;
+}
+.stat-card:has(.stat-skeleton-value) {
+  cursor: default;
+}
 /* ---------- 7.3 Reduced motion (keep last: it must beat everything above) ---------- */
 @media (prefers-reduced-motion: reduce) {
   .nf-owl,
@@ -5292,7 +5364,8 @@ button.cal-pill:disabled { cursor: default; }
   .funnel-chart-step,
   .funnel-chart-count,
   .funnel-chart-percent,
-  .cal-popover {
+  .cal-popover,
+  .kanban-skeleton {
     animation: none;
   }
   .line-chart-line,

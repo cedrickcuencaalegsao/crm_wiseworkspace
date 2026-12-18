@@ -70,6 +70,7 @@ pub fn LeadBoard(
     #[props(default)] on_add: Option<EventHandler<()>>,
     #[props(default)] add_label: String,
     #[props(default)] totals: Vec<leads_api::StageTotal>,
+    #[props(default)] loading: bool,
 ) -> Element {
     let auth = use_auth();
     let access = use_access();
@@ -102,7 +103,10 @@ pub fn LeadBoard(
     };
 
     rsx! {
-        div { class: "kanban lead-kanban",
+        div {
+            class: "kanban lead-kanban",
+            "aria-busy": if loading { "true" } else { "false" },
+            "aria-label": if loading { "Loading leads" } else { "Leads board" },
             for stage in stages.iter() {
                 {
                     let stage_name = stage.clone();
@@ -184,62 +188,96 @@ pub fn LeadBoard(
                                 div { class: "kanban-col-title",
                                     span { class: "kanban-col-dot", "aria-hidden": "true" }
                                     strong { "{stage_name}" }
-                                    span { class: "kanban-col-count", "{count}" }
+                                    if loading {
+                                        span {
+                                            class: "kanban-skeleton kanban-skeleton-count",
+                                            "aria-hidden": "true",
+                                        }
+                                    }
+                                    if show_summary {
+                                        span { class: "kanban-col-count", "{count}" }
+                                    }
                                 }
-                                span { class: "kanban-col-meta", "{avg_label}" }
+                                if loading {
+                                    span {
+                                        class: "kanban-skeleton kanban-skeleton-meta",
+                                        "aria-hidden": "true",
+                                    }
+                                } else {
+                                    span { class: "kanban-col-meta", "{avg_label}" }
+                                }
                             }
                             if show_summary {
                                 div { class: "lead-col-summary",
                                     p { class: "lead-col-summary-kicker", "In this stage" }
-                                    p { class: "lead-col-summary-value", "{count}" }
+                                    if loading {
+                                        span {
+                                            class: "kanban-skeleton kanban-skeleton-summary",
+                                            "aria-hidden": "true",
+                                        }
+                                    } else {
+                                        p { class: "lead-col-summary-value", "{count}" }
+                                    }
                                     div { class: "lead-col-summary-row",
                                         span { "Avg score" }
-                                        strong { "{avg_value}" }
+                                        if loading {
+                                            span {
+                                                class: "kanban-skeleton kanban-skeleton-meta",
+                                                "aria-hidden": "true",
+                                            }
+                                        }
+                                        if cards.is_empty() {
+                                            strong { "{avg_value}" }
+                                        }
                                     }
                                 }
                             }
-                            if cards.is_empty() {
-                                p { class: "kanban-empty", "No leads" }
-                            }
-                            for lead in cards {
-                                {
-                                    let lead_id = lead.id.clone();
-                                    let card_locked = locked_ids.iter().any(|row| row == &lead_id);
-                                    let card_stages: Vec<String> = stages
-                                        .iter()
-                                        .filter(|stage| { **stage != "Converted" || lead.stage == "Converted" })
-                                        .cloned()
-                                        .collect();
-                                    rsx! {
-                                        LeadCard {
-                                            key: "{lead_id}",
-                                            lead: lead.clone(),
-                                            locked: card_locked,
-                                            stages: card_stages,
-                                            on_open: move |id: String| on_open.call(id),
-                                            on_drag_start: move |id: String| dragging.set(id),
-                                            on_drag_end: move |_| {
-                                                dragging.set(String::new());
-                                                over_stage.set(String::new());
-                                            },
-                                            on_stage: {
-                                                let lead_id = lead_id.clone();
-                                                let current = lead.stage.clone();
-                                                move |next: String| {
-                                                    if next == current {
-                                                        return;
+                            if loading {
+                                KanbanSkeletonCards { cards: 3, detailed: true }
+                            } else {
+                                if cards.is_empty() {
+                                    p { class: "kanban-empty", "No leads" }
+                                }
+                                for lead in cards {
+                                    {
+                                        let lead_id = lead.id.clone();
+                                        let card_locked = locked_ids.iter().any(|row| row == &lead_id);
+                                        let card_stages: Vec<String> = stages
+                                            .iter()
+                                            .filter(|stage| { **stage != "Converted" || lead.stage == "Converted" })
+                                            .cloned()
+                                            .collect();
+                                        rsx! {
+                                            LeadCard {
+                                                key: "{lead_id}",
+                                                lead: lead.clone(),
+                                                locked: card_locked,
+                                                stages: card_stages,
+                                                on_open: move |id: String| on_open.call(id),
+                                                on_drag_start: move |id: String| dragging.set(id),
+                                                on_drag_end: move |_| {
+                                                    dragging.set(String::new());
+                                                    over_stage.set(String::new());
+                                                },
+                                                on_stage: {
+                                                    let lead_id = lead_id.clone();
+                                                    let current = lead.stage.clone();
+                                                    move |next: String| {
+                                                        if next == current {
+                                                            return;
+                                                        }
+                                                        if next.eq_ignore_ascii_case("converted") {
+                                                            on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
+                                                            return;
+                                                        }
+                                                        let Some(token) = auth.session().map(|session| session.access_token) else {
+                                                            on_error.call("Sign in to continue.".to_owned());
+                                                            return;
+                                                        };
+                                                        move_lead_stage(token, counts, lead_id.clone(), next, on_error);
                                                     }
-                                                    if next.eq_ignore_ascii_case("converted") {
-                                                        on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
-                                                        return;
-                                                    }
-                                                    let Some(token) = auth.session().map(|session| session.access_token) else {
-                                                        on_error.call("Sign in to continue.".to_owned());
-                                                        return;
-                                                    };
-                                                    move_lead_stage(token, counts, lead_id.clone(), next, on_error);
-                                                }
-                                            },
+                                                },
+                                            }
                                         }
                                     }
                                 }
@@ -371,6 +409,39 @@ fn LeadCard(
                         "{option}"
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Placeholder cards shown inside a kanban column while its leads are loading.
+/// `detailed` matches the taller lead cards used by Marketing and Sales Leads.
+#[component]
+pub fn KanbanSkeletonCards(#[props(default = 3)] cards: usize, #[props(default)] detailed: bool) -> Element {
+    rsx! {
+        for index in 0..cards {
+            div {
+                key: "skeleton-{index}",
+                class: if detailed { "kanban-card lead-card kanban-skeleton-card" } else { "kanban-card kanban-skeleton-card" },
+                "aria-hidden": "true",
+                if detailed {
+                    div { class: "lead-card-top",
+                        span { class: "kanban-skeleton kanban-skeleton-avatar" }
+                        div { class: "lead-card-id",
+                            span { class: "kanban-skeleton kanban-skeleton-line is-title" }
+                            span { class: "kanban-skeleton kanban-skeleton-line is-short" }
+                        }
+                    }
+                    div { class: "lead-card-chips",
+                        span { class: "kanban-skeleton kanban-skeleton-chip" }
+                        span { class: "kanban-skeleton kanban-skeleton-chip" }
+                    }
+                    span { class: "kanban-skeleton kanban-skeleton-line" }
+                    span { class: "kanban-skeleton kanban-skeleton-line is-short" }
+                } else {
+                    span { class: "kanban-skeleton kanban-skeleton-line is-title" }
+                }
+                span { class: "kanban-skeleton kanban-skeleton-select" }
             }
         }
     }

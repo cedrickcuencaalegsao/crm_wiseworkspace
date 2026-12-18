@@ -2,9 +2,9 @@ use dioxus::prelude::*;
 
 use crate::access::use_access;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
-use crate::components::partner_field::PartnerField;
 use crate::components::lead_board::LeadBoard;
 use crate::components::page_toolbar::PageToolbar;
+use crate::components::partner_field::PartnerField;
 use crate::components::portal_form::{AreaField, CheckField, Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, LeadActionBar, RecordTable, TableRow};
 use crate::routes::Route;
@@ -26,6 +26,7 @@ pub fn MarketingLeads() -> Element {
     let auth = crate::hooks::use_auth::use_auth();
     let counts = crate::leads_api::use_new_lead_refresh();
     let mut board = use_signal(crate::leads_api::KanbanPage::default);
+    let mut board_loading = use_signal(|| true);
     let mut reload = use_signal(|| 0u32);
     let mut saving = use_signal(|| false);
     let mut open = use_signal(|| false);
@@ -52,16 +53,20 @@ pub fn MarketingLeads() -> Element {
         let _tick = reload();
         let _live = counts.generation();
         let Some(token) = auth.session().map(|session| session.access_token) else {
+            board_loading.set(false);
             return;
         };
         spawn(async move {
-            match crate::leads_api::fetch_kanban(&token, &crate::leads_api::KanbanFilter::default()).await {
+            match crate::leads_api::fetch_kanban(&token, &crate::leads_api::KanbanFilter::default())
+                .await
+            {
                 Ok(rows) => board.set(rows),
                 Err(message) => {
                     tone.set("error");
                     notice.set(message);
                 }
             }
+            board_loading.set(false);
         });
     });
 
@@ -122,6 +127,7 @@ pub fn MarketingLeads() -> Element {
             LeadBoard {
                 leads: loaded.clone(),
                 totals: page.totals.clone(),
+                loading: board_loading(),
                 add_label: "New lead".to_owned(),
                 on_add: can_add
                     .then(|| {
@@ -1386,33 +1392,33 @@ pub fn MarketingEvent(id: String) -> Element {
     use_effect({
         let route_id = route_id.clone();
         move || {
-        let _tick = reload();
-        let Some(token) = auth.session().map(|session| session.access_token) else {
-            return;
-        };
-        let event_id = route_id.clone();
-        spawn(async move {
-            match crate::leads_api::fetch_marketing_event(&token, &event_id).await {
-                Ok(event) => {
-                    if interest().trim().is_empty() {
-                        interest.set(event.name.clone());
+            let _tick = reload();
+            let Some(token) = auth.session().map(|session| session.access_token) else {
+                return;
+            };
+            let event_id = route_id.clone();
+            spawn(async move {
+                match crate::leads_api::fetch_marketing_event(&token, &event_id).await {
+                    Ok(event) => {
+                        if interest().trim().is_empty() {
+                            interest.set(event.name.clone());
+                        }
+                        missing.set(false);
+                        detail.set(Some(event));
                     }
-                    missing.set(false);
-                    detail.set(Some(event));
-                }
-                Err(error) => {
-                    if error.status == 404 {
-                        missing.set(true);
-                    } else {
-                        tone.set("error");
-                        notice.set(error.message);
+                    Err(error) => {
+                        if error.status == 404 {
+                            missing.set(true);
+                        } else {
+                            tone.set("error");
+                            notice.set(error.message);
+                        }
                     }
                 }
-            }
-            if let Ok(rows) = crate::leads_api::fetch_board(&token).await {
-                board.set(rows);
-            }
-        });
+                if let Ok(rows) = crate::leads_api::fetch_board(&token).await {
+                    board.set(rows);
+                }
+            });
         }
     });
 

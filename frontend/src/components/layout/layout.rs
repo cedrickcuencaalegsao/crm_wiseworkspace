@@ -908,6 +908,15 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
     menu
 }
 
+/// Text for a count badge. Counts above 99 show as "99+".
+fn badge_count_label(count: u32) -> String {
+    if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    }
+}
+
 /// Puts the new-lead count on the Marketing and Sales "Leads" rows. A zero count stays hidden.
 fn stamp_new_lead_count(items: &mut [NavItem], count: u32) {
     if count == 0 {
@@ -1042,7 +1051,7 @@ fn NavRow(
                     }
                     span { class: "nav-label", "{item.label}" }
                     if let Some(count) = item.count {
-                        span { class: "nav-count", "{count}" }
+                        span { class: "nav-count", "{badge_count_label(count)}" }
                     }
                     if let Some(badge) = item.badge {
                         NavBadgeDot { badge }
@@ -1301,7 +1310,7 @@ pub fn AuthenticatedLayout() -> Element {
                                         aria_current: if active { "page" } else { "false" },
                                         Icon { svg: module.icon, size: 20 }
                                         if new_leads > 0 {
-                                            span { class: "rail-count", "{new_leads}" }
+                                            span { class: "rail-count", "{badge_count_label(new_leads)}" }
                                         }
                                     }
                                 }

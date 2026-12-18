@@ -208,6 +208,9 @@ pub fn StatCard(
     #[props(default)]
     deck_last: bool,
     #[props(default)] data: Vec<f64>,
+    /// True while the value is still loading: a placeholder bar replaces the number.
+    #[props(default)]
+    loading: bool,
     /// Called with the card id when the user clicks it or presses Enter/Space on it.
     #[props(default)]
     on_activate: Option<EventHandler<&'static str>>,
@@ -280,7 +283,9 @@ pub fn StatCard(
         data.len(),
         values.join(", ")
     );
-    let card_label: String = if interactive {
+    let card_label: String = if loading {
+        format!("{title}: loading")
+    } else if interactive {
         format!(
             "{title}. Press Enter or Space to select. Hold Alt and press the arrow keys to move."
         )
@@ -304,6 +309,7 @@ pub fn StatCard(
             draggable: if can_drag { "true" } else { "false" },
             "aria-current": if interactive && active { "true" } else { "false" },
             "aria-label": "{card_label}",
+            "aria-busy": if loading { "true" } else { "false" },
 
             onpointerdown: move |_: PointerEvent| {
                 // A new press always starts fresh.
@@ -411,7 +417,14 @@ pub fn StatCard(
             div { class: "stat-body",
                 div { class: "stat-info",
                     h3 { class: "stat-title", "{title}" }
-                    p { class: "stat-value", "{value}" }
+                    if loading {
+                        span {
+                            class: "kanban-skeleton stat-skeleton-value",
+                            "aria-hidden": "true",
+                        }
+                    } else {
+                        p { class: "stat-value", "{value}" }
+                    }
                     if show_trend {
                         p { class: "{trend_class}",
                             Icon { svg: trend_icon, size: 14 }
@@ -424,39 +437,42 @@ pub fn StatCard(
                 }
 
                 if show_chart {
-                div { class: "stat-chart",
-                    svg {
-                        class: "stat-chart-svg",
-                        view_box: "0 0 {CHART_W} {CHART_H}",
-                        preserve_aspect_ratio: "none",
-                        role: "img",
-                        "aria-label": "{aria_label}",
-                        defs {
-                            linearGradient {
-                                id: "{gradient_id}",
-                                x1: "0",
-                                y1: "0",
-                                x2: "0",
-                                y2: "1",
-                                stop { offset: "0%", class: "stat-area-stop-top" }
-                                stop {
-                                    offset: "100%",
-                                    class: "stat-area-stop-bottom",
+                    div { class: "stat-chart",
+                        svg {
+                            class: "stat-chart-svg",
+                            view_box: "0 0 {CHART_W} {CHART_H}",
+                            preserve_aspect_ratio: "none",
+                            role: "img",
+                            "aria-label": "{aria_label}",
+                            defs {
+                                linearGradient {
+                                    id: "{gradient_id}",
+                                    x1: "0",
+                                    y1: "0",
+                                    x2: "0",
+                                    y2: "1",
+                                    stop {
+                                        offset: "0%",
+                                        class: "stat-area-stop-top",
+                                    }
+                                    stop {
+                                        offset: "100%",
+                                        class: "stat-area-stop-bottom",
+                                    }
                                 }
                             }
-                        }
-                        path {
-                            class: "stat-area",
-                            d: "{area}",
-                            fill: "url(#{gradient_id})",
-                        }
-                        path {
-                            class: "stat-spark",
-                            d: "{line}",
-                            path_length: "1",
+                            path {
+                                class: "stat-area",
+                                d: "{area}",
+                                fill: "url(#{gradient_id})",
+                            }
+                            path {
+                                class: "stat-spark",
+                                d: "{line}",
+                                path_length: "1",
+                            }
                         }
                     }
-                }
                 }
             }
         }
