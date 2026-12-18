@@ -339,6 +339,9 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
             dashboards,
         ));
     }
+    if access.marketing || access.sales {
+        menu.push(lead_management_group());
+    }
     menu.extend([
         leaf(
             "notifications",
@@ -615,9 +618,20 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
             | Route::Calendar {}
             | Route::Chats {}
             | Route::Security {}
+            | Route::LeadManagementLeads {}
+            | Route::LeadManagementRecentlyEncoded {}
+            | Route::LeadManagementRecentlyAssigned {}
     );
     if shared && access.signed_in && !access.admin {
-        return department_from_home(access);
+        return department_from_home(access).or_else(|| {
+            if access.marketing {
+                Some(Department::Marketing)
+            } else if access.sales {
+                Some(Department::Sales)
+            } else {
+                None
+            }
+        });
     }
     None
 }
@@ -885,9 +899,47 @@ fn department_switches(current: Department, access: &Access) -> Vec<NavItem> {
     links
 }
 
+/// Lead management submenu: Leads (kanban), Recently encoded, Recently assigned.
+fn lead_management_group() -> NavItem {
+    group(
+        "lead-management",
+        "Lead management",
+        icons::USERS,
+        false,
+        vec![
+            leaf(
+                "lead-mgmt-leads",
+                "Leads",
+                None,
+                Route::LeadManagementLeads {},
+            ),
+            leaf(
+                "lead-mgmt-recently-encoded",
+                "Recently encoded",
+                None,
+                Route::LeadManagementRecentlyEncoded {},
+            ),
+            leaf(
+                "lead-mgmt-recently-assigned",
+                "Recently assigned",
+                None,
+                Route::LeadManagementRecentlyAssigned {},
+            ),
+        ],
+    )
+}
+
 /// Sidebar for one department: its own pages, shared tools, and a way out.
 fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
     let mut menu = department_links(department, access);
+    // Department sidebars start with Dashboard; Lead management goes directly below it.
+    if matches!(department, Department::Marketing | Department::Sales)
+        && (access.marketing || access.sales)
+    {
+        let at = if menu.is_empty() { 0 } else { 1 };
+        menu.insert(at, lead_management_group());
+    }
+
     menu.push(group(
         "workspace",
         "Workspace",
@@ -923,7 +975,7 @@ fn stamp_new_lead_count(items: &mut [NavItem], count: u32) {
         return;
     }
     for item in items {
-        if item.id == "sales-leads" || item.id == "mkt-leads" {
+        if item.id == "sales-leads" || item.id == "mkt-leads" || item.id == "lead-mgmt-leads" {
             item.count = Some(count);
         }
         stamp_new_lead_count(&mut item.children, count);

@@ -5335,6 +5335,90 @@ button.cal-pill:disabled { cursor: default; }
 .stat-card:has(.stat-skeleton-value) {
   cursor: default;
 }
+
+/* ---------- Lead management charts & REST table filters ---------- */
+.lead-mgmt-charts {
+  margin-top: 0;
+}
+.lead-mgmt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-mgmt-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.lead-mgmt-stage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-mgmt-filter-label {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lead-mgmt-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.8fr) repeat(3, minmax(140px, 1fr)) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+.lead-mgmt-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-mgmt-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.lead-mgmt-pager-meta {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.lead-mgmt-pager-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+@media (max-width: 1024px) {
+  .lead-mgmt-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lead-mgmt-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .lead-mgmt-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lead-mgmt-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lead-mgmt-table .portal-table > .portal-search,
+.lead-mgmt-table .portal-table > .portal-pager {
+  display: none;
+}
+
 /* ---------- 7.3 Reduced motion (keep last: it must beat everything above) ---------- */
 @media (prefers-reduced-motion: reduce) {
   .nf-owl,

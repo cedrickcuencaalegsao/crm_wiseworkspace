@@ -51,6 +51,14 @@ async fn main() {
     // PostgreSQL
     let db = PgPoolOptions::new()
         .max_connections(10)
+        .after_connect(
+            |conn: &mut sqlx::PgConnection, _meta: sqlx::pool::PoolConnectionMetadata| {
+                Box::pin(async move {
+                    sqlx::query("SET jit = off").execute(&mut *conn).await?;
+                    Ok::<(), sqlx::Error>(())
+                })
+            },
+        )
         .connect_with(
             PgConnectOptions::new()
                 .host(&cfg.database.host)

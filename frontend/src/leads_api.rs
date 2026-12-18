@@ -914,3 +914,139 @@ struct ErrorBody {
     #[serde(default)]
     message: String,
 }
+
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LeadListFilter {
+    pub sort: String,
+    pub q: String,
+    pub stage: String,
+    pub source: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub page: u32,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct LeadListItem {
+    pub id: String,
+    pub lead_no: String,
+    pub first_name: String,
+    pub last_name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub source: String,
+    pub stage: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub score: i32,
+    #[serde(default)]
+    pub is_fsw: bool,
+    #[serde(default)]
+    pub assigned_to: Option<String>,
+    #[serde(default)]
+    pub assignee_name: String,
+    #[serde(default)]
+    pub created_by_name: String,
+    #[serde(default)]
+    pub assigned_by_name: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub assigned_at: String,
+    #[serde(default)]
+    pub assignment_source: String,
+}
+
+impl LeadListItem {
+    pub fn name(&self) -> String {
+        format!("{} {}", self.first_name, self.last_name)
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct LeadListResponse {
+    #[serde(default)]
+    pub items: Vec<LeadListItem>,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub limit: u32,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+pub async fn fetch_lead_list(
+    token: &str,
+    filter: &LeadListFilter,
+) -> Result<LeadListResponse, ApiFailure> {
+    let mut params: Vec<String> = Vec::new();
+    let sort = if filter.sort.trim().is_empty() {
+        "encoded"
+    } else {
+        filter.sort.trim()
+    };
+    params.push(format!("sort={}", urlencoding_piece(sort)));
+    let page = filter.page.max(1);
+    let limit = if filter.limit == 0 {
+        50
+    } else {
+        filter.limit.clamp(1, 100)
+    };
+    params.push(format!("page={page}"));
+    params.push(format!("limit={limit}"));
+    if !filter.q.trim().is_empty() {
+        params.push(format!("q={}", urlencoding_piece(filter.q.trim())));
+    }
+    if !filter.stage.trim().is_empty() && !filter.stage.eq_ignore_ascii_case("all") {
+        params.push(format!("stage={}", urlencoding_piece(filter.stage.trim())));
+    }
+    if !filter.source.trim().is_empty() && !filter.source.eq_ignore_ascii_case("all") {
+        params.push(format!(
+            "source={}",
+            urlencoding_piece(filter.source.trim())
+        ));
+    }
+    if !filter.date_from.trim().is_empty() {
+        params.push(format!(
+            "date_from={}",
+            urlencoding_piece(filter.date_from.trim())
+        ));
+    }
+    if !filter.date_to.trim().is_empty() {
+        params.push(format!(
+            "date_to={}",
+            urlencoding_piece(filter.date_to.trim())
+        ));
+    }
+    let path = format!("/api/leads?{}", params.join("&"));
+    read_json(reqwest::Method::GET, token, &path, None).await
+}
+
+/// Formats a UTC ISO-8601 timestamp ("YYYY-MM-DDTHH:MM:SSZ") in Asia/Manila time ("YYYY-MM-DD HH:MM PHT").
+pub fn format_manila_timestamp(utc_iso: &str) -> String {
+    let trimmed = utc_iso.trim();
+    if trimmed.is_empty() {
+        return "—".to_owned();
+    }
+    let parsed = js_sys::Date::parse(trimmed);
+    if !parsed.is_finite() {
+        return trimmed.to_owned();
+    }
+    let millis = parsed + 8.0 * 3_600_000.0;
+    let init = wasm_bindgen::JsValue::from_f64(millis);
+    let date = js_sys::Date::new(&init);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02} PHT",
+        date.get_utc_full_year(),
+        date.get_utc_month() + 1,
+        date.get_utc_date(),
+        date.get_utc_hours(),
+        date.get_utc_minutes(),
+    )
+}

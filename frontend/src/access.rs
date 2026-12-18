@@ -121,6 +121,9 @@ impl Access {
             | Route::Calendar {}
             | Route::Chats {}
             | Route::Security {} => true,
+            Route::LeadManagementLeads {}
+            | Route::LeadManagementRecentlyEncoded {}
+            | Route::LeadManagementRecentlyAssigned {} => self.marketing || self.sales,
             Route::MarketingDashboard {}
             | Route::MarketingLeads {}
             | Route::MarketingLead { .. }
