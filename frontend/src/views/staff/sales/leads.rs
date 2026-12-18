@@ -154,6 +154,7 @@ pub fn SalesLeads() -> Element {
     let auth = use_auth();
     let counts = crate::leads_api::use_new_lead_refresh();
     let mut board = use_signal(crate::leads_api::KanbanPage::default);
+    let mut board_loading = use_signal(|| true);
     let mut reload = use_signal(|| 0u32);
     let mut saving = use_signal(|| false);
     let mut view = use_signal(|| "Board".to_owned());
@@ -189,6 +190,7 @@ pub fn SalesLeads() -> Element {
             chip: board_chip(),
         };
         let Some(token) = auth.session().map(|session| session.access_token) else {
+            board_loading.set(false);
             return;
         };
         spawn(async move {
@@ -199,6 +201,7 @@ pub fn SalesLeads() -> Element {
                     notice.set(message);
                 }
             }
+            board_loading.set(false);
         });
     });
 
@@ -379,11 +382,12 @@ pub fn SalesLeads() -> Element {
                             id: stat.id,
                             title: stat.title.to_owned(),
                             value: stat.value.clone(),
+                            loading: board_loading(),
                             icon: stat.icon,
                             accent: stat.accent,
                             dragging: dragging_stat() == Some(stat.id),
                             drop_target: drop_stat() == Some(stat.id)
-                                                                                                                                                                                                                                                                                                                        && dragging_stat().is_some()
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        && dragging_stat().is_some()
                                 && dragging_stat() != Some(stat.id),
                             on_activate: move |_| {},
                             on_drag_start: move |id: &'static str| {
@@ -523,6 +527,7 @@ pub fn SalesLeads() -> Element {
                         LeadBoard {
                             leads: shown,
                             totals: page.totals.clone(),
+                            loading: board_loading(),
                             on_open: move |id: String| {
                                 nav.push(Route::SalesLead { id });
                             },
@@ -1464,6 +1469,7 @@ pub fn SalesPipeline() -> Element {
     let auth = use_auth();
     let mut board = use_signal(|| "Leads".to_owned());
     let mut leads = use_signal(Vec::<crate::leads_api::BoardLead>::new);
+    let mut leads_loading = use_signal(|| true);
     let mut reload = use_signal(|| 0u32);
     let mut notice = use_signal(String::new);
     let ws = store.snapshot();
@@ -1472,6 +1478,7 @@ pub fn SalesPipeline() -> Element {
     use_effect(move || {
         let _tick = reload();
         let Some(token) = auth.session().map(|session| session.access_token) else {
+            leads_loading.set(false);
             return;
         };
         spawn(async move {
@@ -1479,8 +1486,10 @@ pub fn SalesPipeline() -> Element {
                 Ok(rows) => leads.set(rows),
                 Err(message) => notice.set(message),
             }
+            leads_loading.set(false);
         });
     });
+
     let client_stages: Vec<String> = crate::state::CLIENT_STAGES
         .iter()
         .map(|s| s.to_string())
@@ -1501,10 +1510,16 @@ pub fn SalesPipeline() -> Element {
                 on_pick: move |v| board.set(v),
             }
             if board() == "Leads" {
-                div { class: "kanban",
+                div {
+                    class: "kanban",
+                    "aria-busy": if leads_loading() { "true" } else { "false" },
+                    "aria-label": if leads_loading() { "Loading leads" } else { "Lead pipeline" },
                     for stage in lead_stages.iter() {
                         div { key: "{stage}", class: "kanban-col",
                             strong { "{stage}" }
+                            if leads_loading() {
+                                crate::components::lead_board::KanbanSkeletonCards { cards: 3 }
+                            }
                             for lead in leads().iter().filter(|l| l.stage == *stage) {
                                 div { key: "{lead.id}", class: "kanban-card",
                                     span { "{lead.name()}" }
