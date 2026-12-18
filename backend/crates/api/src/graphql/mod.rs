@@ -369,42 +369,74 @@ async fn read_lead_board(
     let limit: Option<i32> = per_stage.map(|value: i32| value.clamp(1, 50));
 
     let sql = if limit.is_some() {
-        // One small lookup per stage name, so each lookup reads only its newest rows.
+        // Match stage_id directly so each stage reads idx_leads_board_stage.
+        // Leads with no stage are a separate lookup, so the OR does not hide that index.
         format!(
             "WITH stage_names AS (
-                SELECT DISTINCT st.name AS stage
+                SELECT DISTINCT st.name AS stage, st.id AS stage_id
                 FROM stages st
                 UNION
-                SELECT initcap(s.status)
+                SELECT initcap(s.status),
+                       (SELECT st.id FROM stages st WHERE st.name = initcap(s.status) LIMIT 1)
                 FROM (VALUES ('new'), ('contacted'), ('qualified'), ('converted'), ('lost')) AS s(status)
              ),
              picked AS (
                 SELECT l.*
                 FROM stage_names sn
                 CROSS JOIN LATERAL (
-                    SELECT l.id,
-                           l.lead_no,
-                           l.first_name,
-                           l.last_name,
-                           l.email,
-                           l.phone,
-                           l.source_id,
-                           l.stage_id,
-                           l.status,
-                           l.is_fsw,
-                           l.rank_score,
-                           l.assigned_to,
-                           l.created_by,
-                           l.created_at
-                    FROM leads l
-                    LEFT JOIN lead_sources src ON src.id = l.source_id
-                    WHERE l.branch_id = $1::uuid
-                      AND (
-                            l.stage_id IN (SELECT st.id FROM stages st WHERE st.name = sn.stage)
-                            OR (l.stage_id IS NULL AND initcap(l.status) = sn.stage)
-                          )
-                      AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
-                      {BOARD_FILTER_SQL}
+                    SELECT l.*
+                    FROM (
+                        (
+                            SELECT l.id,
+                                   l.lead_no,
+                                   l.first_name,
+                                   l.last_name,
+                                   l.email,
+                                   l.phone,
+                                   l.source_id,
+                                   l.stage_id,
+                                   l.status,
+                                   l.is_fsw,
+                                   l.rank_score,
+                                   l.assigned_to,
+                                   l.created_by,
+                                   l.created_at
+                            FROM leads l
+                            LEFT JOIN lead_sources src ON src.id = l.source_id
+                            WHERE l.branch_id = $1::uuid
+                              AND l.stage_id = sn.stage_id
+                              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+                              {BOARD_FILTER_SQL}
+                            ORDER BY l.created_at DESC, l.id DESC
+                            LIMIT $7::int
+                        )
+                        UNION ALL
+                        (
+                            SELECT l.id,
+                                   l.lead_no,
+                                   l.first_name,
+                                   l.last_name,
+                                   l.email,
+                                   l.phone,
+                                   l.source_id,
+                                   l.stage_id,
+                                   l.status,
+                                   l.is_fsw,
+                                   l.rank_score,
+                                   l.assigned_to,
+                                   l.created_by,
+                                   l.created_at
+                            FROM leads l
+                            LEFT JOIN lead_sources src ON src.id = l.source_id
+                            WHERE l.branch_id = $1::uuid
+                              AND l.stage_id IS NULL
+                              AND initcap(l.status) = sn.stage
+                              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+                              {BOARD_FILTER_SQL}
+                            ORDER BY l.created_at DESC, l.id DESC
+                            LIMIT $7::int
+                        )
+                    ) l
                     ORDER BY l.created_at DESC, l.id DESC
                     LIMIT $7::int
                 ) l
