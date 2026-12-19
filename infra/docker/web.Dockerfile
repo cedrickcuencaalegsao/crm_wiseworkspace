@@ -91,7 +91,7 @@ RUN --mount=type=cache,id=crm-wasm-target,target=/app/target \
     fi; \
     cp -r "$DX_PUBLIC" /out
 
-FROM nginx:stable-alpine
-COPY infra/nginx/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /out /usr/share/nginx/html
-EXPOSE 80
+FROM caddy:2-alpine
+COPY infra/docker/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /out /srv
+EXPOSE 8080

@@ -461,7 +461,7 @@ pub fn SalesLeads(
                             accent: stat.accent,
                             dragging: dragging_stat() == Some(stat.id),
                             drop_target: drop_stat() == Some(stat.id)
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                && dragging_stat().is_some()
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            && dragging_stat().is_some()
                                 && dragging_stat() != Some(stat.id),
                             on_activate: move |_| {},
                             on_drag_start: move |id: &'static str| {
@@ -492,25 +492,90 @@ pub fn SalesLeads(
                         }
                     }
                 }
-                if show_graphs && !board_loading() && !page.totals.is_empty() {
-                    div { class: "chart-grid lead-mgmt-charts",
-                        BarChart {
-                            title: "Leads by stage".to_owned(),
-                            description: "Live per-stage totals and unassigned count".to_owned(),
-                            labels: chart_labels.clone(),
-                            full_labels: chart_labels,
-                            series: stage_bar_series,
-                            footer: bar_footer,
-                            footer_note: bar_footer_note,
-                            footer_icon: icons::CHART_COLUMN,
+                if show_graphs {
+                    if board_loading() {
+                        div {
+                            class: "chart-grid lead-mgmt-charts",
+                            "aria-busy": "true",
+                            "aria-label": "Loading lead charts",
+                            figure { class: "line-chart bar-chart chart-skeleton-card",
+                                figcaption { class: "line-chart-head",
+                                    div { class: "line-chart-head-text",
+                                        span { class: "kanban-skeleton chart-skeleton-title" }
+                                        span { class: "kanban-skeleton chart-skeleton-desc" }
+                                    }
+                                }
+                                div {
+                                    class: "chart-skeleton-bars",
+                                    "aria-hidden": "true",
+                                    for (idx , pct) in [68, 42, 86, 54, 74, 36, 62, 48].iter().enumerate() {
+                                        div {
+                                            key: "{idx}",
+                                            class: "chart-skeleton-bar-col",
+                                            span {
+                                                class: "kanban-skeleton chart-skeleton-bar",
+                                                style: "height: {pct}%",
+                                            }
+                                            span { class: "kanban-skeleton chart-skeleton-tick" }
+                                        }
+                                    }
+                                }
+                                div { class: "line-chart-footer",
+                                    span { class: "kanban-skeleton chart-skeleton-foot-main" }
+                                    span { class: "kanban-skeleton chart-skeleton-foot-note" }
+                                }
+                            }
+                            figure { class: "line-chart funnel-chart chart-skeleton-card",
+                                figcaption { class: "line-chart-head",
+                                    div { class: "line-chart-head-text",
+                                        span { class: "kanban-skeleton chart-skeleton-title" }
+                                        span { class: "kanban-skeleton chart-skeleton-desc" }
+                                    }
+                                }
+                                div {
+                                    class: "chart-skeleton-funnel",
+                                    "aria-hidden": "true",
+                                    for (idx , pct) in [96, 74, 52, 32].iter().enumerate() {
+                                        div {
+                                            key: "{idx}",
+                                            class: "chart-skeleton-funnel-row",
+                                            span { class: "kanban-skeleton chart-skeleton-funnel-label" }
+                                            span { class: "chart-skeleton-funnel-track",
+                                                span {
+                                                    class: "kanban-skeleton chart-skeleton-funnel-bar",
+                                                    style: "width: {pct}%",
+                                                }
+                                            }
+                                            span { class: "kanban-skeleton chart-skeleton-funnel-val" }
+                                        }
+                                    }
+                                }
+                                div { class: "line-chart-footer",
+                                    span { class: "kanban-skeleton chart-skeleton-foot-main" }
+                                    span { class: "kanban-skeleton chart-skeleton-foot-note" }
+                                }
+                            }
                         }
-                        FunnelChart {
-                            title: "Pipeline funnel".to_owned(),
-                            description: "Active progression from New through Converted".to_owned(),
-                            stages: funnel_stages,
-                            footer: funnel_footer,
-                            footer_note: funnel_footer_note,
-                            footer_icon: icons::TRENDING_UP,
+                    } else if !page.totals.is_empty() {
+                        div { class: "chart-grid lead-mgmt-charts",
+                            BarChart {
+                                title: "Leads by stage".to_owned(),
+                                description: "Live per-stage totals and unassigned count".to_owned(),
+                                labels: chart_labels.clone(),
+                                full_labels: chart_labels,
+                                series: stage_bar_series,
+                                footer: bar_footer,
+                                footer_note: bar_footer_note,
+                                footer_icon: icons::CHART_COLUMN,
+                            }
+                            FunnelChart {
+                                title: "Pipeline funnel".to_owned(),
+                                description: "Active progression from New through Converted".to_owned(),
+                                stages: funnel_stages,
+                                footer: funnel_footer,
+                                footer_note: funnel_footer_note,
+                                footer_icon: icons::TRENDING_UP,
+                            }
                         }
                     }
                 }

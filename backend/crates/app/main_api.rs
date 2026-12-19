@@ -99,7 +99,10 @@ async fn main() {
         login,
     });
 
-    let app = api::middleware::guard(api::rest::router()).with_state(state);
+    let app = api::middleware::guard(api::rest::router().layer(
+        axum::middleware::from_fn_with_state(state.clone(), api::rest::maintenance_gate),
+    ))
+    .with_state(state);
 
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();

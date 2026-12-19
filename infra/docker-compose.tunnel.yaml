@@ -2,8 +2,8 @@ services:
   tunnel-quick:
     image: cloudflare/cloudflared:latest
     pull_policy: missing
-    command: tunnel --no-autoupdate --url http://web:80
-    depends_on: [web]
+    command: tunnel --no-autoupdate --url http://nginx:80
+    depends_on: [nginx]
     restart: unless-stopped
     profiles: [quick]
 
@@ -24,7 +24,7 @@ services:
       - tunneltoken:/token:ro
     depends_on:
       tunnel-token: { condition: service_completed_successfully }
-      web: { condition: service_started }
+      nginx: { condition: service_started }
     restart: unless-stopped
     profiles: [named]
 
