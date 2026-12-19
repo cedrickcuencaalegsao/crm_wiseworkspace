@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>We'll Be Back Shortly — Wise Workspace</title>
+  <link rel="icon" type="image/png" href="/maintenance/owly.png" />
+  <style>
+    :root {
+      --blue: #264dcd;
+      --blue-light: #5177f2;
+      --blue-dark: #2049cf;
+      --page-bg: #edf2fb;
+      --white: #ffffff;
+      --navy: #0f1b3d;
+      --muted: #6b7280;
+      --text-secondary: #4b5563;
+
+      --space-1h: 6px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-5: 20px;
+      --space-6: 24px;
+
+      --radius-xl: 12px;
+      --radius-3xl: 20px;
+      --radius-pill: 999px;
+
+      --font: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --fs-sm: 0.875rem;
+      --fs-base: 1rem;
+      --fs-3xl: 1.75rem;
+      --fw-medium: 500;
+      --fw-semibold: 600;
+      --fw-bold: 700;
+
+      --ease: ease;
+      --ease-pop: cubic-bezier(0.2, 0.9, 0.3, 1.3);
+      --dur-fast: 0.15s;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--page-bg);
+      font-family: var(--font);
+      color: var(--navy);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .error-layout {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: var(--space-6);
+      background: var(--page-bg);
+      overflow: hidden;
+    }
+
+    .nf {
+      width: 100%;
+      max-width: 760px;
+      text-align: center;
+    }
+
+    /* Owly on the left, bubble on the right */
+    .nf-scene {
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: center;
+      justify-content: center;
+      gap: 36px;
+    }
+
+    .nf-owl-wrap {
+      position: relative;
+      flex-shrink: 0;
+      width: 240px;
+      display: grid;
+      place-items: center;
+    }
+
+    .nf-owl {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .nf-bubble {
+      position: relative;
+      max-width: 350px;
+      padding: var(--space-5) var(--space-6);
+      background: var(--white);
+      border-radius: var(--radius-3xl);
+      box-shadow: 0 12px 32px rgba(38, 77, 205, 0.12);
+      text-align: left;
+      animation: nf-pop 0.45s var(--ease-pop) 0.2s both;
+    }
+
+    /* Tail pointing left, toward Owly */
+    .nf-bubble::before {
+      content: "";
+      position: absolute;
+      left: -10px;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      background: var(--white);
+      transform: translateY(-50%) rotate(45deg);
+      border-radius: 3px;
+    }
+
+    .nf-bubble p {
+      position: relative;
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+      line-height: 1.55;
+    }
+
+    .nf-bubble .nf-bubble-title {
+      margin-bottom: var(--space-1h);
+      color: var(--navy);
+      font-size: 1.1rem;
+      font-weight: var(--fw-bold);
+    }
+
+    .nf-title {
+      margin: 36px 0 var(--space-2);
+      font-size: var(--fs-3xl);
+      font-weight: var(--fw-bold);
+      letter-spacing: -0.02em;
+      color: var(--navy);
+    }
+
+    .nf-sub {
+      margin: 0 auto var(--space-6);
+      max-width: 440px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.55;
+    }
+
+    .nf-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      justify-content: center;
+    }
+
+    .nf-status {
+      margin: var(--space-5) 0 0;
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      color: var(--muted);
+    }
+
+    /* Matches .btn, .btn-primary, .btn-secondary */
+    .btn {
+      font-family: var(--font);
+      font-size: var(--fs-base);
+      font-weight: var(--fw-semibold);
+      padding: 14px 28px;
+      cursor: pointer;
+      transition:
+        background-color var(--dur-fast) var(--ease),
+        border-color var(--dur-fast) var(--ease),
+        color var(--dur-fast) var(--ease),
+        transform 0.05s var(--ease);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn:focus-visible {
+      outline: 3px solid var(--blue-light);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      background: var(--blue);
+      color: var(--white);
+      border: none;
+      border-radius: var(--radius-xl);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--blue-light);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      background: var(--blue-dark);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--blue);
+      border: 2px solid var(--blue);
+      border-radius: var(--radius-pill);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      color: var(--blue-light);
+      border-color: var(--blue-light);
+    }
+
+    .btn-secondary:active:not(:disabled) {
+      color: var(--blue-dark);
+      border-color: var(--blue-dark);
+    }
+
+    @keyframes nf-pop {
+      from {
+        opacity: 0;
+        transform: scale(0.85) translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .nf-scene {
+        flex-direction: column;
+        gap: var(--space-6);
+      }
+      .nf-owl-wrap {
+        width: 190px;
+      }
+      .nf-bubble {
+        text-align: center;
+      }
+      .nf-bubble::before {
+        left: 50%;
+        top: auto;
+        bottom: -10px;
+        transform: translateX(-50%) rotate(45deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .nf-bubble {
+        animation: none;
+      }
+      .btn {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="error-layout">
+    <div class="nf">
+      <div class="nf-scene">
+        <div class="nf-bubble" role="status" aria-live="polite">
+          <p class="nf-bubble-title">Hoo-hoo! We'll be right back...</p>
+          <p>
+            ...we're giving Wise Workspace a quick tune-up right now. Your work is safe,
+            and we'll have everything ready for you in just a moment.
+          </p>
+        </div>
+
+        <div class="nf-owl-wrap">
+          <img
+            class="nf-owl"
+            id="owly-gif"
+            src="/maintenance/owly_maintainance.gif"
+            alt="Owly, the Wise mascot"
+          />
+        </div>
+      </div>
+
+      <h1 class="nf-title">We'll be back shortly</h1>
+      <p class="nf-sub">
+        No need to do anything — this page will bring you back in automatically once the update finishes.
+      </p>
+
+      <div class="nf-actions">
+        <button type="button" class="btn btn-primary" onclick="window.location.reload()">
+          Check again
+        </button>
+        <button type="button" class="btn btn-secondary" id="retry-btn">
+          Pause auto-refresh
+        </button>
+      </div>
+
+      <p class="nf-status" id="retry-status">Checking again in 30 seconds</p>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      // Match page background to the exact top-left pixel of the GIF
+      var gif = document.getElementById("owly-gif");
+      function syncBgFromGif() {
+        try {
+          if (!gif.naturalWidth || !gif.naturalHeight) return;
+          var canvas = document.createElement("canvas");
+          canvas.width = 4;
+          canvas.height = 4;
+          var ctx = canvas.getContext("2d");
+          ctx.drawImage(gif, 0, 0, 4, 4, 0, 0, 4, 4);
+          var p = ctx.getImageData(2, 2, 1, 1).data;
+          if (p[3] > 250) {
+            document.documentElement.style.setProperty(
+              "--page-bg",
+              "rgb(" + p[0] + ", " + p[1] + ", " + p[2] + ")"
+            );
+          }
+        } catch (_) {}
+      }
+      if (gif.complete) {
+        syncBgFromGif();
+      } else {
+        gif.addEventListener("load", syncBgFromGif);
+      }
+
+      var remaining = 30;
+      var paused = false;
+      var btn = document.getElementById("retry-btn");
+      var status = document.getElementById("retry-status");
+
+      function render() {
+        if (paused) {
+          btn.textContent = "Resume auto-refresh";
+          status.textContent = "Auto-refresh paused";
+        } else {
+          btn.textContent = "Pause auto-refresh";
+          status.textContent = "Checking again in " + remaining + (remaining === 1 ? " second" : " seconds");
+        }
+      }
+
+      btn.addEventListener("click", function () {
+        paused = !paused;
+        if (!paused && remaining <= 0) {
+          remaining = 30;
+        }
+        render();
+      });
+
+      setInterval(function () {
+        if (paused) return;
+        remaining -= 1;
+        if (remaining <= 0) {
+          status.textContent = "Checking now...";
+          window.location.reload();
+        } else {
+          render();
+        }
+      }, 1000);
+    })();
+  </script>
+</body>
+</html>

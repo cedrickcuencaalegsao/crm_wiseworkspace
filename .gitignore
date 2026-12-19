@@ -5,3 +5,5 @@ config.local.toml
 .envconfig.local.toml
 .DS_Store
 .idea
+/infra/logs
+infra/nginx/maintenance/maintenance.flag

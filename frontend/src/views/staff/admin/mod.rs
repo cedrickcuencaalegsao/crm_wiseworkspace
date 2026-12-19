@@ -1,13 +1,14 @@
-use dioxus::prelude::*;
-
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
+use crate::hooks::use_auth::{use_auth, Session};
 use crate::routes::Route;
 use crate::state::{
     format_money, use_workspace, ApiKey, BackupRun, MasterItem, PackageService, StaffUser, TODAY,
 };
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 
 #[component]
 pub fn AdminHome() -> Element {
@@ -17,16 +18,240 @@ pub fn AdminHome() -> Element {
         section { class: "portal-stack",
             div { class: "page-header",
                 h1 { class: "page-title", "Admin" }
-                p { class: "page-sub", "Masterlists, people, records, audit, archive, backups, errors, workflows, and the API." }
+                p { class: "page-sub",
+                    "Masterlists, people, records, audit, archive, backups, errors, workflows, and the API."
+                }
             }
             ul { class: "portal-inline",
-                li { button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::AdminMasterlists {}); }, "Masterlists" } }
-                li { button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::AdminUsers {}); }, "Users" } }
-                li { button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::AdminRecords {}); }, "Records" } }
-                li { button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::SystemDashboard {}); }, "System performance" } }
-                li { button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::AdminAudit {}); }, "Audit" } }
+                li {
+                    button {
+                        class: "card-link",
+                        r#type: "button",
+                        onclick: move |_| {
+                            nav.push(Route::AdminMasterlists {});
+                        },
+                        "Masterlists"
+                    }
+                }
+                li {
+                    button {
+                        class: "card-link",
+                        r#type: "button",
+                        onclick: move |_| {
+                            nav.push(Route::AdminUsers {});
+                        },
+                        "Users"
+                    }
+                }
+                li {
+                    button {
+                        class: "card-link",
+                        r#type: "button",
+                        onclick: move |_| {
+                            nav.push(Route::AdminRecords {});
+                        },
+                        "Records"
+                    }
+                }
+                li {
+                    button {
+                        class: "card-link",
+                        r#type: "button",
+                        onclick: move |_| {
+                            nav.push(Route::SystemDashboard {});
+                        },
+                        "System performance"
+                    }
+                }
+                li {
+                    button {
+                        class: "card-link",
+                        r#type: "button",
+                        onclick: move |_| {
+                            nav.push(Route::AdminAudit {});
+                        },
+                        "Audit"
+                    }
+                }
             }
-            p { class: "page-sub", "{ws.leads.len()} leads · {ws.clients.len()} clients · {ws.proposals.len()} proposals · {ws.staff.len()} staff" }
+            p { class: "page-sub",
+                "{ws.leads.len()} leads · {ws.clients.len()} clients · {ws.proposals.len()} proposals · {ws.staff.len()} staff"
+            }
+            MaintenanceCard {}
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct MaintenancePayload {
+    enabled: bool,
+    message: String,
+    retry_after_secs: u64,
+}
+
+fn maintenance_api_url(path: &str) -> String {
+    let origin = web_sys::window()
+        .and_then(|w: web_sys::Window| w.location().origin().ok())
+        .unwrap_or_default();
+    format!("{origin}{path}")
+}
+
+#[component]
+fn MaintenanceCard() -> Element {
+    let auth = use_auth();
+    let mut enabled = use_signal(|| false);
+    let mut message = use_signal(|| {
+        "Wise Workspace is undergoing scheduled maintenance. Please try again shortly.".to_owned()
+    });
+    let mut retry_after = use_signal(|| "120".to_owned());
+    let mut loading = use_signal(|| true);
+    let mut saving = use_signal(|| false);
+    let mut notice = use_signal(String::new);
+    let mut notice_tone = use_signal(|| "ok");
+
+    use_effect(move || {
+        let token = auth.session().map(|s: Session| s.access_token);
+        spawn(async move {
+            let Some(token) = token else {
+                loading.set(false);
+                return;
+            };
+            let client = reqwest::Client::new();
+            let resp = client
+                .get(maintenance_api_url("/api/admin/maintenance"))
+                .bearer_auth(token)
+                .send()
+                .await;
+            if let Ok(res) = resp {
+                if let Ok(data) = res.json::<MaintenancePayload>().await {
+                    enabled.set(data.enabled);
+                    message.set(data.message);
+                    retry_after.set(data.retry_after_secs.to_string());
+                }
+            }
+            loading.set(false);
+        });
+    });
+
+    let toggle = use_callback(move |next_enabled: bool| {
+        if saving() {
+            return;
+        }
+        let Some(token) = auth.session().map(|s: Session| s.access_token) else {
+            notice_tone.set("warn");
+            notice.set("Sign in as an administrator first.".to_owned());
+            return;
+        };
+        let secs = retry_after()
+            .trim()
+            .parse::<u64>()
+            .unwrap_or(120)
+            .clamp(10, 86_400);
+        let payload = MaintenancePayload {
+            enabled: next_enabled,
+            message: message(),
+            retry_after_secs: secs,
+        };
+        saving.set(true);
+        notice.set(String::new());
+        spawn(async move {
+            let client = reqwest::Client::new();
+            let resp = client
+                .put(maintenance_api_url("/api/admin/maintenance"))
+                .bearer_auth(token)
+                .json(&payload)
+                .send()
+                .await;
+            match resp {
+                Ok(res) if res.status().is_success() => {
+                    if let Ok(updated) = res.json::<MaintenancePayload>().await {
+                        enabled.set(updated.enabled);
+                        message.set(updated.message);
+                        retry_after.set(updated.retry_after_secs.to_string());
+                        notice_tone.set("ok");
+                        notice.set(if updated.enabled {
+                            "Maintenance mode enabled. Non-admin API requests now receive HTTP 503."
+                                .to_owned()
+                        } else {
+                            "Maintenance mode disabled. Normal traffic restored.".to_owned()
+                        });
+                    }
+                }
+                Ok(res) => {
+                    notice_tone.set("warn");
+                    notice.set(format!(
+                        "Could not update maintenance mode (HTTP {}).",
+                        res.status().as_u16()
+                    ));
+                }
+                Err(err) => {
+                    notice_tone.set("warn");
+                    notice.set(format!("Request failed: {err}"));
+                }
+            }
+            saving.set(false);
+        });
+    });
+
+    let status_class = if enabled() {
+        "maint-badge is-active"
+    } else {
+        "maint-badge is-live"
+    };
+    let status_label = if loading() {
+        "Checking status..."
+    } else if enabled() {
+        "Maintenance active (HTTP 503)"
+    } else {
+        "Live — normal traffic"
+    };
+
+    rsx! {
+        div { class: "maint-card",
+            div { class: "maint-card-head",
+                div {
+                    h2 { class: "maint-card-title", "Application Maintenance Mode" }
+                    p { class: "maint-card-sub",
+                        "Pause non-admin API traffic with HTTP 503 while Docker remains running. Administrators stay signed in."
+                    }
+                }
+                span { class: "{status_class}", "{status_label}" }
+            }
+            if !notice().is_empty() {
+                Notice { tone: notice_tone(), text: notice() }
+            }
+            div { class: "maint-card-fields",
+                TextField {
+                    label: "Maintenance message".to_owned(),
+                    value: message(),
+                    on_input: move |v: String| message.set(v),
+                }
+                TextField {
+                    label: "Retry-After (seconds)".to_owned(),
+                    value: retry_after(),
+                    on_input: move |v: String| retry_after.set(v),
+                }
+            }
+            div { class: "maint-card-actions",
+                if enabled() {
+                    PrimaryButton { onclick: move |_| toggle.call(false),
+                        if saving() {
+                            "Updating..."
+                        } else {
+                            "Disable maintenance mode"
+                        }
+                    }
+                    SecondaryButton { onclick: move |_| toggle.call(true), "Save message" }
+                } else {
+                    PrimaryButton { onclick: move |_| toggle.call(true),
+                        if saving() {
+                            "Updating..."
+                        } else {
+                            "Enable maintenance mode"
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -63,27 +288,45 @@ pub fn AdminMasterlists() -> Element {
         section { class: "portal-stack",
             div { class: "page-header",
                 h1 { class: "page-title", "Masterlists" }
-                p { class: "page-sub", "Document types, stages, programs, schools, lead sources, and countries." }
+                p { class: "page-sub",
+                    "Document types, stages, programs, schools, lead sources, and countries."
+                }
             }
             if !notice().is_empty() {
                 Notice { tone: "ok", text: notice() }
             }
-            SelectField { label: "List".to_owned(), value: list(), options, on_input: move |v| list.set(v) }
+            SelectField {
+                label: "List".to_owned(),
+                value: list(),
+                options,
+                on_input: move |v| list.set(v),
+            }
             div { class: "portal-inline",
-                TextField { label: "Name".to_owned(), value: name(), on_input: move |v| name.set(v) }
+                TextField {
+                    label: "Name".to_owned(),
+                    value: name(),
+                    on_input: move |v| name.set(v),
+                }
                 PrimaryButton {
                     onclick: move |_| {
-                        if name().trim().is_empty() { return; }
-                        store.update(|ws| {
-                            let id = ws.alloc("MS");
-                            ws.master.insert(0, MasterItem {
-                                id,
-                                list: list(),
-                                name: name().trim().to_owned(),
-                                code: name().trim().to_ascii_lowercase().replace(' ', "-"),
+                        if name().trim().is_empty() {
+                            return;
+                        }
+                        store
+                            .update(|ws| {
+                                let id = ws.alloc("MS");
+                                ws.master
+                                    .insert(
+                                        0,
+                                        MasterItem {
+                                            id,
+                                            list: list(),
+                                            name: name().trim().to_owned(),
+                                            code: name().trim().to_ascii_lowercase().replace(' ', "-"),
+                                        },
+                                    );
+                                ws.audit("changed", "added a masterlist row");
                             });
-                            ws.audit("changed", "added a masterlist row");
-                        });
                         name.set(String::new());
                         notice.set("Saved.".into());
                     },
@@ -94,10 +337,11 @@ pub fn AdminMasterlists() -> Element {
                 columns: vec!["Code".into(), "Name".into()],
                 rows,
                 on_open: move |id: String| {
-                    store.update(move |ws| {
-                        ws.master.retain(|item| item.id != id);
-                        ws.audit("changed", &format!("removed master {id}"));
-                    });
+                    store
+                        .update(move |ws| {
+                            ws.master.retain(|item| item.id != id);
+                            ws.audit("changed", &format!("removed master {id}"));
+                        });
                 },
             }
         }
@@ -142,50 +386,86 @@ pub fn AdminUsers() -> Element {
         section { class: "portal-stack",
             div { class: "page-header",
                 h1 { class: "page-title", "Users and roles" }
-                p { class: "page-sub", "A person can belong to more than one department. Separate department codes with a comma." }
+                p { class: "page-sub",
+                    "A person can belong to more than one department. Separate department codes with a comma."
+                }
             }
             if !notice().is_empty() {
                 Notice { tone: "ok", text: notice() }
             }
             div { class: "portal-form",
-                TextField { label: "Name".to_owned(), value: name(), on_input: move |v| name.set(v) }
-                TextField { label: "Email".to_owned(), value: email(), on_input: move |v| email.set(v) }
-                SelectField { label: "Role".to_owned(), value: role(), options: roles, on_input: move |v| role.set(v) }
-                TextField { label: "Departments".to_owned(), value: departments(), on_input: move |v| departments.set(v), placeholder: "sales, documentation".to_owned() }
+                TextField {
+                    label: "Name".to_owned(),
+                    value: name(),
+                    on_input: move |v| name.set(v),
+                }
+                TextField {
+                    label: "Email".to_owned(),
+                    value: email(),
+                    on_input: move |v| email.set(v),
+                }
+                SelectField {
+                    label: "Role".to_owned(),
+                    value: role(),
+                    options: roles,
+                    on_input: move |v| role.set(v),
+                }
+                TextField {
+                    label: "Departments".to_owned(),
+                    value: departments(),
+                    on_input: move |v| departments.set(v),
+                    placeholder: "sales, documentation".to_owned(),
+                }
             }
             PrimaryButton {
                 onclick: move |_| {
-                    store.update(|ws| {
-                        let id = ws.alloc("ST");
-                        ws.staff.insert(0, StaffUser {
-                            id,
-                            name: name(),
-                            email: email(),
-                            roles: vec![role()],
-                            departments: departments().split(',').map(|d| d.trim().to_owned()).filter(|d| !d.is_empty()).collect(),
-                            branch: "Manila".into(),
+                    store
+                        .update(|ws| {
+                            let id = ws.alloc("ST");
+                            ws.staff
+                                .insert(
+                                    0,
+                                    StaffUser {
+                                        id,
+                                        name: name(),
+                                        email: email(),
+                                        roles: vec![role()],
+                                        departments: departments()
+                                            .split(',')
+                                            .map(|d| d.trim().to_owned())
+                                            .filter(|d| !d.is_empty())
+                                            .collect(),
+                                        branch: "Manila".into(),
+                                    },
+                                );
+                            ws.audit("changed", "added a staff user");
                         });
-                        ws.audit("changed", "added a staff user");
-                    });
                     notice.set("User saved.".into());
                 },
                 "Add user"
             }
             RecordTable {
-                columns: vec!["Name".into(), "Email".into(), "Roles".into(), "Departments".into(), "Branch".into()],
+                columns: vec![
+                    "Name".into(),
+                    "Email".into(),
+                    "Roles".into(),
+                    "Departments".into(),
+                    "Branch".into(),
+                ],
                 rows,
                 on_open: move |id: String| {
-                    store.update(move |ws| {
-                        if let Some(user) = ws.staff.iter_mut().find(|s| s.id == id) {
-                            if !user.departments.iter().any(|d| d == "documentation") {
-                                user.departments.push("documentation".into());
+                    store
+                        .update(move |ws| {
+                            if let Some(user) = ws.staff.iter_mut().find(|s| s.id == id) {
+                                if !user.departments.iter().any(|d| d == "documentation") {
+                                    user.departments.push("documentation".into());
+                                }
+                                if !user.roles.iter().any(|r| r == "documentation_officer") {
+                                    user.roles.push("documentation_officer".into());
+                                }
                             }
-                            if !user.roles.iter().any(|r| r == "documentation_officer") {
-                                user.roles.push("documentation_officer".into());
-                            }
-                        }
-                        ws.audit("changed", &format!("added a department on {id}"));
-                    });
+                            ws.audit("changed", &format!("added a department on {id}"));
+                        });
                     notice.set("Added Documentation to that user.".into());
                 },
             }
@@ -218,25 +498,48 @@ pub fn AdminPackages() -> Element {
             div { class: "page-header",
                 h1 { class: "page-title", "Packages and services" }
             }
-            if !notice().is_empty() { Notice { tone: "ok", text: notice() } }
+            if !notice().is_empty() {
+                Notice { tone: "ok", text: notice() }
+            }
             div { class: "portal-form",
-                TextField { label: "Name".to_owned(), value: name(), on_input: move |v| name.set(v) }
+                TextField {
+                    label: "Name".to_owned(),
+                    value: name(),
+                    on_input: move |v| name.set(v),
+                }
                 SelectField {
                     label: "Kind".to_owned(),
                     value: kind(),
                     options: vec![("package".into(), "Package".into()), ("service".into(), "Service".into())],
                     on_input: move |v| kind.set(v),
                 }
-                TextField { label: "Price".to_owned(), value: price(), on_input: move |v| price.set(v) }
+                TextField {
+                    label: "Price".to_owned(),
+                    value: price(),
+                    on_input: move |v| price.set(v),
+                }
             }
             PrimaryButton {
                 onclick: move |_| {
-                    let Some(amount) = crate::state::parse_money(&price()) else { return; };
-                    store.update(|ws| {
-                        let id = ws.alloc("PK");
-                        ws.catalog.insert(0, PackageService { id, kind: kind(), name: name(), price: amount, currency: "PHP".into() });
-                        ws.audit("changed", "added a package");
-                    });
+                    let Some(amount) = crate::state::parse_money(&price()) else {
+                        return;
+                    };
+                    store
+                        .update(|ws| {
+                            let id = ws.alloc("PK");
+                            ws.catalog
+                                .insert(
+                                    0,
+                                    PackageService {
+                                        id,
+                                        kind: kind(),
+                                        name: name(),
+                                        price: amount,
+                                        currency: "PHP".into(),
+                                    },
+                                );
+                            ws.audit("changed", "added a package");
+                        });
                     notice.set("Saved.".into());
                 },
                 "Add"
@@ -319,11 +622,21 @@ pub fn AdminRecords() -> Element {
         section { class: "portal-stack",
             div { class: "page-header",
                 h1 { class: "page-title", "Records" }
-                p { class: "page-sub", "Open a row to move it to the archive. Restore it from Archive." }
+                p { class: "page-sub",
+                    "Open a row to move it to the archive. Restore it from Archive."
+                }
             }
-            if !notice().is_empty() { Notice { tone: "ok", text: notice() } }
+            if !notice().is_empty() {
+                Notice { tone: "ok", text: notice() }
+            }
             FilterBar {
-                options: vec!["Leads".into(), "Clients".into(), "Proposals".into(), "Payments".into(), "Contracts".into()],
+                options: vec![
+                    "Leads".into(),
+                    "Clients".into(),
+                    "Proposals".into(),
+                    "Payments".into(),
+                    "Contracts".into(),
+                ],
                 current: tab(),
                 on_pick: move |v| tab.set(v),
             }
@@ -332,13 +645,19 @@ pub fn AdminRecords() -> Element {
                 rows,
                 on_open: move |id: String| {
                     let kind = kind.to_owned();
-                    match store.update(move |ws| ws.archive_record(&kind, &id, "Archived by admin")) {
+                    match store.update(move |ws| ws.archive_record(&kind, &id, "Archived by admin"))
+                    {
                         Ok(()) => notice.set("Moved to the archive.".into()),
                         Err(err) => notice.set(err),
                     }
                 },
             }
-            SecondaryButton { onclick: move |_| { nav.push(Route::AdminArchive {}); }, "Open archive" }
+            SecondaryButton {
+                onclick: move |_| {
+                    nav.push(Route::AdminArchive {});
+                },
+                "Open archive"
+            }
         }
     }
 }
@@ -393,7 +712,8 @@ pub fn AdminAudit() -> Element {
             }
             PageToolbar {
                 title: "Audit log".to_owned(),
-                subtitle: "Lead actions saved in the database, then other actions from this session.".to_owned(),
+                subtitle: "Lead actions saved in the database, then other actions from this session."
+                    .to_owned(),
                 export_name: "audit".to_owned(),
                 export_headers: vec!["When".into(), "Who".into(), "Action".into(), "Target".into()],
                 export_rows: rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),
@@ -430,7 +750,9 @@ pub fn AdminArchive() -> Element {
                 h1 { class: "page-title", "Archive" }
                 p { class: "page-sub", "Deleted records wait here and can be restored." }
             }
-            if !notice().is_empty() { Notice { tone: "ok", text: notice() } }
+            if !notice().is_empty() {
+                Notice { tone: "ok", text: notice() }
+            }
             RecordTable {
                 columns: vec!["Record".into(), "Reason".into(), "When".into()],
                 rows,
@@ -462,15 +784,26 @@ pub fn AdminBackups() -> Element {
         section { class: "portal-stack",
             div { class: "page-header",
                 h1 { class: "page-title", "Backups" }
-                p { class: "page-sub", "Automatic backup every 3 hours. This screen records a sample run only." }
+                p { class: "page-sub",
+                    "Automatic backup every 3 hours. This screen records a sample run only."
+                }
             }
             PrimaryButton {
                 onclick: move |_| {
-                    store.update(|ws| {
-                        let id = ws.alloc("BK");
-                        ws.backups.insert(0, BackupRun { id, at: format!("{TODAY} 15:00"), status: "verified".into() });
-                        ws.audit("changed", "ran a backup");
-                    });
+                    store
+                        .update(|ws| {
+                            let id = ws.alloc("BK");
+                            ws.backups
+                                .insert(
+                                    0,
+                                    BackupRun {
+                                        id,
+                                        at: format!("{TODAY} 15:00"),
+                                        status: "verified".into(),
+                                    },
+                                );
+                            ws.audit("changed", "ran a backup");
+                        });
                 },
                 "Run backup now"
             }
@@ -504,7 +837,9 @@ pub fn AdminErrors() -> Element {
         section { class: "portal-stack",
             div { class: "page-header",
                 h1 { class: "page-title", "Error reports" }
-                p { class: "page-sub", "Each error has a detailed email report and a short SMS alert." }
+                p { class: "page-sub",
+                    "Each error has a detailed email report and a short SMS alert."
+                }
             }
             RecordTable {
                 columns: vec!["Error".into(), "Count".into(), "When".into()],
@@ -546,20 +881,23 @@ pub fn AdminWorkflows() -> Element {
                 h1 { class: "page-title", "Workflows" }
                 p { class: "page-sub", "Open a rule to toggle it. Edit the condition below." }
             }
-            if !notice().is_empty() { Notice { tone: "ok", text: notice() } }
+            if !notice().is_empty() {
+                Notice { tone: "ok", text: notice() }
+            }
             RecordTable {
                 columns: vec!["Rule".into(), "Condition".into(), "Action".into(), "State".into()],
                 rows,
                 on_open: move |id: String| {
-                    store.update(move |ws| {
-                        if let Some(rule) = ws.workflows.iter_mut().find(|w| w.id == id) {
-                            rule.enabled = !rule.enabled;
-                            if rule.condition.contains("90 days") {
-                                rule.condition = "Passport expires within 60 days".into();
+                    store
+                        .update(move |ws| {
+                            if let Some(rule) = ws.workflows.iter_mut().find(|w| w.id == id) {
+                                rule.enabled = !rule.enabled;
+                                if rule.condition.contains("90 days") {
+                                    rule.condition = "Passport expires within 60 days".into();
+                                }
                             }
-                        }
-                        ws.audit("changed", &format!("workflow {id}"));
-                    });
+                            ws.audit("changed", &format!("workflow {id}"));
+                        });
                     notice.set("Workflow updated.".into());
                 },
             }
@@ -594,26 +932,48 @@ pub fn AdminApi() -> Element {
                 export_headers: vec!["Name".into(), "Token".into(), "Created".into()],
                 export_rows: rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),
             }
-            if !notice().is_empty() { Notice { tone: "ok", text: notice() } }
+            if !notice().is_empty() {
+                Notice { tone: "ok", text: notice() }
+            }
             div { class: "portal-inline",
-                TextField { label: "Key name".to_owned(), value: name(), on_input: move |v| name.set(v) }
+                TextField {
+                    label: "Key name".to_owned(),
+                    value: name(),
+                    on_input: move |v| name.set(v),
+                }
                 PrimaryButton {
                     onclick: move |_| {
-                        store.update(|ws| {
-                            let id = ws.alloc("AK");
-                            let token = format!("wise_live_{}", &id);
-                            ws.api_keys.insert(0, ApiKey { id, name: name(), token, created: TODAY.into() });
-                            ws.audit("changed", "created an API key");
-                        });
+                        store
+                            .update(|ws| {
+                                let id = ws.alloc("AK");
+                                let token = format!("wise_live_{}", &id);
+                                ws.api_keys
+                                    .insert(
+                                        0,
+                                        ApiKey {
+                                            id,
+                                            name: name(),
+                                            token,
+                                            created: TODAY.into(),
+                                        },
+                                    );
+                                ws.audit("changed", "created an API key");
+                            });
                         notice.set("Key created. It is only stored in this browser session.".into());
                     },
                     "Create key"
                 }
                 SecondaryButton {
                     onclick: move |_| {
-                        let payload = store.map(|ws| {
-                            ws.leads.iter().take(5).map(|l| format!("{},{},{}", l.first_name, l.last_name, l.email)).collect::<Vec<_>>().join("\n")
-                        });
+                        let payload = store
+                            .map(|ws| {
+                                ws.leads
+                                    .iter()
+                                    .take(5)
+                                    .map(|l| format!("{},{},{}", l.first_name, l.last_name, l.email))
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            });
                         notice.set(format!("Export sample:\n{payload}"));
                         store.update(|ws| ws.audit("exported", "lead json sample"));
                     },

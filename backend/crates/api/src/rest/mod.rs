@@ -8,6 +8,9 @@ mod partners;
 mod payments;
 mod proposals;
 mod system;
+mod maintenance;
+
+pub use maintenance::maintenance_gate;
 
 use std::sync::Arc;
 
@@ -21,6 +24,7 @@ pub fn router() -> Router<Arc<ApiState>> {
         "/api",
         Router::new()
             .merge(system::routes())
+            .merge(maintenance::routes())
             .merge(crate::graphql::routes())
             .merge(crate::sse::routes())
             .merge(crate::websocket::routes())
