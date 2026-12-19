@@ -185,10 +185,16 @@ main() {
   log "All checks passed. Disabling maintenance mode..."
   rm -f "${MAINT_FLAG}"
 
-  # 10. Final end-to-end verification through Nginx.
-  local live_web_code live_api_code
-  live_web_code="$(curl -s -o /dev/null -w '%{http_code}' "${PUBLIC_URL}/")"
-  live_api_code="$(curl -s -o /dev/null -w '%{http_code}' "${PUBLIC_URL}/api/health")"
+  # 10. Final end-to-end verification through Nginx (allow time for Nginx 5s DNS resolver refresh).
+  local live_web_code="000" live_api_code="000"
+  for _ in $(seq 1 15); do
+    live_web_code="$(curl -s -o /dev/null -w '%{http_code}' "${PUBLIC_URL}/" || echo "000")"
+    live_api_code="$(curl -s -o /dev/null -w '%{http_code}' "${PUBLIC_URL}/api/health" || echo "000")"
+    if [ "${live_web_code}" = "200" ] && [ "${live_api_code}" = "200" ]; then
+      break
+    fi
+    sleep 1
+  done
   if [ "${live_web_code}" != "200" ] || [ "${live_api_code}" != "200" ]; then
     log "ERROR: Post-cutover check failed (web=${live_web_code}, api=${live_api_code}). Re-enabling maintenance!"
     printf 're_enabled_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "${MAINT_FLAG}"
