@@ -75,7 +75,7 @@ async fn event_loop(token: String, mine: u64, generation: Signal<u64>, mut refre
         if *generation.peek() != mine {
             return;
         }
-        let stayed = read_events(&token, &mut refresh).await;
+        let stayed = read_events(&token, &mut refresh, mine, generation).await;
         if *generation.peek() != mine {
             return;
         }
@@ -100,7 +100,7 @@ async fn socket_loop(
         if *generation.peek() != mine {
             return;
         }
-        let stayed = read_socket(&token, notes, toasts).await;
+        let stayed = read_socket(&token, notes, toasts, mine, generation).await;
         if *generation.peek() != mine {
             return;
         }
@@ -113,13 +113,30 @@ async fn socket_loop(
     }
 }
 
-async fn read_events(token: &str, refresh: &mut Signal<u32>) -> bool {
+async fn read_events(
+    token: &str,
+    refresh: &mut Signal<u32>,
+    mine: u64,
+    generation: Signal<u64>,
+) -> bool {
     let Some(reader) = open_event_stream(token).await else {
         return false;
     };
     let mut buf = String::new();
     loop {
-        let Ok(chunk) = JsFuture::from(reader.read()).await else {
+        if *generation.peek() != mine {
+            let _ = JsFuture::from(reader.cancel()).await;
+            return false;
+        }
+        let read = JsFuture::from(reader.read());
+        let tick = TimeoutFuture::new(1_000);
+        futures::pin_mut!(read);
+        futures::pin_mut!(tick);
+        let chunk = match select(read, tick).await {
+            Either::Left((chunk, _)) => chunk,
+            Either::Right(_) => continue,
+        };
+        let Ok(chunk) = chunk else {
             return false;
         };
         let done = js_sys::Reflect::get(&chunk, &JsValue::from_str("done"))
@@ -207,6 +224,8 @@ async fn read_socket(
     token: &str,
     notes: Signal<Vec<LiveNote>>,
     toasts: Signal<Vec<LiveToast>>,
+    mine: u64,
+    generation: Signal<u64>,
 ) -> bool {
     let encoded = js_sys::encode_uri_component(token);
     let encoded = encoded.as_string().unwrap_or_default();
@@ -235,9 +254,18 @@ async fn read_socket(
     socket.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     let mut close = receiver;
     loop {
+        if *generation.peek() != mine {
+            break;
+        }
         let next = incoming.next();
         futures::pin_mut!(next);
-        match select(close, next).await {
+        let tick = TimeoutFuture::new(1_000);
+        futures::pin_mut!(tick);
+        let message = match select(next, tick).await {
+            Either::Left((message, _)) => message,
+            Either::Right(_) => continue,
+        };
+        match select(close, std::future::ready(message)).await {
             Either::Left(_) => break,
             Either::Right((Some(text), pending_close)) => {
                 close = pending_close;
