@@ -66,7 +66,7 @@ pub(super) fn client_routes() -> Router<Arc<ApiState>> {
         .route("/{id}", get(client_one))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub(super) struct CreateLead {
     #[serde(default)]
     pub(super) first_name: String,
@@ -92,6 +92,25 @@ pub(super) struct CreateLead {
     pub(super) confirm_duplicate: bool,
     #[serde(default)]
     pub(super) partner_institution_id: String,
+    // Web form details. Empty when the lead is captured from another screen.
+    #[serde(default)]
+    pub(super) middle_name: String,
+    #[serde(default)]
+    pub(super) home_address: String,
+    #[serde(default)]
+    pub(super) home_latitude: Option<f64>,
+    #[serde(default)]
+    pub(super) home_longitude: Option<f64>,
+    #[serde(default)]
+    pub(super) inquiry_type: String,
+    #[serde(default)]
+    pub(super) inquiry_other: String,
+    #[serde(default)]
+    pub(super) destination_country_id: String,
+    /// True when the lead comes from the web form capture card, which requires
+    /// a valid email, a phone with country code, an inquiry type and a destination.
+    #[serde(default)]
+    pub(super) webform: bool,
 }
 
 #[derive(Deserialize)]
@@ -296,7 +315,19 @@ pub(super) struct Draft {
     pub(super) schedule_on: Option<String>,
     pub(super) starts_at: String,
     pub(super) partner_institution_id: Option<String>,
+    pub(super) middle_name: Option<String>,
+    pub(super) home_address: String,
+    pub(super) home_pin: Option<(f64, f64)>,
+    pub(super) inquiry_type: String,
+    pub(super) inquiry_other: String,
+    pub(super) destination_country_id: Option<String>,
 }
+
+/// Map pin of the home address: latitude and longitude.
+type Pin = (f64, f64);
+
+/// Inquiry types offered on the web form.
+const INQUIRY_TYPES: [&str; 4] = ["student", "tourist", "owp", "other"];
 
 pub(super) enum WriteError {
     Http((StatusCode, Json<ErrorBody>)),
@@ -432,9 +463,8 @@ async fn list(
     let mut build_filters = |ts_col: &str, record_binds: bool| -> String {
         let mut clauses = Vec::new();
         clauses.push("l.branch_id = $1::uuid".to_owned());
-        clauses.push(
-            "($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned(),
-        );
+        clauses
+            .push("($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned());
         let mut idx = 4usize;
         if let Some(ref pat) = q_pattern {
             if record_binds {
@@ -1150,6 +1180,31 @@ pub(super) async fn draft_from_create(
     let first_name = required_name(&body.first_name, "First name")?;
     let last_name = required_name(&body.last_name, "Last name")?;
     let email = required_email(&body.email)?;
+    if body.webform && !email_looks_valid(&email) {
+        return Err(invalid("Enter a valid email address.".into()));
+    }
+    let phone = optional_phone(&body.phone)?;
+    let phone = match phone {
+        Some(phone) if body.webform => Some(phone_with_country_code(db, &phone).await?),
+        other => other,
+    };
+    if body.webform && phone.is_none() {
+        return Err(invalid(
+            "Phone is required and must start with a country code, for example +63.".into(),
+        ));
+    }
+    let middle_name = optional_label(&body.middle_name, "Middle name")?;
+    let home_address = optional_label(&body.home_address, "Home address")?;
+    let home_pin = home_pin(body.home_latitude, body.home_longitude)?;
+    let (inquiry_type, inquiry_other) =
+        inquiry(&body.inquiry_type, &body.inquiry_other, body.webform)?;
+    let destination_country_id = destination_country(
+        db,
+        &body.destination_country_id,
+        &inquiry_type,
+        body.webform,
+    )
+    .await?;
     let phone = optional_phone(&body.phone)?;
     let source_id = source_id(db, &body.source).await?;
     let interest = optional_label(&body.interest, "Interest")?;
@@ -1167,7 +1222,165 @@ pub(super) async fn draft_from_create(
         schedule_on,
         starts_at,
         partner_institution_id,
+        middle_name: empty_as_none(&middle_name).map(str::to_owned),
+        home_address,
+        home_pin,
+        inquiry_type,
+        inquiry_other,
+        destination_country_id,
     })
+}
+
+/// Simple shape check: one `@`, something before it, and a dotted domain after it.
+fn email_looks_valid(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.contains('@')
+        && !email.chars().any(char::is_whitespace)
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
+}
+
+/// Keeps a leading `+` and the digits, dropping spaces, dashes and brackets.
+/// The number must start with a dial code stored in `countries`.
+async fn phone_with_country_code(
+    db: &PgPool,
+    raw: &str,
+) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let compact: String = raw
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '(' | ')' | '.'))
+        .collect();
+    let message =
+        "Phone must start with a valid country code, for example +63 for the Philippines.";
+    let Some(digits) = compact.strip_prefix('+') else {
+        return Err(invalid(message.into()));
+    };
+    if digits.len() < 8 || digits.len() > 15 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(message.into()));
+    }
+    let known: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+          SELECT 1 FROM countries
+          WHERE is_active
+            AND dial_code IS NOT NULL
+            AND $1 LIKE dial_code || '%'
+            AND length($1) > length(dial_code)
+        )
+        "#,
+    )
+    .bind(&compact)
+    .fetch_one(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "dial code lookup failed");
+        unexpected()
+    })?;
+    if !known {
+        return Err(invalid(message.into()));
+    }
+    Ok(compact)
+}
+
+fn home_pin(
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+) -> Result<Option<Pin>, (StatusCode, Json<ErrorBody>)> {
+    match (latitude, longitude) {
+        (None, None) => Ok(None),
+        (Some(lat), Some(lng))
+            if lat.is_finite()
+                && lng.is_finite()
+                && (-90.0..=90.0).contains(&lat)
+                && (-180.0..=180.0).contains(&lng) =>
+        {
+            Ok(Some((lat, lng)))
+        }
+        _ => Err(invalid("The home address pin is not valid.".into())),
+    }
+}
+
+fn inquiry(
+    raw_type: &str,
+    raw_other: &str,
+    required: bool,
+) -> Result<(String, String), (StatusCode, Json<ErrorBody>)> {
+    let kind = raw_type.trim().to_ascii_lowercase();
+    if kind.is_empty() {
+        if required {
+            return Err(invalid("Inquiry type is required.".into()));
+        }
+        return Ok((String::new(), String::new()));
+    }
+    if !INQUIRY_TYPES.contains(&kind.as_str()) {
+        return Err(invalid(
+            "Inquiry type must be Student, Tourist, OWP or Other.".into(),
+        ));
+    }
+    if kind != "other" {
+        return Ok((kind, String::new()));
+    }
+    let other = optional_label(raw_other, "Inquiry")?;
+    if other.is_empty() {
+        return Err(invalid("Please specify the inquiry type.".into()));
+    }
+    Ok((kind, other))
+}
+
+/// Checks the destination is an active destination country. Student inquiries
+/// are limited to destination countries that have an active school.
+async fn destination_country(
+    db: &PgPool,
+    raw: &str,
+    inquiry_type: &str,
+    required: bool,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        if required {
+            return Err(invalid("Destination country is required.".into()));
+        }
+        return Ok(None);
+    }
+    let student = inquiry_type == "student";
+    let id: Option<String> = sqlx::query_scalar(
+        r#"
+        SELECT c.id::text
+        FROM countries c
+        WHERE c.id = $1::uuid
+          AND c.is_active
+          AND c.is_destination
+          AND (NOT $2 OR EXISTS (
+                SELECT 1 FROM schools s WHERE s.country_id = c.id AND s.is_active))
+        "#,
+    )
+    .bind(raw)
+    .bind(student)
+    .fetch_optional(db)
+    .await
+    .map_err(|error| {
+        if error
+            .as_database_error()
+            .and_then(|db| db.code())
+            .is_some_and(|code| code == "22P02")
+        {
+            return invalid("Unknown destination country.".into());
+        }
+        tracing::error!(%error, "destination lookup failed");
+        unexpected()
+    })?;
+    match id {
+        Some(id) => Ok(Some(id)),
+        None if student => Err(invalid(
+            "This destination country is not available for student inquiries.".into(),
+        )),
+        None => Err(invalid("Unknown destination country.".into())),
+    }
 }
 
 async fn active_partner(
@@ -1309,16 +1522,21 @@ pub(super) async fn insert_lead(
           branch_id, lead_no, first_name, last_name, email, phone,
           source_id, interest, stage_id, status, is_fsw, rank_score, assigned_to, created_by,
           partner_institution_id
-        )
-        SELECT $1::uuid,
-               'LD-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
-                 lpad(next_no.n::text, GREATEST(5, length(next_no.n::text)), '0'),
-               $2, $3, $4, $5,
-               $6::uuid, $7,
-               (SELECT id FROM stages WHERE scope = 'lead' AND code = 'new'),
-               'new', $8, 0, $9::uuid, $10::uuid, $11::uuid
-        FROM next_no
-        RETURNING id::text
+          partner_institution_id,
+          middle_name, home_address, home_latitude, home_longitude,
+          inquiry_type, inquiry_other, destination_country_id
+         )
+         SELECT $1::uuid,
+                'LD-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
+                lpad((next_no.n + 1)::text, 5, '0'),
+                $2, $3, $4, $5,
+                $6::uuid, $7,
+                (SELECT id FROM stages WHERE scope = 'lead' AND code = 'new'),
+                'new', $8, 0, $9::uuid, $10::uuid, $11::uuid
+                'new', $8, 0, $9::uuid, $10::uuid, $11::uuid,
+                $12, $13, $14, $15, $16, $17, $18::uuid
+         FROM next_no
+         RETURNING id::text
         "#,
     )
     .bind(&caller.branch_id)
@@ -1332,6 +1550,14 @@ pub(super) async fn insert_lead(
     .bind(&assignee)
     .bind(&caller.staff_id)
     .bind(&draft.partner_institution_id)
+    .bind(&draft.partner_institution_id)
+    .bind(&draft.middle_name)
+    .bind(&draft.home_address)
+    .bind(draft.home_pin.map(|pin| pin.0))
+    .bind(draft.home_pin.map(|pin| pin.1))
+    .bind(&draft.inquiry_type)
+    .bind(&draft.inquiry_other)
+    .bind(&draft.destination_country_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {

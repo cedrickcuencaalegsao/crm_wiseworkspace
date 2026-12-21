@@ -1,29 +1,8 @@
 mod config;
+#[path = "db_events.rs"]
+mod db_events;
 
-// <<<<<<< Updated upstream
 use std::{env, net::SocketAddr, sync::Arc};
-// =======
-// use axum::{
-//     body::Body,
-//     extract::State,
-//     http::{Request, StatusCode},
-//     routing::get,
-//     Router,
-// };
-// use redis::aio::ConnectionManager;
-// use sqlx::{
-//     postgres::{PgConnectOptions, PgPoolOptions},
-//     PgPool,
-// };
-// use std::{env, sync::Arc};
-// use tower_http::{
-//     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
-//     trace::{DefaultOnResponse, TraceLayer},
-// };
-// use tracing::{error, info, info_span, Level};
-// use tracing_subscriber::{fmt, prelude::*, EnvFilter};
-// >>>>>>> Stashed changes
-
 use redis::aio::ConnectionManager;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tracing::{error, info};
@@ -72,10 +51,7 @@ async fn main() {
 
     // Applies pending migrations from backend/database/migrations at startup.
     // sqlx takes a database lock, so api1 and api2 starting together is safe.
-    sqlx::migrate!("./database/migrations")
-        .run(&db)
-        .await
-        .expect("database migrations failed");
+    run_startup_migrations(&db, &db_events::target(&cfg.database)).await;
 
     // Redis
     let redis_url = format!(
@@ -113,4 +89,39 @@ async fn main() {
     )
     .await
     .unwrap();
+}
+
+async fn run_startup_migrations(db: &sqlx::PgPool, target: &str) {
+    use std::time::Instant;
+
+    let migrator = sqlx::migrate!("./database/migrations");
+    let embedded = migrator
+        .iter()
+        .filter(|migration: &&sqlx::migrate::Migration| migration.migration_type.is_up_migration())
+        .count();
+    db_events::log("api startup: checking database migrations");
+    let before = db_events::applied_migrations(db).await.unwrap_or_else(|e| {
+        db_events::log(&format!("cannot read _sqlx_migrations: {e}"));
+        std::process::exit(1);
+    });
+    let pending = db_events::pending_migrations(&migrator, &before);
+    db_events::log_migration_plan(target, embedded, &before, &pending);
+    for migration in &pending {
+        for statement in &migration.critical {
+            db_events::log(&format!(
+                "WARNING: destructive statement in pending migration {:04}: {statement}",
+                migration.version
+            ));
+        }
+    }
+
+    let started = Instant::now();
+    migrator.run(db).await.unwrap_or_else(|e| {
+        db_events::log(&format!("database migrations failed: {e}"));
+        std::process::exit(1);
+    });
+    if !pending.is_empty() {
+        let after = db_events::applied_migrations(db).await.unwrap_or_default();
+        db_events::log_migration_result(&before, &after, &migrator, started.elapsed());
+    }
 }

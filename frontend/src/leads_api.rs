@@ -166,6 +166,26 @@ pub async fn fetch_partners(
     .await
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CountryOption {
+    pub id: String,
+    #[allow(dead_code)]
+    pub iso2: String,
+    pub name: String,
+    #[serde(default)]
+    pub dial_code: String,
+    #[serde(default)]
+    pub is_destination: bool,
+    /// Destination country with at least one active school.
+    #[serde(default)]
+    pub student_available: bool,
+}
+
+/// Active countries from the masterlist (`GET /api/countries`), with dial codes.
+pub async fn fetch_countries(token: &str) -> Result<Vec<CountryOption>, ApiFailure> {
+    read_json(reqwest::Method::GET, token, "/api/countries", None).await
+}
+
 fn urlencoding_piece(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {

@@ -1814,14 +1814,62 @@ fn WebFormCapture(
     let auth = crate::hooks::use_auth::use_auth();
     let mut saving = use_signal(|| false);
     let mut first = use_signal(String::new);
+    let mut middle = use_signal(String::new);
     let mut last = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
-    let mut interest = use_signal(|| "Student Visa".to_owned());
+    let mut address = use_signal(String::new);
+    let mut pin = use_signal(|| None::<crate::components::address_field::Pin>);
+    let mut inquiry = use_signal(String::new);
+    let mut inquiry_other = use_signal(String::new);
+    let mut destination = use_signal(String::new);
+    let mut countries = use_signal(Vec::<crate::leads_api::CountryOption>::new);
     let mut force = use_signal(|| false);
     let mut partner_id = use_signal(String::new);
     let mut partner_label = use_signal(String::new);
     let sources = crate::leads_api::source_options();
+
+    // Countries and dial codes come from the database masterlist.
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            match crate::leads_api::fetch_countries(&token).await {
+                Ok(rows) => countries.set(rows),
+                Err(failure) => {
+                    tone.set("error");
+                    notice.set(failure.message);
+                }
+            }
+        });
+    });
+
+    let inquiry_now = inquiry();
+    let student = inquiry_now == "student";
+    let mut destination_options = vec![(String::new(), "Select destination country".to_owned())];
+    destination_options.extend(
+        countries
+            .read()
+            .iter()
+            .filter(|country| {
+                country.is_destination && (!student || country.student_available)
+            })
+            .map(|country| (country.id.clone(), country.name.clone())),
+    );
+    let dial_codes: Vec<String> = countries
+        .read()
+        .iter()
+        .map(|country| country.dial_code.clone())
+        .filter(|code| !code.is_empty())
+        .collect();
+    let inquiry_options = vec![
+        (String::new(), "Select inquiry type".to_owned()),
+        ("student".to_owned(), "Student".to_owned()),
+        ("tourist".to_owned(), "Tourist".to_owned()),
+        ("owp".to_owned(), "OWP".to_owned()),
+        ("other".to_owned(), "Other".to_owned()),
+    ];
 
     rsx! {
         div { class: "card",
@@ -1839,6 +1887,11 @@ fn WebFormCapture(
                     on_input: move |v: String| first.set(v),
                 }
                 TextField {
+                    label: "Middle name (optional)".to_owned(),
+                    value: middle(),
+                    on_input: move |v: String| middle.set(v),
+                }
+                TextField {
                     label: "Last name".to_owned(),
                     value: last(),
                     on_input: move |v: String| last.set(v),
@@ -1846,23 +1899,67 @@ fn WebFormCapture(
                 TextField {
                     label: "Email".to_owned(),
                     value: email(),
+                    input_type: "email".to_owned(),
+                    placeholder: "name@example.com".to_owned(),
                     on_input: move |v: String| {
                         force.set(false);
                         email.set(v);
                     },
                 }
                 TextField {
-                    label: "Phone".to_owned(),
+                    label: "Phone (with country code)".to_owned(),
                     value: phone(),
+                    input_type: "tel".to_owned(),
+                    placeholder: "+63 917 123 4567".to_owned(),
                     on_input: move |v: String| {
                         force.set(false);
                         phone.set(v);
                     },
                 }
-                TextField {
-                    label: "Interest".to_owned(),
-                    value: interest(),
-                    on_input: move |v: String| interest.set(v),
+                crate::components::address_field::AddressField {
+                    value: address(),
+                    pin: pin(),
+                    on_change: move |(text, picked): (String, Option<crate::components::address_field::Pin>)| {
+                        address.set(text);
+                        pin.set(picked);
+                    },
+                }
+                SelectField {
+                    label: "Inquiry type".to_owned(),
+                    value: inquiry(),
+                    options: inquiry_options,
+                    on_input: move |v: String| {
+                        inquiry.set(v.clone());
+                        if v != "other" {
+                            inquiry_other.set(String::new());
+                        }
+                        // Drop a destination that is not offered for the new inquiry type.
+                        let chosen = destination.peek().clone();
+                        let allowed = countries
+                            .peek()
+                            .iter()
+                            .any(|country| {
+                                country.id == chosen
+                                    && country.is_destination
+                                    && (v != "student" || country.student_available)
+                            });
+                        if !allowed {
+                            destination.set(String::new());
+                        }
+                    },
+                }
+                if inquiry_now == "other" {
+                    TextField {
+                        label: "Please specify".to_owned(),
+                        value: inquiry_other(),
+                        on_input: move |v: String| inquiry_other.set(v),
+                    }
+                }
+                SelectField {
+                    label: "Destination country".to_owned(),
+                    value: destination(),
+                    options: destination_options,
+                    on_input: move |v: String| destination.set(v),
                 }
                 PartnerField {
                     partner_id: partner_id(),
@@ -1873,6 +1970,9 @@ fn WebFormCapture(
                     },
                 }
             }
+            if student {
+                p { class: "page-sub", "Student inquiries only list countries with partner schools." }
+            }
             PrimaryButton {
                 disabled: saving(),
                 onclick: move |_| {
@@ -1880,13 +1980,14 @@ fn WebFormCapture(
                         return;
                     }
                     let email_now = email().trim().to_ascii_lowercase();
-                    let phone_now = phone().trim().to_owned();
+                    let phone_now = normalize_phone(&phone());
                     let dupes: Vec<String> = board
                         .read()
                         .iter()
                         .filter(|lead| {
                             (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
-                                || (!phone_now.is_empty() && lead.phone == phone_now)
+                                || (!phone_now.is_empty()
+                                    && normalize_phone(&lead.phone) == phone_now)
                         })
                         .map(|lead| lead.lead_no.clone())
                         .collect();
@@ -1902,11 +2003,27 @@ fn WebFormCapture(
                             );
                         return;
                     }
-                    if first().trim().is_empty() || last().trim().is_empty()
-                        || email().trim().is_empty()
-                    {
+                    let problem = if first().trim().is_empty() || last().trim().is_empty() {
+                        Some("First name and last name are required.".to_owned())
+                    } else if !email_looks_valid(email().trim()) {
+                        Some("Enter a valid email address.".to_owned())
+                    } else if !phone_has_country_code(&phone_now, &dial_codes) {
+                        Some(
+                            "Phone must start with a valid country code, for example +63 for the Philippines."
+                                .to_owned(),
+                        )
+                    } else if inquiry().is_empty() {
+                        Some("Inquiry type is required.".to_owned())
+                    } else if inquiry() == "other" && inquiry_other().trim().is_empty() {
+                        Some("Please specify the inquiry type.".to_owned())
+                    } else if destination().is_empty() {
+                        Some("Destination country is required.".to_owned())
+                    } else {
+                        None
+                    };
+                    if let Some(problem) = problem {
                         tone.set("error");
-                        notice.set("First name, last name, and email are required.".to_owned());
+                        notice.set(problem);
                         return;
                     }
                     let Some(token) = auth.session().map(|session| session.access_token) else {
@@ -1914,14 +2031,25 @@ fn WebFormCapture(
                         notice.set("Sign in to continue.".to_owned());
                         return;
                     };
-                    let body = with_partner(
-                        serde_json::json!(
-                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
-                            email().trim(), "phone" : phone().trim(), "source" : source(), "interest"
-                            : interest().trim(), "confirm_duplicate" : force(), }
-                        ),
-                        &partner_id(),
+                    let inquiry_label = match inquiry().as_str() {
+                        "student" => "Student".to_owned(),
+                        "tourist" => "Tourist".to_owned(),
+                        "owp" => "OWP".to_owned(),
+                        _ => format!("Other: {}", inquiry_other().trim()),
+                    };
+                    let mut payload = serde_json::json!(
+                        { "first_name" : first().trim(), "middle_name" : middle().trim(), "last_name"
+                        : last().trim(), "email" : email().trim(), "phone" : phone_now, "source" :
+                        source(), "interest" : inquiry_label, "inquiry_type" : inquiry(),
+                        "inquiry_other" : inquiry_other().trim(), "destination_country_id" :
+                        destination(), "home_address" : address().trim(), "webform" : true,
+                        "confirm_duplicate" : force(), }
                     );
+                    if let Some((lat, lng)) = pin() {
+                        payload["home_latitude"] = serde_json::json!(lat);
+                        payload["home_longitude"] = serde_json::json!(lng);
+                    }
+                    let body = with_partner(payload, &partner_id());
                     saving.set(true);
                     spawn(async move {
                         match crate::leads_api::create_lead(&token, body).await {
@@ -1936,9 +2064,15 @@ fn WebFormCapture(
                                         },
                                     );
                                 first.set(String::new());
+                                middle.set(String::new());
                                 last.set(String::new());
                                 email.set(String::new());
                                 phone.set(String::new());
+                                address.set(String::new());
+                                pin.set(None);
+                                inquiry.set(String::new());
+                                inquiry_other.set(String::new());
+                                destination.set(String::new());
                                 force.set(false);
                                 partner_id.set(String::new());
                                 partner_label.set(String::new());
@@ -1965,6 +2099,44 @@ fn WebFormCapture(
             }
         }
     }
+}
+
+/// Keeps a leading `+` and the digits, dropping spaces, dashes and brackets.
+fn normalize_phone(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '(' | ')' | '.'))
+        .collect()
+}
+
+/// `+` followed by a dial code from the countries masterlist and more digits.
+fn phone_has_country_code(phone: &str, dial_codes: &[String]) -> bool {
+    let Some(digits) = phone.strip_prefix('+') else {
+        return false;
+    };
+    if !(8..=15).contains(&digits.len()) || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    // When the country list could not be loaded, only the format is checked here;
+    // the backend still checks the country code.
+    dial_codes.is_empty()
+        || dial_codes.iter().any(|code| {
+            phone.starts_with(code.as_str()) && phone.len() > code.len()
+        })
+}
+
+/// One `@`, something before it, and a dotted domain after it.
+fn email_looks_valid(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.contains('@')
+        && !email.chars().any(char::is_whitespace)
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
 }
 
 #[component]

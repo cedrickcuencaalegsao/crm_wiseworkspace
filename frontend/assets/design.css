@@ -5615,6 +5615,91 @@ button.cal-pill:disabled {
   }
 }
 
+/* ---------- Web form: home address, suggestions and map pin ---------- */
+.address-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.address-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.address-suggestion {
+  white-space: normal;
+  text-align: left;
+  font-weight: var(--fw-normal);
+}
+.address-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.address-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+}
+.pin-map {
+  position: relative;
+  width: 100%;
+  height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  cursor: crosshair;
+}
+.pin-map-tile {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+.pin-map-marker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  color: var(--blue);
+  pointer-events: none;
+}
+.pin-map-controls {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  gap: var(--space-1);
+}
+.pin-map-move {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--navy);
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: 2px var(--space-2);
+  cursor: pointer;
+}
+.pin-map-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 var(--space-1);
+  background: var(--white);
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* ---------- 7.3 Reduced motion (keep last: it must beat everything above) ---------- */
 @media (prefers-reduced-motion: reduce) {
   .nf-owl,

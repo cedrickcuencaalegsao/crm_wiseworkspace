@@ -200,6 +200,7 @@ async fn register(
         starts_at: String::new(),
         confirm_duplicate: body.confirm_duplicate,
         partner_institution_id: body.partner_institution_id,
+        ..Default::default()
     };
     let draft = draft_from_create(&state.db, &caller, &draft_body).await?;
     if !draft_body.confirm_duplicate {

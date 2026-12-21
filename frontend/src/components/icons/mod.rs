@@ -58,3 +58,5 @@ pub const PLUS: &str = include_str!("../../../assets/icons/plus.svg");
 pub const SHEET: &str = include_str!("../../../assets/icons/sheet.svg");
 pub const FILE_SPREADSHEET: &str = include_str!("../../../assets/icons/file-spreadsheet.svg");
 pub const PERSON_WALKING: &str = include_str!("../../../assets/icons/person-walking.svg");
+pub const LOCATE_FIXED: &str = include_str!("../../../assets/icons/locate-fixed.svg");
+pub const MAP_PIN: &str = include_str!("../../../assets/icons/map-pin.svg");

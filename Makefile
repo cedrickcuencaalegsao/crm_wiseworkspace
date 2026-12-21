@@ -118,6 +118,32 @@ check-config: config-init
 	if [ $$err -ne 0 ]; then echo "Fix config.toml, then run make again."; exit 1; fi; \
 	echo "config.toml OK (tunnel: $(TUNNEL_PROFILE))"
 
+# ---------- database event logging and confirmation ----------
+# Destructive database targets ask the developer to type the database name or yes.
+# They run without the prompt only when DB_CONFIRM=1, CONFIRM=yes or YES=1 is passed
+# explicitly, or when the seed/migrate binary itself gets --yes.
+# Usage: $(call db_confirm,<config file>,<what will happen>)
+define db_confirm
+@name=$$(awk '/^\[/{s=($$0=="[database]");next} s && $$1=="name"{sub(/^[^=]*=[ \t]*"?/,"");sub(/"?[ \t]*(#.*)?$$/,"");print;exit}' $(1)); \
+if [ "$${DB_CONFIRM:-}" = "1" ] || [ "$$(echo "$${CONFIRM:-}" | tr 'A-Z' 'a-z')" = "yes" ] || [ "$${YES:-}" = "1" ]; then \
+    echo "[db] confirmation skipped (DB_CONFIRM=1 / CONFIRM=yes / YES=1)"; \
+elif [ ! -t 0 ]; then \
+    echo "[db] $(2)"; \
+    echo "[db] confirmation required, but input is not interactive; re-run with DB_CONFIRM=1"; exit 1; \
+else \
+    echo "[db] WARNING: $(2)"; \
+    printf "[db] Type the database name '%s' or 'yes' to continue, anything else cancels: " "$$name"; \
+    read -r answer || answer=""; \
+    if [ "$$answer" = "yes" ] || { [ -n "$$name" ] && [ "$$answer" = "$$name" ]; }; then \
+        echo "[db] confirmed"; \
+    else \
+        echo "[db] cancelled, nothing was changed"; exit 1; \
+    fi; \
+fi
+endef
+# Passed on to the seed binary when make already confirmed, so it does not ask twice.
+SEED_YES = $(if $(filter 1,$(DB_CONFIRM))$(filter yes,$(CONFIRM))$(filter 1,$(YES)),--yes)
+
 # ---------- docker ----------
 deploy: check-config
 	@chmod +x infra/deploy.sh
@@ -143,22 +169,30 @@ run: check-config
 # ---------- migrate / seed on the Docker database (what make run uses; no Rust needed on the host) ----------
 # Runs the migrate/seed binaries from the api image on the compose network, with api1's config secret.
 docker-migrate: check-config
+	@echo "[db] docker-migrate: applying migrations to the Docker database (make run)"
 	$(COMPOSE) build api1
 	$(COMPOSE) up -d --wait postgres redis
-	$(COMPOSE) run --rm --no-deps api1 migrate
+	$(COMPOSE) run --rm --no-deps -e DB_CONFIRM -e CONFIRM api1 migrate $(SEED_YES)
 
 # DESTRUCTIVE: deletes all data in the Docker database. APIs are stopped during the drop, then started again.
 docker-migrate-refresh: check-config
+	$(call db_confirm,config.toml,docker-migrate-refresh will DROP SCHEMA public CASCADE in the Docker database: every table and all data are deleted)
+	@echo "[db] docker-migrate-refresh: building the api image and starting postgres"
 	$(COMPOSE) build api1
 	$(COMPOSE) up -d --wait postgres redis
 	-$(COMPOSE) stop api1 api2
+	@echo "[db] docker-migrate-refresh: dropping and recreating schema public"
 	$(COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
-	$(COMPOSE) run --rm --no-deps api1 migrate
+	@echo "[db] docker-migrate-refresh: schema public recreated, re-applying all migrations"
+	$(COMPOSE) run --rm --no-deps -e DB_CONFIRM=1 api1 migrate
 	$(COMPOSE) up -d --no-deps api1 api2
+	@echo "[db] docker-migrate-refresh: done"
 
 # Migrate, then wipe and reload dev data
 docker-seed: docker-migrate
-	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed
+	$(call db_confirm,config.toml,docker-seed will TRUNCATE all CRM tables in the Docker database and reload dev data)
+	@echo "[db] docker-seed: truncating and reseeding the Docker database"
+	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed --yes
 
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)
@@ -188,9 +222,12 @@ docker-clean:
 
 # Same, plus wipe Postgres/Redis data and the tunnel volume (DESTRUCTIVE)
 docker-clean-all:
+	$(call db_confirm,config.toml,docker-clean-all will delete the Docker volumes: Postgres data and Redis data and the tunnel volume)
+	@echo "[db] docker-clean-all: stopping containers and deleting volumes"
 	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans --volumes
 	-docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
 	docker image prune -f
+	@echo "[db] docker-clean-all: done"
 
 # Delete the Rust target/ folder
 clean:
@@ -207,14 +244,21 @@ DX ?= $(HOME)/.cargo/bin/dx
 # Host-reachable Postgres from `make local-infra` (port 5433). This is not the
 # `make run` database, which has no published port and migrates inside the API container.
 migrate: local-infra
-	APP_CONFIG=config.local.toml cargo run -p backend --bin migrate
+	@echo "[db] migrate: applying migrations to the local Postgres (127.0.0.1:5433)"
+	APP_CONFIG=config.local.toml cargo run -p backend --bin migrate -- $(SEED_YES)
 
 migrate-refresh: local-infra
+	$(call db_confirm,config.local.toml,migrate-refresh will DROP SCHEMA public CASCADE in the local database: every table and all data are deleted)
+	@echo "[db] migrate-refresh: dropping and recreating schema public in the local database"
 	$(LOCAL_COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
+	@echo "[db] migrate-refresh: schema public recreated, re-applying all migrations"
 	$(MAKE) --no-print-directory migrate
+	@echo "[db] migrate-refresh: done"
 
 seed: migrate
-	APP_CONFIG=config.local.toml ALLOW_DESTRUCTIVE_DEV_SEED=1 cargo run -p backend --bin seed
+	$(call db_confirm,config.local.toml,seed will TRUNCATE all CRM tables in the local database and reload dev data)
+	@echo "[db] seed: truncating and reseeding the local database"
+	APP_CONFIG=config.local.toml ALLOW_DESTRUCTIVE_DEV_SEED=1 cargo run -p backend --bin seed -- --yes
 
 local-config: check-config
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")

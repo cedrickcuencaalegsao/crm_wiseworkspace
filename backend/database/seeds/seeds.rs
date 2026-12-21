@@ -8,6 +8,8 @@
 
 #[path = "../../crates/app/config.rs"]
 mod config;
+#[path = "../../crates/app/db_events.rs"]
+mod db_events;
 
 use std::error::Error;
 use std::time::Instant;
@@ -60,12 +62,41 @@ async fn run() -> Result<(), Box<dyn Error>> {
     // This seed truncates CRM tables. Require an explicit opt-in and reject production-like DB names.
     let db_name = cfg.database.name.to_ascii_lowercase();
     if db_name.contains("prod") || db_name.contains("live") {
-        return Err(format!("refusing to run destructive dev seed against database '{}'", cfg.database.name).into());
+        return Err(format!(
+            "refusing to run destructive dev seed against database '{}'",
+            cfg.database.name
+        )
+        .into());
     }
     if std::env::var("ALLOW_DESTRUCTIVE_DEV_SEED").as_deref() != Ok("1") {
         return Err("destructive dev seed blocked; set ALLOW_DESTRUCTIVE_DEV_SEED=1 only for a disposable development database".into());
     }
+    let started = Instant::now();
+    db_events::log("seed started");
+    db_events::log(&format!(
+        "target database: {}",
+        db_events::target(&cfg.database)
+    ));
 
+    let pool = connect(&cfg.database).await?;
+    let mut conn = pool.acquire().await?;
+
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations' ORDER BY tablename",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("cannot list tables: {e}"))?;
+    if tables.is_empty() {
+        return Err("no tables to seed; run migrations first".into());
+    }
+    db_events::log(&format!(
+        "WARNING: seed will TRUNCATE {} tables (all rows deleted, identities restarted): {}",
+        tables.len(),
+        tables.join(", ")
+    ));
+    db_events::confirm("truncate and reseed this database", &cfg.database.name)
+        .map_err(|e: String| -> Box<dyn Error> { e.into() })?;
     let pool = connect(&cfg.database).await?;
     let mut conn = pool.acquire().await?;
 
@@ -87,6 +118,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     seed_work(&mut conn).await?;
     seed_platform(&mut conn).await?;
     verify(&mut conn, through).await?;
+
+    db_events::log(&format!(
+        "seed finished on {} in {:.1}s",
+        db_events::target(&cfg.database),
+        started.elapsed().as_secs_f64()
+    ));
 
     println!("dev password for every account: {DEV_PASSWORD}");
     println!("super admins: admin_1@wizeworkspace.local, admin_2@wizeworkspace.local, admin_3@wizeworkspace.local");
@@ -169,55 +206,156 @@ fn add_staff(
 fn roster() -> Vec<Staff> {
     let mut out = Vec::with_capacity(19);
 
-    add_staff(&mut out, "Elena", "Cruz", "admin", "sales", "MNL", Some("admin_1@wizeworkspace.local"));
-    add_staff(&mut out, "Marco", "Santos", "admin", "sales", "MNL", Some("admin_2@wizeworkspace.local"));
-    add_staff(&mut out, "Amina", "Reyes", "admin", "sales", "MNL", Some("admin_3@wizeworkspace.local"));
+    add_staff(
+        &mut out,
+        "Elena",
+        "Cruz",
+        "admin",
+        "sales",
+        "MNL",
+        Some("admin_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Marco",
+        "Santos",
+        "admin",
+        "sales",
+        "MNL",
+        Some("admin_2@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Amina",
+        "Reyes",
+        "admin",
+        "sales",
+        "MNL",
+        Some("admin_3@wizeworkspace.local"),
+    );
 
-    add_staff(&mut out, "Nora", "Cruz", "marketing_manager", "marketing", "MNL", Some("manager_marketing@wizeworkspace.local"));
-    add_staff(&mut out, "Liza", "Bautista", "sales_manager", "sales", "MNL", Some("manager_sales@wizeworkspace.local"));
-    add_staff(&mut out, "Paolo", "Reyes", "accounting_manager", "accounting", "MNL", Some("manager_accounting@wizeworkspace.local"));
-    add_staff(&mut out, "Elena", "Santos", "documentation_manager", "documentation", "MNL", Some("manager_documentation@wizeworkspace.local"));
+    add_staff(
+        &mut out,
+        "Nora",
+        "Cruz",
+        "marketing_manager",
+        "marketing",
+        "MNL",
+        Some("manager_marketing@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Liza",
+        "Bautista",
+        "sales_manager",
+        "sales",
+        "MNL",
+        Some("manager_sales@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Paolo",
+        "Reyes",
+        "accounting_manager",
+        "accounting",
+        "MNL",
+        Some("manager_accounting@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Elena",
+        "Santos",
+        "documentation_manager",
+        "documentation",
+        "MNL",
+        Some("manager_documentation@wizeworkspace.local"),
+    );
 
     for (first, last, email) in [
         ("Maya", "Cruz", "marketing_1@wizeworkspace.local"),
         ("Ada", "Lim", "marketing_2@wizeworkspace.local"),
         ("Nico", "Mercado", "marketing_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "marketing_officer", "marketing", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "marketing_officer",
+            "marketing",
+            "MNL",
+            Some(email),
+        );
     }
     for (first, last, email) in [
         ("Luis", "Tan", "sales_1@wizeworkspace.local"),
         ("Rita", "Cruz", "sales_2@wizeworkspace.local"),
         ("Dante", "Flores", "sales_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "case_officer", "sales", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "case_officer",
+            "sales",
+            "MNL",
+            Some(email),
+        );
     }
     for (first, last, email) in [
         ("Mia", "Garcia", "accounting_1@wizeworkspace.local"),
         ("Cora", "Tan", "accounting_2@wizeworkspace.local"),
         ("Emilio", "Reyes", "accounting_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "accountant", "accounting", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "accountant",
+            "accounting",
+            "MNL",
+            Some(email),
+        );
     }
     for (first, last, email) in [
         ("Leo", "Flores", "documentation_1@wizeworkspace.local"),
         ("Yana", "Bautista", "documentation_2@wizeworkspace.local"),
         ("Lila", "Aquino", "documentation_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "documentation_officer", "documentation", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "documentation_officer",
+            "documentation",
+            "MNL",
+            Some(email),
+        );
     }
 
-    assert_eq!(out.len(), 19, "staff roster must contain exactly 19 accounts");
+    assert_eq!(
+        out.len(),
+        19,
+        "staff roster must contain exactly 19 accounts"
+    );
     let mut emails: Vec<_> = out.iter().map(|s| s.email.clone()).collect();
     emails.sort();
     let total = emails.len();
     emails.dedup();
     assert_eq!(emails.len(), total, "staff emails must be unique");
     assert_eq!(out.iter().filter(|s| s.role == "admin").count(), 3);
-    assert_eq!(out.iter().filter(|s| s.role.ends_with("_manager")).count(), 4);
-    assert_eq!(out.iter().filter(|s| matches!(
-        s.role, "marketing_officer" | "case_officer" | "accountant" | "documentation_officer"
-    )).count(), 12);
+    assert_eq!(
+        out.iter().filter(|s| s.role.ends_with("_manager")).count(),
+        4
+    );
+    assert_eq!(
+        out.iter()
+            .filter(|s| matches!(
+                s.role,
+                "marketing_officer" | "case_officer" | "accountant" | "documentation_officer"
+            ))
+            .count(),
+        12
+    );
     out
 }
 
@@ -360,9 +498,7 @@ async fn seed_finance(conn: &mut PgConnection) -> Result<i32, Box<dyn Error>> {
     } else if year > SEED_YEAR {
         12
     } else {
-        return Err(
-            format!("system clock year {year} is before the seed year {SEED_YEAR}").into(),
-        );
+        return Err(format!("system clock year {year} is before the seed year {SEED_YEAR}").into());
     };
 
     for month in 1..=through {
