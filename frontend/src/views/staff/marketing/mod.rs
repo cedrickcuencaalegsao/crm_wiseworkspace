@@ -1698,46 +1698,49 @@ pub fn MarketingForms() -> Element {
     let auth = crate::hooks::use_auth::use_auth();
     let can_export = use_access().admin;
     let counts = crate::leads_api::use_new_lead_refresh();
-    let mut board = use_signal(Vec::<crate::leads_api::BoardLead>::new);
+    let mut board = use_signal(Vec::<crate::leads_api::LeadListItem>::new);
     let mut reload = use_signal(|| 0u32);
-    let mut saving = use_signal(|| false);
-    let mut first = use_signal(String::new);
-    let mut last = use_signal(String::new);
-    let mut email = use_signal(String::new);
-    let mut phone = use_signal(String::new);
-    let mut source = use_signal(|| "Website".to_owned());
-    let mut interest = use_signal(|| "Student Visa".to_owned());
+    // The source filter lives here because the table below is filtered by it.
+    // Every other capture field lives in `WebFormCapture`, so typing in them
+    // does not re-render (and re-clone) the whole lead table on each keystroke.
+    let source = use_signal(|| "Website".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let mut force = use_signal(|| false);
-    let mut partner_id = use_signal(String::new);
-    let mut partner_label = use_signal(String::new);
 
     use_effect(move || {
         let _tick = reload();
         let _live = counts.generation();
+        // Only the leads of the selected source, newest 100, from the paginated
+        // GET /api/leads list. fetch_board returns every lead the user can see
+        // (hundreds of thousands on the seeded database), which made the page
+        // slow to load and every keystroke slow to render.
+        let wanted = source();
         let Some(token) = auth.session().map(|session| session.access_token) else {
             return;
         };
         spawn(async move {
-            match crate::leads_api::fetch_board(&token).await {
-                Ok(rows) => board.set(rows),
-                Err(message) => {
+            let filter = crate::leads_api::LeadListFilter {
+                source: wanted.clone(),
+                page: 1,
+                limit: 100,
+                ..Default::default()
+            };
+            match crate::leads_api::fetch_lead_list(&token, &filter).await {
+                Ok(page) => {
+                    if source.peek().as_str() == wanted.as_str() {
+                        board.set(page.items);
+                    }
+                }
+                Err(failure) => {
                     tone.set("error");
-                    notice.set(message);
+                    notice.set(failure.message);
                 }
             }
         });
     });
 
-    let loaded = board();
-    let selected = source();
-    let shown: Vec<_> = loaded
-        .iter()
-        .filter(|lead| lead.source == selected)
-        .cloned()
-        .collect::<Vec<_>>();
-    let sources = crate::leads_api::source_options();
+    let loaded = board.read();
+    let shown: Vec<&crate::leads_api::LeadListItem> = loaded.iter().collect();
     let rows: Vec<TableRow> = shown
         .iter()
         .map(|lead| TableRow {
@@ -1782,144 +1785,182 @@ pub fn MarketingForms() -> Element {
                     nav.push(Route::MarketingLead { id });
                 },
             }
-            div { class: "card",
-                h3 { class: "card-title", "Capture" }
-                div { class: "portal-form",
-                    SelectField {
-                        label: "Source".to_owned(),
-                        value: source(),
-                        options: sources,
-                        on_input: move |v| source.set(v),
-                    }
-                    TextField {
-                        label: "First name".to_owned(),
-                        value: first(),
-                        on_input: move |v| first.set(v),
-                    }
-                    TextField {
-                        label: "Last name".to_owned(),
-                        value: last(),
-                        on_input: move |v| last.set(v),
-                    }
-                    TextField {
-                        label: "Email".to_owned(),
-                        value: email(),
-                        on_input: move |v| {
-                            force.set(false);
-                            email.set(v);
-                        },
-                    }
-                    TextField {
-                        label: "Phone".to_owned(),
-                        value: phone(),
-                        on_input: move |v| {
-                            force.set(false);
-                            phone.set(v);
-                        },
-                    }
-                    TextField {
-                        label: "Interest".to_owned(),
-                        value: interest(),
-                        on_input: move |v| interest.set(v),
-                    }
-                    PartnerField {
-                        partner_id: partner_id(),
-                        partner_label: partner_label(),
-                        on_select: move |(id, label)| {
-                            partner_id.set(id);
-                            partner_label.set(label);
-                        },
-                    }
+            WebFormCapture {
+                board,
+                source,
+                notice,
+                tone,
+                on_saved: move |()| {
+                    reload.with_mut(|tick| *tick += 1);
+                    counts.bump();
+                },
+            }
+        }
+    }
+}
+
+/// "Capture" card on Marketing > Web forms.
+///
+/// The text fields are owned by this component, so a keystroke only re-renders
+/// this card instead of the parent table.
+#[component]
+fn WebFormCapture(
+    board: Signal<Vec<crate::leads_api::LeadListItem>>,
+    mut source: Signal<String>,
+    mut notice: Signal<String>,
+    mut tone: Signal<&'static str>,
+    on_saved: EventHandler<()>,
+) -> Element {
+    let auth = crate::hooks::use_auth::use_auth();
+    let mut saving = use_signal(|| false);
+    let mut first = use_signal(String::new);
+    let mut last = use_signal(String::new);
+    let mut email = use_signal(String::new);
+    let mut phone = use_signal(String::new);
+    let mut interest = use_signal(|| "Student Visa".to_owned());
+    let mut force = use_signal(|| false);
+    let mut partner_id = use_signal(String::new);
+    let mut partner_label = use_signal(String::new);
+    let sources = crate::leads_api::source_options();
+
+    rsx! {
+        div { class: "card",
+            h3 { class: "card-title", "Capture" }
+            div { class: "portal-form",
+                SelectField {
+                    label: "Source".to_owned(),
+                    value: source(),
+                    options: sources,
+                    on_input: move |v: String| source.set(v),
                 }
-                PrimaryButton {
-                    disabled: saving(),
-                    onclick: move |_| {
-                        if saving() {
-                            return;
-                        }
-                        let email_now = email().trim().to_ascii_lowercase();
-                        let phone_now = phone().trim().to_owned();
-                        let dupes: Vec<String> = board()
-                            .iter()
-                            .filter(|lead| {
-                                (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
-                                    || (!phone_now.is_empty() && lead.phone == phone_now)
-                            })
-                            .map(|lead| lead.lead_no.clone())
-                            .collect();
-                        if !dupes.is_empty() && !force() {
-                            force.set(true);
-                            tone.set("warn");
-                            notice
-                                .set(
-                                    format!(
-                                        "Possible duplicate: {}. Press Capture again to save it anyway.",
-                                        dupes.join(", "),
-                                    ),
-                                );
-                            return;
-                        }
-                        if first().trim().is_empty() || last().trim().is_empty()
-                            || email().trim().is_empty()
-                        {
-                            tone.set("error");
-                            notice.set("First name, last name, and email are required.".to_owned());
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let body = with_partner(
-                            serde_json::json!(
-                                { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
-                                email().trim(), "phone" : phone().trim(), "source" : source(), "interest"
-                                : interest().trim(), "confirm_duplicate" : force(), }
-                            ),
-                            &partner_id(),
-                        );
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::create_lead(&token, body).await {
-                                Ok(saved) => {
-                                    tone.set("ok");
-                                    notice
-                                        .set(
-                                            if saved.assignment_note.is_empty() {
-                                                "Lead captured.".to_owned()
-                                            } else {
-                                                saved.assignment_note
-                                            },
-                                        );
-                                    first.set(String::new());
-                                    last.set(String::new());
-                                    email.set(String::new());
-                                    phone.set(String::new());
-                                    force.set(false);
-                                    partner_id.set(String::new());
-                                    partner_label.set(String::new());
-                                    reload.with_mut(|tick| *tick += 1);
-                                    counts.bump();
-                                }
-                                Err(error) => {
-                                    if error.status == 409 {
-                                        force.set(true);
-                                        tone.set("warn");
-                                    } else {
-                                        tone.set("error");
-                                    }
-                                    notice.set(error.message);
-                                }
-                            }
-                            saving.set(false);
-                        });
+                TextField {
+                    label: "First name".to_owned(),
+                    value: first(),
+                    on_input: move |v: String| first.set(v),
+                }
+                TextField {
+                    label: "Last name".to_owned(),
+                    value: last(),
+                    on_input: move |v: String| last.set(v),
+                }
+                TextField {
+                    label: "Email".to_owned(),
+                    value: email(),
+                    on_input: move |v: String| {
+                        force.set(false);
+                        email.set(v);
                     },
+                }
+                TextField {
+                    label: "Phone".to_owned(),
+                    value: phone(),
+                    on_input: move |v: String| {
+                        force.set(false);
+                        phone.set(v);
+                    },
+                }
+                TextField {
+                    label: "Interest".to_owned(),
+                    value: interest(),
+                    on_input: move |v: String| interest.set(v),
+                }
+                PartnerField {
+                    partner_id: partner_id(),
+                    partner_label: partner_label(),
+                    on_select: move |(id, label): (String, String)| {
+                        partner_id.set(id);
+                        partner_label.set(label);
+                    },
+                }
+            }
+            PrimaryButton {
+                disabled: saving(),
+                onclick: move |_| {
                     if saving() {
-                        "Saving..."
-                    } else {
-                        "Capture lead"
+                        return;
                     }
+                    let email_now = email().trim().to_ascii_lowercase();
+                    let phone_now = phone().trim().to_owned();
+                    let dupes: Vec<String> = board
+                        .read()
+                        .iter()
+                        .filter(|lead| {
+                            (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
+                                || (!phone_now.is_empty() && lead.phone == phone_now)
+                        })
+                        .map(|lead| lead.lead_no.clone())
+                        .collect();
+                    if !dupes.is_empty() && !force() {
+                        force.set(true);
+                        tone.set("warn");
+                        notice
+                            .set(
+                                format!(
+                                    "Possible duplicate: {}. Press Capture again to save it anyway.",
+                                    dupes.join(", "),
+                                ),
+                            );
+                        return;
+                    }
+                    if first().trim().is_empty() || last().trim().is_empty()
+                        || email().trim().is_empty()
+                    {
+                        tone.set("error");
+                        notice.set("First name, last name, and email are required.".to_owned());
+                        return;
+                    }
+                    let Some(token) = auth.session().map(|session| session.access_token) else {
+                        tone.set("error");
+                        notice.set("Sign in to continue.".to_owned());
+                        return;
+                    };
+                    let body = with_partner(
+                        serde_json::json!(
+                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                            email().trim(), "phone" : phone().trim(), "source" : source(), "interest"
+                            : interest().trim(), "confirm_duplicate" : force(), }
+                        ),
+                        &partner_id(),
+                    );
+                    saving.set(true);
+                    spawn(async move {
+                        match crate::leads_api::create_lead(&token, body).await {
+                            Ok(saved) => {
+                                tone.set("ok");
+                                notice
+                                    .set(
+                                        if saved.assignment_note.is_empty() {
+                                            "Lead captured.".to_owned()
+                                        } else {
+                                            saved.assignment_note
+                                        },
+                                    );
+                                first.set(String::new());
+                                last.set(String::new());
+                                email.set(String::new());
+                                phone.set(String::new());
+                                force.set(false);
+                                partner_id.set(String::new());
+                                partner_label.set(String::new());
+                                on_saved.call(());
+                            }
+                            Err(error) => {
+                                if error.status == 409 {
+                                    force.set(true);
+                                    tone.set("warn");
+                                } else {
+                                    tone.set("error");
+                                }
+                                notice.set(error.message);
+                            }
+                        }
+                        saving.set(false);
+                    });
+                },
+                if saving() {
+                    "Saving..."
+                } else {
+                    "Capture lead"
                 }
             }
         }
@@ -1932,41 +1973,39 @@ pub fn MarketingWalkIn() -> Element {
     let auth = crate::hooks::use_auth::use_auth();
     let can_export = use_access().admin;
     let counts = crate::leads_api::use_new_lead_refresh();
-    let mut board = use_signal(Vec::<crate::leads_api::BoardLead>::new);
+    let mut board = use_signal(Vec::<crate::leads_api::LeadListItem>::new);
     let mut reload = use_signal(|| 0u32);
-    let mut saving = use_signal(|| false);
-    let mut first = use_signal(String::new);
-    let mut last = use_signal(String::new);
-    let mut email = use_signal(String::new);
-    let mut phone = use_signal(String::new);
-    let mut interest = use_signal(|| "Student Visa".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let mut force = use_signal(|| false);
-    let mut partner_id = use_signal(String::new);
-    let mut partner_label = use_signal(String::new);
 
     use_effect(move || {
         let _tick = reload();
         let _live = counts.generation();
+        let wanted = "Walk-in".to_owned();
         let Some(token) = auth.session().map(|session| session.access_token) else {
             return;
         };
         spawn(async move {
-            match crate::leads_api::fetch_board(&token).await {
-                Ok(rows) => board.set(rows),
-                Err(message) => {
+            let filter = crate::leads_api::LeadListFilter {
+                source: wanted.clone(),
+                page: 1,
+                limit: 100,
+                ..Default::default()
+            };
+            match crate::leads_api::fetch_lead_list(&token, &filter).await {
+                Ok(page) => {
+                    board.set(page.items);
+                }
+                Err(failure) => {
                     tone.set("error");
-                    notice.set(message);
+                    notice.set(failure.message);
                 }
             }
         });
     });
 
-    let shown: Vec<_> = board()
-        .into_iter()
-        .filter(|lead| lead.source == "Walk-in")
-        .collect::<Vec<_>>();
+    let loaded = board.read();
+    let shown: Vec<&crate::leads_api::LeadListItem> = loaded.iter().collect();
     let rows: Vec<TableRow> = shown
         .iter()
         .map(|lead| TableRow {
@@ -2011,138 +2050,171 @@ pub fn MarketingWalkIn() -> Element {
                     nav.push(Route::MarketingLead { id });
                 },
             }
-            div { class: "card",
-                h3 { class: "card-title", "Register" }
-                div { class: "portal-form",
-                    TextField {
-                        label: "First name".to_owned(),
-                        value: first(),
-                        on_input: move |v| first.set(v),
-                    }
-                    TextField {
-                        label: "Last name".to_owned(),
-                        value: last(),
-                        on_input: move |v| last.set(v),
-                    }
-                    TextField {
-                        label: "Email".to_owned(),
-                        value: email(),
-                        on_input: move |v| {
-                            force.set(false);
-                            email.set(v);
-                        },
-                    }
-                    TextField {
-                        label: "Phone".to_owned(),
-                        value: phone(),
-                        on_input: move |v| {
-                            force.set(false);
-                            phone.set(v);
-                        },
-                    }
-                    TextField {
-                        label: "Interest".to_owned(),
-                        value: interest(),
-                        on_input: move |v| interest.set(v),
-                    }
-                    PartnerField {
-                        partner_id: partner_id(),
-                        partner_label: partner_label(),
-                        on_select: move |(id, label)| {
-                            partner_id.set(id);
-                            partner_label.set(label);
-                        },
-                    }
+            WalkInRegister {
+                board,
+                notice,
+                tone,
+                on_saved: move |()| {
+                    reload.with_mut(|tick| *tick += 1);
+                    counts.bump();
+                },
+            }
+        }
+    }
+}
+
+/// "Register" card on Marketing > Walk-in. Owns its own field signals so typing
+/// does not re-render the walk-in table on every keystroke.
+#[component]
+fn WalkInRegister(
+    board: Signal<Vec<crate::leads_api::LeadListItem>>,
+    mut notice: Signal<String>,
+    mut tone: Signal<&'static str>,
+    on_saved: EventHandler<()>,
+) -> Element {
+    let auth = crate::hooks::use_auth::use_auth();
+    let mut saving = use_signal(|| false);
+    let mut first = use_signal(String::new);
+    let mut last = use_signal(String::new);
+    let mut email = use_signal(String::new);
+    let mut phone = use_signal(String::new);
+    let mut interest = use_signal(|| "Student Visa".to_owned());
+    let mut force = use_signal(|| false);
+    let mut partner_id = use_signal(String::new);
+    let mut partner_label = use_signal(String::new);
+
+    rsx! {
+        div { class: "card",
+            h3 { class: "card-title", "Register" }
+            div { class: "portal-form",
+                TextField {
+                    label: "First name".to_owned(),
+                    value: first(),
+                    on_input: move |v: String| first.set(v),
                 }
-                PrimaryButton {
-                    disabled: saving(),
-                    onclick: move |_| {
-                        if saving() {
-                            return;
-                        }
-                        let email_now = email().trim().to_ascii_lowercase();
-                        let phone_now = phone().trim().to_owned();
-                        let dupes: Vec<String> = board()
-                            .iter()
-                            .filter(|lead| {
-                                (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
-                                    || (!phone_now.is_empty() && lead.phone == phone_now)
-                            })
-                            .map(|lead| lead.lead_no.clone())
-                            .collect();
-                        if !dupes.is_empty() && !force() {
-                            force.set(true);
-                            tone.set("warn");
-                            notice
-                                .set(
-                                    format!(
-                                        "Possible duplicate: {}. Press Register again to save it anyway.",
-                                        dupes.join(", "),
-                                    ),
-                                );
-                            return;
-                        }
-                        if first().trim().is_empty() || last().trim().is_empty()
-                            || email().trim().is_empty()
-                        {
-                            tone.set("error");
-                            notice.set("First name, last name, and email are required.".to_owned());
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let body = with_partner(
-                            serde_json::json!(
-                                { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
-                                email().trim(), "phone" : phone().trim(), "source" : "Walk-in",
-                                "interest" : interest().trim(), "confirm_duplicate" : force(), }
-                            ),
-                            &partner_id(),
-                        );
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::create_lead(&token, body).await {
-                                Ok(saved) => {
-                                    tone.set("ok");
-                                    notice
-                                        .set(
-                                            if saved.assignment_note.is_empty() {
-                                                "Walk-in registered.".to_owned()
-                                            } else {
-                                                saved.assignment_note
-                                            },
-                                        );
-                                    first.set(String::new());
-                                    last.set(String::new());
-                                    email.set(String::new());
-                                    phone.set(String::new());
-                                    force.set(false);
-                                    partner_id.set(String::new());
-                                    partner_label.set(String::new());
-                                    reload.with_mut(|tick| *tick += 1);
-                                    counts.bump();
-                                }
-                                Err(error) => {
-                                    if error.status == 409 {
-                                        force.set(true);
-                                        tone.set("warn");
-                                    } else {
-                                        tone.set("error");
-                                    }
-                                    notice.set(error.message);
-                                }
-                            }
-                            saving.set(false);
-                        });
+                TextField {
+                    label: "Last name".to_owned(),
+                    value: last(),
+                    on_input: move |v: String| last.set(v),
+                }
+                TextField {
+                    label: "Email".to_owned(),
+                    value: email(),
+                    on_input: move |v: String| {
+                        force.set(false);
+                        email.set(v);
                     },
+                }
+                TextField {
+                    label: "Phone".to_owned(),
+                    value: phone(),
+                    on_input: move |v: String| {
+                        force.set(false);
+                        phone.set(v);
+                    },
+                }
+                TextField {
+                    label: "Interest".to_owned(),
+                    value: interest(),
+                    on_input: move |v: String| interest.set(v),
+                }
+                PartnerField {
+                    partner_id: partner_id(),
+                    partner_label: partner_label(),
+                    on_select: move |(id, label): (String, String)| {
+                        partner_id.set(id);
+                        partner_label.set(label);
+                    },
+                }
+            }
+            PrimaryButton {
+                disabled: saving(),
+                onclick: move |_| {
                     if saving() {
-                        "Saving..."
-                    } else {
-                        "Register"
+                        return;
                     }
+                    let email_now = email().trim().to_ascii_lowercase();
+                    let phone_now = phone().trim().to_owned();
+                    let dupes: Vec<String> = board
+                        .read()
+                        .iter()
+                        .filter(|lead| {
+                            (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
+                                || (!phone_now.is_empty() && lead.phone == phone_now)
+                        })
+                        .map(|lead| lead.lead_no.clone())
+                        .collect();
+                    if !dupes.is_empty() && !force() {
+                        force.set(true);
+                        tone.set("warn");
+                        notice
+                            .set(
+                                format!(
+                                    "Possible duplicate: {}. Press Register again to save it anyway.",
+                                    dupes.join(", "),
+                                ),
+                            );
+                        return;
+                    }
+                    if first().trim().is_empty() || last().trim().is_empty()
+                        || email().trim().is_empty()
+                    {
+                        tone.set("error");
+                        notice.set("First name, last name, and email are required.".to_owned());
+                        return;
+                    }
+                    let Some(token) = auth.session().map(|session| session.access_token) else {
+                        tone.set("error");
+                        notice.set("Sign in to continue.".to_owned());
+                        return;
+                    };
+                    let body = with_partner(
+                        serde_json::json!(
+                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                            email().trim(), "phone" : phone().trim(), "source" : "Walk-in",
+                            "interest" : interest().trim(), "confirm_duplicate" : force(), }
+                        ),
+                        &partner_id(),
+                    );
+                    saving.set(true);
+                    spawn(async move {
+                        match crate::leads_api::create_lead(&token, body).await {
+                            Ok(saved) => {
+                                tone.set("ok");
+                                notice
+                                    .set(
+                                        if saved.assignment_note.is_empty() {
+                                            "Walk-in registered.".to_owned()
+                                        } else {
+                                            saved.assignment_note
+                                        },
+                                    );
+                                first.set(String::new());
+                                last.set(String::new());
+                                email.set(String::new());
+                                phone.set(String::new());
+                                force.set(false);
+                                partner_id.set(String::new());
+                                partner_label.set(String::new());
+                                on_saved.call(());
+                            }
+                            Err(error) => {
+                                if error.status == 409 {
+                                    force.set(true);
+                                    tone.set("warn");
+                                } else {
+                                    tone.set("error");
+                                }
+                                notice.set(error.message);
+                            }
+                        }
+                        saving.set(false);
+                    });
+                },
+                if saving() {
+                    "Saving..."
+                } else {
+                    "Register"
                 }
             }
         }
