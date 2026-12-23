@@ -193,6 +193,33 @@ pub struct CountryOption {
     pub student_available: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct UniqueCheck {
+    #[serde(default)]
+    pub email_taken: bool,
+    #[serde(default)]
+    pub phone_taken: bool,
+}
+
+/// Checks whether an email or phone number already belongs to a lead in the database.
+pub async fn check_lead_unique(
+    token: &str,
+    email: &str,
+    phone: &str,
+    exclude_id: Option<&str>,
+) -> Result<UniqueCheck, ApiFailure> {
+    let mut path = format!(
+        "/api/leads/check-unique?email={}&phone={}",
+        urlencoding_piece(email.trim()),
+        urlencoding_piece(phone.trim()),
+    );
+    if let Some(id) = exclude_id.map(str::trim).filter(|id| !id.is_empty()) {
+        path.push_str("&exclude_id=");
+        path.push_str(&urlencoding_piece(id));
+    }
+    read_json(reqwest::Method::GET, token, &path, None).await
+}
+
 /// Active countries from the masterlist (`GET /api/countries`), with dial codes.
 pub async fn fetch_countries(token: &str) -> Result<Vec<CountryOption>, ApiFailure> {
     read_json(reqwest::Method::GET, token, "/api/countries", None).await
@@ -950,7 +977,7 @@ fn fallback(status: u16) -> String {
         401 => "Sign in to continue.".to_owned(),
         403 => "You cannot change leads.".to_owned(),
         404 => "Lead not found.".to_owned(),
-        409 => "Possible duplicate.".to_owned(),
+        409 => "This email address or phone number is already used by another lead.".to_owned(),
         _ => "Something went wrong.".to_owned(),
     }
 }

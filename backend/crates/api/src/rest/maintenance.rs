@@ -152,6 +152,8 @@ async fn update_maintenance(
     current.updated_by = Some(admin.staff_id.to_string());
 
     write_state(&state, &current).await?;
+    // Push the change to every open tab in realtime.
+    crate::sse::publish_deploy_state(&state.redis, current.enabled).await;
     info!(
         enabled = current.enabled,
         retry_after_secs = current.retry_after_secs,
@@ -201,6 +203,9 @@ fn is_exempt_path(path: &str) -> bool {
             | "/api/auth/login"
             | "/api/auth/refresh"
             | "/api/auth/logout"
+            // Public deploy/maintenance stream: tabs must keep hearing
+            // "maintenance"/"updated" while app-level maintenance is on.
+            | "/api/events/public"
     )
 }
 

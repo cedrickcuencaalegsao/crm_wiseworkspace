@@ -283,7 +283,7 @@
       </p>
 
       <div class="nf-actions">
-        <button type="button" class="btn btn-primary" onclick="window.location.reload()">
+        <button type="button" class="btn btn-primary" id="check-btn">
           Check again
         </button>
         <button type="button" class="btn btn-secondary" id="retry-btn">
@@ -322,10 +322,90 @@
         gif.addEventListener("load", syncBgFromGif);
       }
 
+      // ---- Automatic return to the app -------------------------------------
+      // The page is shown in two ways:
+      //   1. At the visitor's own URL, served by Nginx with HTTP 503 while
+      //      maintenance.flag exists (deploy / rebuild) or the app is down.
+      //   2. At /maintenance/maintenance.html?return=<path>, opened by the app
+      //      when app-level maintenance (PUT /api/admin/maintenance) is on.
+      // While auto-refresh is not paused, the page checks every few seconds and
+      // returns as soon as the system is live again. The 30 second countdown
+      // stays as a slower full reload fallback.
+      var POLL_MS = 3000;
       var remaining = 30;
       var paused = false;
+      var leaving = false;
       var btn = document.getElementById("retry-btn");
+      var checkBtn = document.getElementById("check-btn");
       var status = document.getElementById("retry-status");
+      var onDirectPage = window.location.pathname === "/maintenance/maintenance.html";
+
+      // Only allow same-origin relative paths ("/x"), never "//host" or "/\host".
+      function safeReturnPath(value) {
+        if (typeof value !== "string" || value.length === 0) return null;
+        if (value.charAt(0) !== "/") return null;
+        if (value.charAt(1) === "/" || value.charAt(1) === "\\") return null;
+        if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+        if (value.indexOf("/maintenance/") === 0) return null;
+        return value;
+      }
+
+      function returnPath() {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          return safeReturnPath(params.get("return"));
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function goBack() {
+        if (leaving) return;
+        leaving = true;
+        status.textContent = "We're back! Taking you back now...";
+        if (onDirectPage) {
+          window.location.replace(returnPath() || "/");
+        } else {
+          // Served at the visitor's own URL: reloading loads the app again.
+          window.location.reload();
+        }
+      }
+
+      function getJson(url) {
+        return fetch(url, { cache: "no-store", credentials: "same-origin" });
+      }
+
+      // Resolves true when the visitor can go back to the app.
+      function systemIsLive() {
+        return getJson("/api/maintenance?_=" + Date.now())
+          .then(function (res) {
+            // 503: Nginx maintenance.flag is set or the API is unavailable.
+            if (res.status !== 200) return false;
+            return res.json().then(function (state) {
+              // App-level maintenance still on.
+              if (!state || state.enabled !== false) return false;
+              return getJson("/?_=" + Date.now()).then(function (page) {
+                // "/" must serve the app (not the 503 maintenance page).
+                return page.status === 200;
+              });
+            });
+          })
+          .catch(function () {
+            return false;
+          });
+      }
+
+      function checkNow(manual) {
+        if (leaving) return;
+        if (manual) status.textContent = "Checking now...";
+        systemIsLive().then(function (live) {
+          if (live) {
+            goBack();
+          } else if (manual && !leaving) {
+            render();
+          }
+        });
+      }
 
       function render() {
         if (paused) {
@@ -345,16 +425,34 @@
         render();
       });
 
+      if (checkBtn) {
+        checkBtn.addEventListener("click", function () {
+          checkNow(true);
+        });
+      }
+
       setInterval(function () {
         if (paused) return;
         remaining -= 1;
         if (remaining <= 0) {
-          status.textContent = "Checking now...";
-          window.location.reload();
+          remaining = 30;
+          checkNow(true);
         } else {
           render();
         }
       }, 1000);
+
+      setInterval(function () {
+        if (paused) return;
+        checkNow(false);
+      }, POLL_MS);
+
+      // If the tab was in the background, check right away when it is shown again.
+      document.addEventListener("visibilitychange", function () {
+        if (!paused && document.visibilityState === "visible") checkNow(false);
+      });
+
+      checkNow(false);
     })();
   </script>
 </body>

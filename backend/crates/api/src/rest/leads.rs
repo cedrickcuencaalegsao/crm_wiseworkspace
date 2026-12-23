@@ -56,6 +56,7 @@ WHERE l.id = $1::uuid AND l.branch_id = $2::uuid
 pub(super) fn routes() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/check-unique", get(check_unique))
         .route("/{id}/comments", post(add_comment))
         .route("/{id}/assignments", post(reassign))
         .route("/{id}/schedules", post(add_schedule))
@@ -777,6 +778,7 @@ async fn create(
         peer.ip(),
     );
     let draft = draft_from_create(&state.db, &caller, &body).await?;
+    reject_duplicates(&state.db, &draft.email, draft.phone.as_deref(), None).await?;
     for attempt in 0..2 {
         match insert_lead(&state.db, &caller, &draft, &ip, None).await {
             Ok(lead) => {
@@ -854,7 +856,6 @@ async fn update(
     if !body.confirm_duplicate && (next.email != current.email || next.phone != current.phone) {
         reject_duplicates(
             &state.db,
-            &caller.branch_id,
             &next.email,
             empty_as_none(&next.phone),
             Some(&id),
@@ -1645,6 +1646,9 @@ pub(super) async fn insert_lead(
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
+        if let Some(conflict) = unique_conflict(&error) {
+            return WriteError::Http(conflict);
+        }
         if is_unique(&error) {
             return WriteError::Unique;
         }
@@ -1713,45 +1717,145 @@ pub(super) async fn insert_lead(
     Ok(body)
 }
 
-pub(super) async fn reject_duplicates(
+#[derive(Deserialize, Default)]
+struct CheckUniqueQuery {
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    phone: String,
+    #[serde(default)]
+    exclude_id: String,
+}
+
+#[derive(serde::Serialize)]
+struct UniqueCheckBody {
+    email_taken: bool,
+    phone_taken: bool,
+}
+
+async fn check_unique(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<CheckUniqueQuery>,
+) -> Result<Json<UniqueCheckBody>, (StatusCode, Json<ErrorBody>)> {
+    let _caller = authorize(&state, &headers).await?;
+    let email = query.email.trim();
+    let phone = empty_as_none(&query.phone);
+    let exclude_id = if query.exclude_id.trim().is_empty() {
+        None
+    } else {
+        match staff_id(&query.exclude_id) {
+            Some(id) => Some(id),
+            None => return Err(invalid("Invalid lead id.".into())),
+        }
+    };
+    let (email_taken, phone_taken) =
+        lead_contact_taken(&state.db, email, phone, exclude_id.as_deref()).await?;
+    Ok(Json(UniqueCheckBody {
+        email_taken,
+        phone_taken,
+    }))
+}
+
+async fn lead_contact_taken(
     db: &PgPool,
-    branch_id: &str,
     email: &str,
     phone: Option<&str>,
     except_id: Option<&str>,
-) -> Result<(), (StatusCode, Json<ErrorBody>)> {
-    let phone = phone.unwrap_or("");
-    let numbers: Vec<String> = sqlx::query_scalar(
+) -> Result<(bool, bool), (StatusCode, Json<ErrorBody>)> {
+    let email = email.trim();
+    let phone = phone.unwrap_or("").trim();
+    let row: (bool, bool) = sqlx::query_as(
         r#"
-        SELECT lead_no
-        FROM leads
-        WHERE branch_id = $1::uuid
-          AND ($4::uuid IS NULL OR id <> $4::uuid)
-          AND (
-            ($2::text <> '' AND lower(email::text) = lower($2))
-            OR ($3::text <> '' AND phone = $3)
-          )
-        ORDER BY lead_no
+        SELECT
+          EXISTS (
+            SELECT 1
+            FROM leads
+            WHERE ($3::uuid IS NULL OR id <> $3::uuid)
+              AND $1::text <> ''
+              AND email IS NOT NULL
+              AND btrim(email::text) <> ''
+              AND lower(btrim(email::text)) = lower(btrim($1))
+          ) AS email_taken,
+          EXISTS (
+            SELECT 1
+            FROM leads
+            WHERE ($3::uuid IS NULL OR id <> $3::uuid)
+              AND regexp_replace(btrim($2), '[^0-9+]', '', 'g') <> ''
+              AND phone IS NOT NULL
+              AND btrim(phone) <> ''
+              AND regexp_replace(btrim(phone), '[^0-9+]', '', 'g')
+                = regexp_replace(btrim($2), '[^0-9+]', '', 'g')
+          ) AS phone_taken
         "#,
     )
-    .bind(branch_id)
     .bind(email)
     .bind(phone)
     .bind(except_id)
-    .fetch_all(db)
+    .fetch_one(db)
     .await
     .map_err(|error| {
         tracing::error!(%error, "lead duplicate lookup failed");
         unexpected()
     })?;
-    if numbers.is_empty() {
+    Ok(row)
+}
+
+pub(super) async fn reject_duplicates(
+    db: &PgPool,
+    email: &str,
+    phone: Option<&str>,
+    except_id: Option<&str>,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let (email_taken, phone_taken) = lead_contact_taken(db, email, phone, except_id).await?;
+    if !email_taken && !phone_taken {
         return Ok(());
     }
+    let (code, message) = match (email_taken, phone_taken) {
+        (true, true) => (
+            "duplicate_email_phone",
+            "This email address and phone number are already used by another lead.",
+        ),
+        (true, false) => (
+            "duplicate_email",
+            "This email address is already used by another lead.",
+        ),
+        (false, true) => (
+            "duplicate_phone",
+            "This phone number is already used by another lead.",
+        ),
+        (false, false) => unreachable!(),
+    };
     Err((
         StatusCode::CONFLICT,
         Json(ErrorBody {
-            error: "duplicate_lead".into(),
-            message: format!("Possible duplicate: {}.", numbers.join(", ")),
+            error: code.into(),
+            message: message.into(),
+        }),
+    ))
+}
+
+fn unique_conflict(error: &sqlx::Error) -> Option<(StatusCode, Json<ErrorBody>)> {
+    let db = error.as_database_error()?;
+    if db.code().as_deref() != Some("23505") {
+        return None;
+    }
+    let (code, message) = match db.constraint() {
+        Some("uq_leads_email_ci") => (
+            "duplicate_email",
+            "This email address is already used by another lead.",
+        ),
+        Some("uq_leads_phone_norm") => (
+            "duplicate_phone",
+            "This phone number is already used by another lead.",
+        ),
+        _ => return None,
+    };
+    Some((
+        StatusCode::CONFLICT,
+        Json(ErrorBody {
+            error: code.into(),
+            message: message.into(),
         }),
     ))
 }
@@ -3571,6 +3675,9 @@ async fn save_patch(
     .execute(&mut *tx)
     .await
     .map_err(|error| {
+        if let Some(conflict) = unique_conflict(&error) {
+            return conflict;
+        }
         tracing::error!(%error, "lead update failed");
         unexpected()
     })?;

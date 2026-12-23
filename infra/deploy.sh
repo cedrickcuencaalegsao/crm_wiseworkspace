@@ -3,7 +3,6 @@
 # Usage:
 #   ./infra/deploy.sh              # standard cached build + zero-broken-page swap
 #   NO_CACHE=1 ./infra/deploy.sh   # full --no-cache rebuild while keeping nginx on 503 maintenance
-#   APP_ONLY=1 NO_CACHE=1 ./infra/deploy.sh  # rebuild only app images (requires 'make init' first)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -55,22 +54,6 @@ detect_tunnel_profile() {
   fi
 }
 
-log_tunnel_url() {
-  local tunnel_profile="$1"
-  local url=""
-  if [ "${tunnel_profile}" = "named" ]; then
-    log "Public tunnel: Cloudflare named tunnel (check your configured hostname)."
-    return 0
-  fi
-
-  url="$(compose --profile quick logs tunnel-quick 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1 || true)"
-  if [ -n "${url}" ]; then
-    log "Public tunnel: ${url}"
-  else
-    log "Public tunnel: not running or URL not ready yet (run 'make tunnel-url' to check)."
-  fi
-}
-
 wait_for_healthy() {
   local service="$1"
   local deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECS ))
@@ -105,6 +88,7 @@ on_failure() {
   log "DEPLOYMENT FAILED (exit code: ${exit_code})"
   log "Maintenance mode REMAINS ENABLED (${MAINT_FLAG})."
   log "Nginx is still serving HTTP 503 maintenance.html to users."
+  notify_clients maintenance || true
   log "Full log: ${LOG_FILE}"
   log ""
   log "To roll back to the last known working images:"
@@ -117,6 +101,44 @@ on_failure() {
   exit "${exit_code}"
 }
 
+# Realtime maintenance signal for open browser tabs.
+# Publishes {"resource":"deploy","state":"maintenance"|"updated"} on the Redis
+# channel crm:refresh. api1/api2 already forward that channel to SSE clients,
+# and the frontend sends every tab to the real maintenance.html page.
+# Best effort: a failed publish never fails the deployment, because tabs that
+# miss the event still fall back to the 503 checks in the frontend.
+# The Redis password is read inside the redis container from config.toml
+# (/run/secrets/app_config) and is never printed.
+notify_clients() {
+  local state="$1"
+  local payload="{\"resource\":\"deploy\",\"state\":\"${state}\"}"
+  local receivers=""
+  if [ -z "$(compose ps -q redis 2>/dev/null || true)" ]; then
+    log "Redis is not running; skipped deploy event '${state}'."
+    return 0
+  fi
+  receivers="$(compose exec -T redis sh -c '
+    cfg() {
+      awk -v sec="[$1]" -v key="$2" '"'"'
+        { sub(/\r$/, "") }
+        /^\[/ { in_sec = ($0 == sec); next }
+        in_sec && $1 == key {
+          sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$/, ""); print; exit
+        }'"'"' /run/secrets/app_config
+    }
+    REDISCLI_AUTH="$(cfg redis password)" exec redis-cli --no-auth-warning PUBLISH crm:refresh "$1"
+  ' _ "${payload}" 2>/dev/null || true)"
+  case "${receivers}" in
+    ''|*[!0-9]*)
+      log "WARNING: could not publish deploy event '${state}' to Redis (clients fall back to 503 checks)."
+      ;;
+    *)
+      log "Published deploy event '${state}' on crm:refresh (${receivers} API subscriber(s))."
+      ;;
+  esac
+  return 0
+}
+
 trap on_failure ERR
 
 main() {
@@ -124,15 +146,11 @@ main() {
   local tunnel_profile
   tunnel_profile="$(detect_tunnel_profile)"
 
-  log "Starting safe deployment (tunnel profile: ${tunnel_profile}, no_cache: ${NO_CACHE:-0}, app_only: ${APP_ONLY:-0})"
+  log "Starting safe deployment (tunnel profile: ${tunnel_profile}, no_cache: ${NO_CACHE:-0})"
   log "Config: ${CONFIG_FILE}"
 
   # Ensure independent nginx is running without rebuilding or recreating it.
   if [ -z "$(compose ps -q nginx 2>/dev/null || true)" ]; then
-    if [ "${APP_ONLY:-0}" = "1" ]; then
-      log "ERROR: nginx is not running. Run 'make init' first."
-      exit 1
-    fi
     log "Nginx is not running yet; starting independent nginx container..."
     compose up -d --no-build nginx
   else
@@ -158,6 +176,14 @@ main() {
   fi
   log "Verified: ${PUBLIC_URL}/ is serving HTTP 503 maintenance page."
 
+  # 2b. Tell every open tab, in realtime, to show the maintenance page.
+  #     api1/api2 are still the old, running containers here, so their SSE
+  #     streams are still open. Give the browsers a moment to navigate away
+  #     before anything else happens.
+  compose up -d --wait postgres redis
+  notify_clients maintenance
+  sleep "${MAINT_NOTIFY_WAIT_SECS:-2}"
+
   # 3. Preserve last known working images for rollback.
   if docker image inspect "${API_IMAGE}" >/dev/null 2>&1; then
     docker tag "${API_IMAGE}" "${API_ROLLBACK_IMAGE}"
@@ -168,25 +194,15 @@ main() {
     log "Tagged rollback image: ${WEB_ROLLBACK_IMAGE}"
   fi
 
-  # 4. Ensure database and cache are up (without touching nginx).
-  if [ "${APP_ONLY:-0}" = "1" ]; then
-    for svc in postgres redis; do
-      if [ -z "$(compose ps -q --status running "${svc}" 2>/dev/null || true)" ]; then
-        log "ERROR: ${svc} is not running. Run 'make init' first."
-        exit 1
-      fi
-    done
-  else
-    compose up -d --wait postgres redis
-  fi
+  # 4. Database and cache were already started in step 2b (without touching nginx).
 
-  # 5. Build new application images (api1 and api2 share crm-api:dev, so build api1 once + web).
+  # 5. Build new application images (Axum API + Dioxus web).
   if [ "${NO_CACHE:-0}" = "1" ]; then
-    log "Building new Docker images for api and web (--no-cache)..."
-    compose build --no-cache api1 web
+    log "Building new Docker images for api1, api2, and web (--no-cache)..."
+    compose build --no-cache api1 api2 web
   else
-    log "Building new Docker images for api and web..."
-    compose build api1 web
+    log "Building new Docker images for api1, api2, and web..."
+    compose build api1 api2 web
   fi
 
   # 6. Replace ONLY the application containers (--no-deps keeps nginx untouched).
@@ -208,10 +224,8 @@ main() {
   compose exec -T web wget -qO- http://127.0.0.1:8080/health | grep -qx "ok"
   compose exec -T web wget -qO- http://127.0.0.1:8080/ | grep -qi "<!doctype html>"
 
-  # Ensure tunnel is up if configured (does not restart nginx; skipped on APP_ONLY rebuilds).
-  if [ "${APP_ONLY:-0}" != "1" ]; then
-    compose --profile "${tunnel_profile}" up -d --no-deps --no-recreate
-  fi
+  # Ensure tunnel is up if configured (does not restart nginx).
+  compose --profile "${tunnel_profile}" up -d --no-deps --no-recreate
 
   # 9. Disable maintenance mode ONLY after every check passes.
   log "All checks passed. Disabling maintenance mode..."
@@ -230,11 +244,15 @@ main() {
   if [ "${live_web_code}" != "200" ] || [ "${live_api_code}" != "200" ]; then
     log "ERROR: Post-cutover check failed (web=${live_web_code}, api=${live_api_code}). Re-enabling maintenance!"
     printf 're_enabled_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "${MAINT_FLAG}"
+    notify_clients maintenance
     exit 1
   fi
 
+  # 11. Tell tabs that are still on the app (and did not get the maintenance page)
+  #     that the update finished. maintenance.html itself polls and returns on its own.
+  notify_clients updated
+
   log "Deployment succeeded! Public web=${live_web_code}, api=${live_api_code}. Nginx was not restarted."
-  log_tunnel_url "${tunnel_profile}"
 }
 
 main "$@"
