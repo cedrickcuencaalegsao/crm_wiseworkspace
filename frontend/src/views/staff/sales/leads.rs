@@ -150,6 +150,2077 @@ struct LeadStat {
     accent: StatAccent,
 }
 
+// ---------------------------------------------------------------------------
+// Lead profile: interest rating, editable lead information, and proposal
+// ---------------------------------------------------------------------------
+
+/// Pushes a temporary floating toast and clears it after 6 seconds.
+fn push_profile_toast(
+    mut toasts: Signal<Vec<crate::live::LiveToast>>,
+    mut seq: Signal<u64>,
+    title: &str,
+    body: String,
+) {
+    let next_id = seq.peek().wrapping_add(1);
+    seq.set(next_id);
+    let toast_id = format!("lead-profile-toast-{next_id}");
+    toasts.with_mut(|rows: &mut Vec<crate::live::LiveToast>| {
+        rows.insert(
+            0,
+            crate::live::LiveToast {
+                id: toast_id.clone(),
+                title: title.to_owned(),
+                body,
+                link: String::new(),
+            },
+        );
+    });
+    spawn(async move {
+        gloo_timers::future::TimeoutFuture::new(6_000).await;
+        toasts.with_mut(|rows: &mut Vec<crate::live::LiveToast>| {
+            rows.retain(|row: &crate::live::LiveToast| row.id != toast_id);
+        });
+    });
+}
+
+/// Interest level label for a 0-100 lead rating.
+fn interest_level(score: i32) -> &'static str {
+    match score {
+        i32::MIN..=0 => "Not rated",
+        1..=39 => "Cold",
+        40..=69 => "Warm",
+        _ => "Hot",
+    }
+}
+fn interest_tone(score: i32) -> &'static str {
+    match score {
+        i32::MIN..=0 => "none",
+        1..=39 => "cold",
+        40..=69 => "warm",
+        _ => "hot",
+    }
+}
+const INTEREST_PRESETS: [(i32, &str); 3] = [(25, "Cold"), (55, "Warm"), (90, "Hot")];
+
+/// 0-100% lead rating based on the lead's interest.
+#[component]
+fn LeadRatingCard(
+    lead_id: Signal<String>,
+    score: i32,
+    locked: bool,
+    on_saved: EventHandler<crate::leads_api::LeadRecord>,
+) -> Element {
+    let auth = use_auth();
+    let toasts = crate::live::use_toasts();
+    let toast_seq = use_signal(|| 0u64);
+    let mut draft = use_signal(|| score.clamp(0, 100));
+    let mut saving = use_signal(|| false);
+    let mut loaded = use_signal(|| score);
+
+    // Follow the stored score when the lead loads or changes elsewhere.
+    use_effect(use_reactive!(|score| {
+        if loaded() != score {
+            loaded.set(score);
+            draft.set(score.clamp(0, 100));
+        }
+    }));
+
+    let value = draft();
+    let dirty = value != score.clamp(0, 100);
+    let save = move |_| {
+        if saving() || locked {
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Not signed in",
+                "Sign in to continue.".to_owned(),
+            );
+            return;
+        };
+        let id = lead_id();
+        let rating = draft().clamp(0, 100);
+        saving.set(true);
+        spawn(async move {
+            match crate::leads_api::patch_lead(&token, &id, serde_json::json!({ "score": rating }))
+                .await
+            {
+                Ok(saved) => {
+                    push_profile_toast(
+                        toasts,
+                        toast_seq,
+                        "Lead rating saved",
+                        format!("{}% · {}", saved.score, interest_level(saved.score)),
+                    );
+                    on_saved.call(saved);
+                }
+                Err(error) => {
+                    push_profile_toast(toasts, toast_seq, "Rating not saved", error.message);
+                }
+            }
+            saving.set(false);
+        });
+    };
+
+    rsx! {
+        div { class: "card lw-card lw-rating-card",
+            div { class: "lw-card-head",
+                div { class: "lw-card-title",
+                    span { class: "lw-card-icon",
+                        icons::Icon { svg: icons::GAUGE, size: 16 }
+                    }
+                    div { class: "lw-card-copy",
+                        h3 { class: "lw-card-name", "Lead rating" }
+                        p { class: "lw-card-sub", "Based on how interested this lead is." }
+                    }
+                }
+                span { class: "lw-pill lw-rating-{interest_tone(value)}",
+                    if value > 0 {
+                        "{interest_level(value)} · {value}%"
+                    } else {
+                        "Not rated"
+                    }
+                }
+            }
+            div { class: "lw-rating-body",
+                div { class: "lw-rating-track",
+                    input {
+                        class: "lead-rating-slider lw-rating-slider lw-rating-slider-{interest_tone(value)}",
+                        r#type: "range",
+                        min: "0",
+                        max: "100",
+                        step: "1",
+                        value: "{value}",
+                        disabled: locked || saving(),
+                        "aria-label": "Lead rating from 0 to 100 percent",
+                        style: "--lead-rating-fill: {value}%;",
+                        oninput: move |e: FormEvent| {
+                            if let Ok(next) = e.value().parse::<i32>() {
+                                draft.set(next.clamp(0, 100));
+                            }
+                        },
+                    }
+                    div { class: "lw-rating-scale", "aria-hidden": "true",
+                        span { "0%" }
+                        span { "50%" }
+                        span { "100%" }
+                    }
+                }
+                label { class: "lw-rating-number",
+                    input {
+                        r#type: "number",
+                        min: "0",
+                        max: "100",
+                        value: "{value}",
+                        disabled: locked || saving(),
+                        "aria-label": "Lead rating percent",
+                        oninput: move |e: FormEvent| {
+                            if let Ok(next) = e.value().parse::<i32>() {
+                                draft.set(next.clamp(0, 100));
+                            }
+                        },
+                    }
+                    span { "%" }
+                }
+            }
+            div { class: "lw-rating-foot",
+                div {
+                    class: "lw-seg",
+                    role: "group",
+                    "aria-label": "Interest level",
+                    for (preset , label) in INTEREST_PRESETS.iter() {
+                        button {
+                            key: "{preset}",
+                            class: if interest_tone(value) == interest_tone(*preset) && value > 0 { "lw-seg-btn lw-seg-{interest_tone(*preset)} is-active" } else { "lw-seg-btn lw-seg-{interest_tone(*preset)}" },
+                            r#type: "button",
+                            disabled: locked || saving(),
+                            "aria-pressed": if interest_tone(value) == interest_tone(*preset) && value > 0 { "true" } else { "false" },
+                            onclick: {
+                                let preset = *preset;
+                                move |_| draft.set(preset)
+                            },
+                            span { class: "lw-seg-dot", "aria-hidden": "true" }
+                            "{label}"
+                            span { class: "lw-seg-pct", "{preset}%" }
+                        }
+                    }
+                }
+                div { class: "lw-rating-save",
+                    if dirty {
+                        span { class: "lw-unsaved", "Unsaved change" }
+                    }
+                    PrimaryButton {
+                        class: "lw-btn".to_owned(),
+                        disabled: locked || saving() || !dirty,
+                        onclick: save,
+                        if saving() {
+                            "Saving..."
+                        } else {
+                            "Save rating"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Default)]
+struct LeadEditDraft {
+    first_name: String,
+    middle_name: String,
+    last_name: String,
+    email: String,
+    phone: String,
+    source: String,
+    interest: String,
+    partner_institution_id: String,
+    nationality_country_id: String,
+    residence_country_id: String,
+    preferred_language: String,
+    timezone: String,
+    home_address: String,
+}
+
+impl LeadEditDraft {
+    fn from_record(row: &crate::leads_api::LeadRecord) -> Self {
+        Self {
+            first_name: row.first_name.clone(),
+            middle_name: row.middle_name.clone(),
+            last_name: row.last_name.clone(),
+            email: row.email.clone(),
+            phone: row.phone.clone(),
+            source: row.source.clone(),
+            interest: row.interest.clone(),
+            partner_institution_id: row.partner_institution_id.clone(),
+            nationality_country_id: row.nationality_country_id.clone(),
+            residence_country_id: row.residence_country_id.clone(),
+            preferred_language: row.preferred_language.clone(),
+            timezone: row.timezone.clone(),
+            home_address: row.home_address.clone(),
+        }
+    }
+}
+
+const LANGUAGE_CHOICES: [&str; 6] = [
+    "English", "Tagalog", "Cebuano", "Korean", "Japanese", "Chinese",
+];
+const TIMEZONE_CHOICES: [&str; 8] = [
+    "Asia/Manila",
+    "Asia/Seoul",
+    "Asia/Tokyo",
+    "Asia/Dubai",
+    "Australia/Sydney",
+    "Europe/London",
+    "America/Toronto",
+    "America/Vancouver",
+];
+
+fn choices_with_current(list: &[&str], current: &str, empty: &str) -> Vec<(String, String)> {
+    let mut out = vec![(String::new(), empty.to_owned())];
+    for item in list {
+        out.push(((*item).to_owned(), (*item).to_owned()));
+    }
+    let current = current.trim();
+    if !current.is_empty() && !list.contains(&current) {
+        out.push((current.to_owned(), current.to_owned()));
+    }
+    out
+}
+
+/// "Edit information" tab: case officer edits of the lead information, grouped
+/// into contact, interest, and location sections.
+#[component]
+fn LeadInfoEditor(
+    lead_id: Signal<String>,
+    record: crate::leads_api::LeadRecord,
+    locked: bool,
+    on_saved: EventHandler<crate::leads_api::LeadRecord>,
+    on_done: EventHandler<()>,
+) -> Element {
+    let auth = use_auth();
+    let toasts = crate::live::use_toasts();
+    let toast_seq = use_signal(|| 0u64);
+    let mut saving = use_signal(|| false);
+    let mut draft = use_signal(|| LeadEditDraft::from_record(&record));
+    let mut baseline = use_signal(|| LeadEditDraft::from_record(&record));
+    let mut countries = use_signal(Vec::<crate::leads_api::CountryOption>::new);
+    let mut partners = use_signal(Vec::<crate::leads_api::PartnerOption>::new);
+    let mut loaded_for = use_signal(String::new);
+
+    let record_key = format!("{}|{}", record.id, record.updated_at);
+    let snapshot = record.clone();
+    // Follow the stored lead when it changes elsewhere, unless this form has
+    // unsaved edits (for example while the rating is saved on another tab).
+    use_effect(use_reactive!(|record_key| {
+        if loaded_for() != record_key {
+            loaded_for.set(record_key.clone());
+            let next = LeadEditDraft::from_record(&snapshot);
+            if *draft.peek() == *baseline.peek() {
+                draft.set(next.clone());
+            }
+            baseline.set(next);
+        }
+    }));
+
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            if let Ok(rows) = crate::leads_api::fetch_countries(&token).await {
+                countries.set(rows);
+            }
+            let mut all = Vec::new();
+            for kind in ["school", "company"] {
+                if let Ok(rows) = crate::leads_api::fetch_partners(&token, kind, "").await {
+                    all.extend(rows);
+                }
+            }
+            partners.set(all);
+        });
+    });
+
+    let current = draft();
+    let dirty = current != baseline();
+    let mut country_options = vec![(String::new(), "Not set".to_owned())];
+    for country in countries() {
+        country_options.push((country.id.clone(), country.name.clone()));
+    }
+    let mut partner_options = vec![(String::new(), "No partner".to_owned())];
+    for partner in partners() {
+        let kind = match partner.kind.as_str() {
+            "school" => "School",
+            "company" => "Company",
+            other => other,
+        };
+        partner_options.push((partner.id.clone(), format!("{} ({kind})", partner.name)));
+    }
+    if !current.partner_institution_id.is_empty()
+        && !partner_options
+            .iter()
+            .any(|(id, _)| id == &current.partner_institution_id)
+    {
+        partner_options.push((
+            current.partner_institution_id.clone(),
+            shown_partner(&record.partner_name, &record.partner_kind),
+        ));
+    }
+    let mut source_options = crate::leads_api::source_options();
+    if !current.source.is_empty() && !source_options.iter().any(|(id, _)| id == &current.source) {
+        source_options.push((current.source.clone(), current.source.clone()));
+    }
+    let language_options =
+        choices_with_current(&LANGUAGE_CHOICES, &current.preferred_language, "Not set");
+    let timezone_options = choices_with_current(&TIMEZONE_CHOICES, &current.timezone, "Not set");
+
+    let save = move |_| {
+        if saving() || locked {
+            return;
+        }
+        let next = draft();
+        if next.first_name.trim().is_empty() || next.last_name.trim().is_empty() {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the lead",
+                "First name and last name are required.".to_owned(),
+            );
+            return;
+        }
+        if !next.email.contains('@') {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the lead",
+                "Enter a valid email.".to_owned(),
+            );
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Not signed in",
+                "Sign in to continue.".to_owned(),
+            );
+            return;
+        };
+        let id = lead_id();
+        let body = serde_json::json!({
+            "first_name": next.first_name.trim(),
+            "middle_name": next.middle_name.trim(),
+            "last_name": next.last_name.trim(),
+            "email": next.email.trim(),
+            "phone": next.phone.trim(),
+            "source": next.source,
+            "interest": next.interest.trim(),
+            "partner_institution_id": next.partner_institution_id,
+            "nationality_country_id": next.nationality_country_id,
+            "residence_country_id": next.residence_country_id,
+            "preferred_language": next.preferred_language,
+            "timezone": next.timezone,
+            "home_address": next.home_address.trim(),
+        });
+        saving.set(true);
+        spawn(async move {
+            match crate::leads_api::patch_lead(&token, &id, body).await {
+                Ok(saved) => {
+                    let stored = LeadEditDraft::from_record(&saved);
+                    draft.set(stored.clone());
+                    baseline.set(stored);
+                    push_profile_toast(
+                        toasts,
+                        toast_seq,
+                        "Lead information saved",
+                        format!("{} was updated.", saved.name()),
+                    );
+                    on_saved.call(saved);
+                    on_done.call(());
+                }
+                Err(error) => {
+                    push_profile_toast(toasts, toast_seq, "Lead not saved", error.message);
+                }
+            }
+            saving.set(false);
+        });
+    };
+
+    rsx! {
+        div { class: "card lw-card lw-edit-card",
+            div { class: "lw-card-head",
+                div { class: "lw-card-title",
+                    span { class: "lw-card-icon",
+                        icons::Icon { svg: icons::SLIDERS_HORIZONTAL, size: 16 }
+                    }
+                    div { class: "lw-card-copy",
+                        h3 { class: "lw-card-name", "Edit information" }
+                        p { class: "lw-card-sub",
+                            if locked {
+                                "This converted lead is read-only."
+                            } else {
+                                "Update the lead's contact, interest, and location details."
+                            }
+                        }
+                    }
+                }
+                if dirty {
+                    span { class: "lw-unsaved", "Unsaved changes" }
+                }
+            }
+            fieldset { class: "lw-edit-groups", disabled: locked || saving(),
+                div { class: "lw-group",
+                    p { class: "lw-group-title", "Contact & identity" }
+                    div { class: "portal-form lw-grid-3",
+                        TextField {
+                            label: "First name".to_owned(),
+                            value: current.first_name.clone(),
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.first_name = v),
+                        }
+                        TextField {
+                            label: "Middle name".to_owned(),
+                            value: current.middle_name.clone(),
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.middle_name = v),
+                        }
+                        TextField {
+                            label: "Last name".to_owned(),
+                            value: current.last_name.clone(),
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.last_name = v),
+                        }
+                    }
+                    div { class: "portal-form lw-grid-2",
+                        TextField {
+                            label: "Email".to_owned(),
+                            value: current.email.clone(),
+                            input_type: "email".to_owned(),
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.email = v),
+                        }
+                        TextField {
+                            label: "Phone".to_owned(),
+                            value: current.phone.clone(),
+                            input_type: "tel".to_owned(),
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.phone = v),
+                        }
+                    }
+                }
+                div { class: "lw-group",
+                    p { class: "lw-group-title", "Interest & partner" }
+                    div { class: "portal-form lw-grid-3",
+                        SelectField {
+                            label: "Source".to_owned(),
+                            value: current.source.clone(),
+                            options: source_options,
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.source = v),
+                        }
+                        TextField {
+                            label: "Interest / program".to_owned(),
+                            value: current.interest.clone(),
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.interest = v),
+                        }
+                        SelectField {
+                            label: "Partner".to_owned(),
+                            value: current.partner_institution_id.clone(),
+                            options: partner_options,
+                            on_input: move |v: String| {
+                                draft.with_mut(|d: &mut LeadEditDraft| d.partner_institution_id = v)
+                            },
+                        }
+                    }
+                }
+                div { class: "lw-group",
+                    p { class: "lw-group-title", "Location & preferences" }
+                    div { class: "portal-form lw-grid-2",
+                        SelectField {
+                            label: "Nationality".to_owned(),
+                            value: current.nationality_country_id.clone(),
+                            options: country_options.clone(),
+                            on_input: move |v: String| {
+                                draft.with_mut(|d: &mut LeadEditDraft| d.nationality_country_id = v)
+                            },
+                        }
+                        SelectField {
+                            label: "Residence".to_owned(),
+                            value: current.residence_country_id.clone(),
+                            options: country_options,
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.residence_country_id = v),
+                        }
+                        SelectField {
+                            label: "Language".to_owned(),
+                            value: current.preferred_language.clone(),
+                            options: language_options,
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.preferred_language = v),
+                        }
+                        SelectField {
+                            label: "Timezone".to_owned(),
+                            value: current.timezone.clone(),
+                            options: timezone_options,
+                            on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.timezone = v),
+                        }
+                        div { class: "lw-span-all",
+                            AreaField {
+                                label: "Home address".to_owned(),
+                                value: current.home_address.clone(),
+                                on_input: move |v: String| draft.with_mut(|d: &mut LeadEditDraft| d.home_address = v),
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "lw-card-foot",
+                SecondaryButton {
+                    class: "lw-btn".to_owned(),
+                    disabled: saving(),
+                    onclick: move |_| {
+                        draft.set(baseline());
+                        on_done.call(());
+                    },
+                    "Cancel"
+                }
+                PrimaryButton {
+                    class: "lw-btn".to_owned(),
+                    disabled: saving() || locked || !dirty,
+                    onclick: save,
+                    if saving() {
+                        "Saving..."
+                    } else {
+                        "Save information"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct ProposalDraft {
+    title: String,
+    template: String,
+    currency: String,
+    amount: String,
+    discount: String,
+    summary: String,
+}
+
+impl Default for ProposalDraft {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            template: String::new(),
+            currency: "PHP".to_owned(),
+            amount: String::new(),
+            discount: "0".to_owned(),
+            summary: String::new(),
+        }
+    }
+}
+
+impl ProposalDraft {
+    fn from_proposal(proposal: &crate::proposals_api::LeadProposal) -> Self {
+        Self {
+            title: proposal.title.clone(),
+            template: proposal.template.clone(),
+            currency: proposal.currency.clone(),
+            amount: format!("{:.2}", proposal.price as f64 / 100.0),
+            discount: proposal.discount_pct.to_string(),
+            summary: proposal.summary.clone(),
+        }
+    }
+
+    /// Amount in minor units, or none when it is not a valid non-negative number.
+    fn price_minor(&self) -> Option<i64> {
+        let raw = self.amount.trim().replace(',', "");
+        if raw.is_empty() {
+            return Some(0);
+        }
+        let value = raw.parse::<f64>().ok()?;
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
+        Some((value * 100.0).round() as i64)
+    }
+}
+
+fn proposal_status_label(status: &str) -> &'static str {
+    match status {
+        "draft" => "Draft",
+        "pending" => "Pending internal approval",
+        "approved" => "Approved",
+        "sent" => "Sent to client",
+        "viewed" => "Viewed by client",
+        "revision" => "Revision requested",
+        "confirmed" => "Accepted by client",
+        "rejected" => "Rejected",
+        "expired" => "Expired",
+        _ => "Unknown",
+    }
+}
+
+fn proposal_locked(status: &str) -> bool {
+    matches!(status, "approved" | "sent" | "viewed" | "confirmed")
+}
+
+const PROPOSAL_CURRENCIES: [&str; 6] = ["PHP", "USD", "CAD", "AUD", "KRW", "EUR"];
+const PROPOSAL_SERVICES: [&str; 2] = ["Student pathway", "FSW pathway"];
+
+/// Capitalizes a stored status or stage such as "lost" for display.
+fn shown_capitalized(value: &str) -> String {
+    let text = shown(value);
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => text,
+    }
+}
+
+/// Groups a whole number with thousands separators: 45000 -> "45,000".
+fn group_thousands(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Formats minor units as "45,000.00".
+fn format_minor(minor: i64) -> String {
+    let minor = minor.max(0);
+    format!(
+        "{}.{:02}",
+        group_thousands((minor / 100) as u64),
+        minor % 100
+    )
+}
+
+/// Normalize stage/status text to a pipeline key so "Qualified" matches "Under Internal Review".
+fn stage_key(value: &str) -> &'static str {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "new" => "new",
+        "contacted" => "contacted",
+        "qualified" | "under internal review" => "review",
+        "converted" => "converted",
+        "lost" => "lost",
+        _ => "new",
+    }
+}
+
+/// Pipeline step state: "done", "current", or "disabled" (never reached).
+fn stage_step_state(current_stage: &str, current_status: &str, step: &str) -> &'static str {
+    let current = if current_stage.trim().is_empty() {
+        stage_key(current_status)
+    } else {
+        stage_key(current_stage)
+    };
+    let target = stage_key(step);
+    if current == target {
+        return "current";
+    }
+    let rank = |key: &str| match key {
+        "new" => Some(0u8),
+        "contacted" => Some(1u8),
+        "review" => Some(2u8),
+        "converted" => Some(3u8),
+        _ => None,
+    };
+    if current == "lost" {
+        return if target == "new" { "done" } else { "disabled" };
+    }
+    match (rank(current), rank(target)) {
+        (Some(cur), Some(tgt)) if tgt < cur => "done",
+        _ => "disabled",
+    }
+}
+
+/// Horizontal stage tracker; stages the lead has not reached stay gray and disabled.
+#[component]
+fn LeadStageStepper(stage: String, status: String) -> Element {
+    let current_key = if stage.trim().is_empty() {
+        stage_key(&status)
+    } else {
+        stage_key(&stage)
+    };
+    rsx! {
+        div { class: "card lw-card lw-stages-card",
+            div { class: "lw-card-head",
+                div { class: "lw-card-title",
+                    span { class: "lw-card-icon",
+                        icons::Icon { svg: icons::ACTIVITY, size: 16 }
+                    }
+                    div { class: "lw-card-copy",
+                        h3 { class: "lw-card-name", "Stages" }
+                        p { class: "lw-card-sub",
+                            "Stages this lead has reached. Unreached stages stay gray and disabled."
+                        }
+                    }
+                }
+            }
+            ol { class: "lw-stages", "aria-label": "Lead stages",
+                for (index , label) in LEAD_STAGES.iter().enumerate() {
+                    {
+                        let state = stage_step_state(&stage, &status, label);
+                        let tone = stage_key(label);
+                        let item_class = format!("lw-stage is-{state} tone-{tone}");
+                        let sublabel = match state {
+                            "done" => "Completed",
+                            "current" => "Current",
+                            _ => "Not reached",
+                        };
+                        let is_disabled = state == "disabled";
+                        let is_current = current_key == tone;
+                        let step_num = index + 1;
+                        rsx! {
+                            li {
+                                key: "{label}",
+                                class: "{item_class}",
+                                "aria-disabled": if is_disabled { "true" } else { "false" },
+                                "aria-current": if is_current { "step" } else { "false" },
+                                span { class: "lw-stage-dot",
+                                    if state == "done" {
+                                        icons::Icon { svg: icons::CHECK, size: 14 }
+                                    } else if state == "current" && tone == "lost" {
+                                        icons::Icon { svg: icons::X, size: 14 }
+                                    } else {
+                                        "{step_num}"
+                                    }
+                                }
+                                div { class: "lw-stage-copy",
+                                    span { class: "lw-stage-label", "{label}" }
+                                    span { class: "lw-stage-sub", "{sublabel}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Proposal for this lead, with save draft and submit for internal approval.
+#[component]
+fn LeadProposalCard(
+    lead_id: Signal<String>,
+    lead_name: String,
+    interest: String,
+    locked: bool,
+    on_submitted: EventHandler<crate::leads_api::LeadRecord>,
+) -> Element {
+    let auth = use_auth();
+    let toasts = crate::live::use_toasts();
+    let toast_seq = use_signal(|| 0u64);
+    let mut proposal = use_signal(|| None::<crate::proposals_api::LeadProposal>);
+    let mut loaded = use_signal(|| false);
+    let mut draft = use_signal(ProposalDraft::default);
+    let mut saving = use_signal(|| false);
+    let default_title = if interest.trim().is_empty() {
+        format!("Proposal for {lead_name}")
+    } else {
+        format!("{} proposal for {lead_name}", interest.trim())
+    };
+
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            loaded.set(true);
+            return;
+        };
+        let id = lead_id();
+        let fallback = default_title.clone();
+        spawn(async move {
+            match crate::proposals_api::get_lead_proposal(&token, &id).await {
+                Ok(Some(found)) => {
+                    draft.set(ProposalDraft::from_proposal(&found));
+                    proposal.set(Some(found));
+                }
+                Ok(None) => {
+                    let mut next = ProposalDraft::default();
+                    next.title = fallback;
+                    draft.set(next);
+                    proposal.set(None);
+                }
+                Err(error) => {
+                    push_profile_toast(toasts, toast_seq, "Proposal not loaded", error.message);
+                }
+            }
+            loaded.set(true);
+        });
+    });
+
+    let status = proposal()
+        .as_ref()
+        .map(|row| row.status.clone())
+        .unwrap_or_else(|| "none".to_owned());
+    let under_review = status == "pending";
+    let frozen = locked || proposal_locked(&status);
+    let current = draft();
+    let mut service_options = vec![(String::new(), "Not set".to_owned())];
+    for service in PROPOSAL_SERVICES {
+        service_options.push((service.to_owned(), service.to_owned()));
+    }
+    if !current.template.is_empty() && !PROPOSAL_SERVICES.contains(&current.template.as_str()) {
+        service_options.push((current.template.clone(), current.template.clone()));
+    }
+    let mut currency_options: Vec<(String, String)> = PROPOSAL_CURRENCIES
+        .iter()
+        .map(|code| ((*code).to_owned(), (*code).to_owned()))
+        .collect();
+    if !current.currency.is_empty() && !PROPOSAL_CURRENCIES.contains(&current.currency.as_str()) {
+        currency_options.push((current.currency.clone(), current.currency.clone()));
+    }
+
+    let mut persist = move |submit: bool| {
+        if saving() || frozen || under_review {
+            return;
+        }
+        let next = draft();
+        if next.title.trim().is_empty() {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the proposal",
+                "Enter a proposal title.".to_owned(),
+            );
+            return;
+        }
+        let Some(price) = next.price_minor() else {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the proposal",
+                "Enter a valid amount.".to_owned(),
+            );
+            return;
+        };
+        if submit && price <= 0 {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the proposal",
+                "Enter the proposal amount before submitting for approval.".to_owned(),
+            );
+            return;
+        }
+        let discount = next.discount.trim().parse::<u32>().unwrap_or(0);
+        if discount > 100 {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the proposal",
+                "Discount must be between 0 and 100.".to_owned(),
+            );
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Not signed in",
+                "Sign in to continue.".to_owned(),
+            );
+            return;
+        };
+        let id = lead_id();
+        let body = serde_json::json!({
+            "title": next.title.trim(),
+            "template": next.template,
+            "currency": next.currency,
+            "price": price,
+            "discount_pct": discount,
+            "summary": next.summary.trim(),
+            "submit": submit,
+        });
+        saving.set(true);
+        spawn(async move {
+            match crate::proposals_api::save_lead_proposal(&token, &id, body).await {
+                Ok(saved) => {
+                    draft.set(ProposalDraft::from_proposal(&saved));
+                    if submit {
+                        if let Ok(updated_lead) = crate::leads_api::get_lead(&token, &id).await {
+                            on_submitted.call(updated_lead);
+                        }
+                        push_profile_toast(
+                            toasts,
+                            toast_seq,
+                            "Submitted for internal approval",
+                            format!("{} moved to Under Internal Review.", saved.proposal_no),
+                        );
+                    } else {
+                        push_profile_toast(
+                            toasts,
+                            toast_seq,
+                            "Proposal saved",
+                            format!("{} saved as draft.", saved.proposal_no),
+                        );
+                    }
+                    proposal.set(Some(saved));
+                }
+                Err(error) => {
+                    push_profile_toast(toasts, toast_seq, "Proposal not saved", error.message);
+                }
+            }
+            saving.set(false);
+        });
+    };
+
+    let discount = current
+        .discount
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|pct| *pct <= 100);
+    let gross = current.price_minor();
+    let net = match (gross, discount) {
+        (Some(price), Some(pct)) => Some(price * (100 - pct as i64) / 100),
+        _ => None,
+    };
+    let currency_code = if current.currency.trim().is_empty() {
+        "PHP".to_owned()
+    } else {
+        current.currency.trim().to_owned()
+    };
+
+    rsx! {
+        div { class: "card lw-card lw-proposal-card",
+            div { class: "lw-card-head",
+                div { class: "lw-card-title",
+                    span { class: "lw-card-icon",
+                        icons::Icon { svg: icons::FILE_TEXT, size: 16 }
+                    }
+                    div { class: "lw-card-copy",
+                        h3 { class: "lw-card-name", "Proposal" }
+                        if let Some(row) = proposal() {
+                            p { class: "lw-card-sub",
+                                "{row.proposal_no} · Approvals {row.approvals_done} of {row.approvals_needed} · Updated {shown_time(&row.updated_at)}"
+                            }
+                        } else if loaded() {
+                            p { class: "lw-card-sub",
+                                "Write the proposal for this lead, then submit it for internal approval."
+                            }
+                        } else {
+                            p { class: "lw-card-sub", "Loading proposal..." }
+                        }
+                    }
+                }
+                span { class: "lw-pill lead-proposal-status lead-proposal-{status}",
+                    if status == "none" {
+                        "No proposal yet"
+                    } else {
+                        "{proposal_status_label(&status)}"
+                    }
+                }
+            }
+            if status == "pending" {
+                p { class: "lw-note lw-note-warn",
+                    "Waiting for internal approval by the sales manager."
+                }
+            } else if status == "rejected" || status == "revision" {
+                p { class: "lw-note lw-note-error",
+                    "This proposal was sent back. Update it and submit again."
+                }
+            } else if proposal_locked(&status) {
+                p { class: "lw-note lw-note-ok",
+                    "This proposal is approved and can no longer be edited here."
+                }
+            }
+            fieldset {
+                class: "lw-proposal-form",
+                disabled: frozen || under_review || saving() || !loaded(),
+                div { class: "portal-form lw-grid-1",
+                    TextField {
+                        label: "Title".to_owned(),
+                        value: current.title.clone(),
+                        on_input: move |v: String| draft.with_mut(|d: &mut ProposalDraft| d.title = v),
+                    }
+                }
+                div { class: "portal-form lw-grid-2",
+                    SelectField {
+                        label: "Service".to_owned(),
+                        value: current.template.clone(),
+                        options: service_options,
+                        on_input: move |v: String| draft.with_mut(|d: &mut ProposalDraft| d.template = v),
+                    }
+                    SelectField {
+                        label: "Currency".to_owned(),
+                        value: current.currency.clone(),
+                        options: currency_options,
+                        on_input: move |v: String| draft.with_mut(|d: &mut ProposalDraft| d.currency = v),
+                    }
+                    TextField {
+                        label: "Amount".to_owned(),
+                        value: current.amount.clone(),
+                        input_type: "number".to_owned(),
+                        placeholder: "0.00".to_owned(),
+                        on_input: move |v: String| draft.with_mut(|d: &mut ProposalDraft| d.amount = v),
+                    }
+                    TextField {
+                        label: "Discount %".to_owned(),
+                        value: current.discount.clone(),
+                        input_type: "number".to_owned(),
+                        on_input: move |v: String| draft.with_mut(|d: &mut ProposalDraft| d.discount = v),
+                    }
+                }
+                div { class: "lw-net",
+                    div { class: "lw-net-main",
+                        span { class: "lw-net-label", "Net total" }
+                        if let (Some(total), Some(price)) = (net, gross) {
+                            span { class: "lw-net-value", "{currency_code} {format_minor(total)}" }
+                            if discount.unwrap_or(0) > 0 {
+                                span { class: "lw-net-save",
+                                    "Saves {currency_code} {format_minor(price - total)} ({discount.unwrap_or(0)}% off {format_minor(price)})"
+                                }
+                            }
+                        } else {
+                            span { class: "lw-net-value lw-net-invalid", "Check the amount and discount" }
+                        }
+                    }
+                    span { class: "lw-net-hint", "Amount after discount" }
+                }
+                div { class: "portal-form lw-grid-1",
+                    AreaField {
+                        label: "Summary / notes".to_owned(),
+                        value: current.summary.clone(),
+                        on_input: move |v: String| draft.with_mut(|d: &mut ProposalDraft| d.summary = v),
+                    }
+                }
+            }
+            if !frozen {
+                div { class: "lw-card-foot",
+                    SecondaryButton {
+                        class: "lw-btn".to_owned(),
+                        disabled: saving() || !loaded() || under_review,
+                        onclick: move |_| persist(false),
+                        "Save draft"
+                    }
+                    PrimaryButton {
+                        class: "lw-btn".to_owned(),
+                        disabled: saving() || !loaded() || under_review,
+                        onclick: move |_| persist(true),
+                        icons::Icon { svg: icons::CHECK, size: 16 }
+                        if saving() {
+                            "Saving..."
+                        } else if under_review {
+                            "Under review"
+                        } else {
+                            "Submit for internal approval"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn SalesLead(id: String) -> Element {
+    let store = use_workspace();
+    let nav = navigator();
+    let access = use_access();
+    let auth = use_auth();
+    let counts = crate::leads_api::use_new_lead_refresh();
+    let mut remote = use_signal(|| None::<crate::leads_api::LeadRecord>);
+    let mut missing = use_signal(|| false);
+    let mut saving = use_signal(|| false);
+    let mut schedule = use_signal(String::new);
+    let mut officer = use_signal(String::new);
+    let mut next_officer = use_signal(String::new);
+    let mut officer_rows = use_signal(Vec::<(String, String)>::new);
+    let mut reason = use_signal(String::new);
+    let mut kind = use_signal(|| "call".to_owned());
+    let mut note = use_signal(String::new);
+    let mut notice = use_signal(String::new);
+    let mut tone = use_signal(|| "ok");
+    let record_id = use_signal(|| id.clone());
+    let mut tab = use_signal(|| "proposal");
+
+    use_effect(use_reactive!(|id| {
+        let ws = store.peek_clone();
+        if let Some(lead) = ws.leads.iter().find(|lead| lead.id == id) {
+            schedule.set(lead.schedule.clone());
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            missing.set(true);
+            return;
+        };
+        let id = id.clone();
+        spawn(async move {
+            match crate::leads_api::get_lead(&token, &id).await {
+                Ok(row) => {
+                    let assigned = row.assigned_to.clone().unwrap_or_default();
+                    officer.set(assigned.clone());
+                    next_officer.set(assigned);
+                    remote.set(Some(row));
+                    missing.set(false);
+                }
+                Err(_) => missing.set(true),
+            }
+        });
+    }));
+
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            if let Ok(rows) = crate::leads_api::fetch_officers(&token, "case_officer").await {
+                officer_rows.set(rows);
+            }
+        });
+    });
+
+    let ws = store.snapshot();
+    let remote_lead = remote();
+    let local = ws.leads.iter().find(|lead| lead.id == record_id()).cloned();
+    if remote_lead.is_none() && local.is_none() {
+        if missing() {
+            return rsx! {
+                p { class: "page-sub", "Lead not found." }
+            };
+        }
+        return rsx! {
+            p { class: "page-sub", "Loading lead." }
+        };
+    }
+    let lead = local.clone().unwrap_or_else(|| Lead {
+        id: record_id(),
+        first_name: remote_lead
+            .as_ref()
+            .map(|row| row.first_name.clone())
+            .unwrap_or_default(),
+        last_name: remote_lead
+            .as_ref()
+            .map(|row| row.last_name.clone())
+            .unwrap_or_default(),
+        email: remote_lead
+            .as_ref()
+            .map(|row| row.email.clone())
+            .unwrap_or_default(),
+        phone: remote_lead
+            .as_ref()
+            .map(|row| row.phone.clone())
+            .unwrap_or_default(),
+        source: remote_lead
+            .as_ref()
+            .map(|row| row.source.clone())
+            .unwrap_or_default(),
+        interest: String::new(),
+        stage: remote_lead
+            .as_ref()
+            .map(|row| row.stage.clone())
+            .unwrap_or_else(|| "New".to_owned()),
+        fsw: remote_lead.as_ref().is_some_and(|row| row.is_fsw),
+        form_id: None,
+        assigned_to: remote_lead
+            .as_ref()
+            .and_then(|row| row.assigned_to.clone())
+            .unwrap_or_default(),
+        schedule: schedule(),
+        score: remote_lead
+            .as_ref()
+            .map(|row| row.score.max(0) as u32)
+            .unwrap_or(0),
+        client_id: None,
+        comments: Vec::new(),
+        history: Vec::new(),
+        engagements: Vec::new(),
+        created_on: remote_lead
+            .as_ref()
+            .map(|row| row.created_at.clone())
+            .unwrap_or_default(),
+    });
+    let title = remote_lead
+        .as_ref()
+        .map(|row| row.name())
+        .unwrap_or_else(|| lead.name());
+    let lead_no = remote_lead
+        .as_ref()
+        .map(|row| row.lead_no.clone())
+        .unwrap_or_default();
+    let profile = remote_lead.clone();
+    let stage_label = remote_lead
+        .as_ref()
+        .map(|row| row.stage.clone())
+        .unwrap_or_else(|| lead.stage.clone());
+    let converted = remote_lead
+        .as_ref()
+        .is_some_and(|row| row.status == "converted" || row.stage == "Converted");
+    let locked = converted && !access.manages_leads();
+    let score_label = remote_lead
+        .as_ref()
+        .map(|row| row.score)
+        .unwrap_or(lead.score as i32);
+    let people = crate::leads_api::with_current_assignee(
+        crate::leads_api::officer_choices(officer_rows()),
+        &lead.assigned_to,
+        remote_lead
+            .as_ref()
+            .map(|row| row.assignee_name.as_str())
+            .unwrap_or(""),
+    );
+    let kinds = vec![
+        ("call".into(), "Call".into()),
+        ("meeting".into(), "Meeting".into()),
+        ("email".into(), "Email".into()),
+    ];
+    let slots: Vec<(String, String)> = crate::state::SCHEDULES
+        .iter()
+        .map(|s| (s.to_string(), s.to_string()))
+        .collect();
+
+    let manage_cards = rsx! {
+        div { class: "lw-manage-split",
+            div { class: "card",
+                h3 { class: "lw-card-name", "Schedule & officer" }
+                if let Some(client_id) = lead.client_id.clone() {
+                    p { class: "page-sub", "Client folio {client_id}" }
+                }
+                fieldset { class: "portal-form", disabled: locked,
+                    SelectField {
+                        label: "Schedule".to_owned(),
+                        value: schedule(),
+                        options: slots,
+                        on_input: move |slot: String| {
+                            schedule.set(slot.clone());
+                            if saving() || locked || slot.trim().is_empty() {
+                                return;
+                            }
+                            let Some(token) = auth.session().map(|session| session.access_token) else {
+                                tone.set("error");
+                                notice.set("Sign in to continue.".to_owned());
+                                return;
+                            };
+                            let id = record_id();
+                            saving.set(true);
+                            spawn(async move {
+                                match crate::leads_api::schedule_lead(&token, &id, slot.trim()).await {
+                                    Ok(saved) => {
+                                        remote.set(Some(saved));
+                                        tone.set("ok");
+                                        notice.set("Schedule saved.".to_owned());
+                                    }
+                                    Err(error) => {
+                                        tone.set("error");
+                                        notice.set(error.message);
+                                    }
+                                }
+                                saving.set(false);
+                            });
+                        },
+                    }
+                    SelectField {
+                        label: "Officer".to_owned(),
+                        value: officer(),
+                        options: people.clone(),
+                        on_input: move |v| officer.set(v),
+                    }
+                }
+                SecondaryButton {
+                    disabled: saving() || locked,
+                    onclick: move |_| {
+                        if saving() || locked {
+                            return;
+                        }
+                        let id = record_id();
+                        let chosen = officer();
+                        if !chosen.is_empty() && !crate::leads_api::is_staff_id(&chosen) {
+                            tone.set("error");
+                            notice.set("That officer is not on this branch.".to_owned());
+                            return;
+                        }
+                        let Some(token) = auth.session().map(|session| session.access_token) else {
+                            tone.set("error");
+                            notice.set("Sign in to continue.".to_owned());
+                            return;
+                        };
+                        let assigned = if chosen.is_empty() {
+                            serde_json::Value::Null
+                        } else {
+                            serde_json::Value::String(chosen)
+                        };
+                        saving.set(true);
+                        spawn(async move {
+                            match crate::leads_api::patch_lead(
+                                    &token,
+                                    &id,
+                                    serde_json::json!({ "assigned_to" : assigned }),
+                                )
+                                .await
+                            {
+                                Ok(saved) => {
+                                    remote.set(Some(saved));
+                                    tone.set("ok");
+                                    notice.set("Officer saved.".to_owned());
+                                }
+                                Err(error) => {
+                                    tone.set("error");
+                                    notice.set(error.message);
+                                }
+                            }
+                            saving.set(false);
+                        });
+                    },
+                    "Save officer"
+                }
+            }
+            if access.sales_manager {
+                div { class: "card",
+                    h3 { class: "lw-card-name", "Reassign" }
+                    div { class: "portal-form",
+                        SelectField {
+                            label: "New officer".to_owned(),
+                            value: next_officer(),
+                            options: people,
+                            on_input: move |v| next_officer.set(v),
+                        }
+                        TextField {
+                            label: "Reason".to_owned(),
+                            value: reason(),
+                            on_input: move |v| reason.set(v),
+                        }
+                    }
+                    SecondaryButton {
+                        onclick: move |_| {
+                            let chosen = next_officer();
+                            if !crate::leads_api::is_staff_id(&chosen) {
+                                tone.set("error");
+                                notice.set("That officer is not on this branch.".to_owned());
+                                return;
+                            }
+                            let Some(token) = auth.session().map(|session| session.access_token) else {
+                                tone.set("error");
+                                notice.set("Sign in to continue.".to_owned());
+                                return;
+                            };
+                            let id = record_id();
+                            let why = reason();
+                            saving.set(true);
+                            spawn(async move {
+                                match crate::leads_api::reassign_lead(&token, &id, &chosen, why.trim()).await
+                                {
+                                    Ok(saved) => {
+                                        let assigned = saved.assigned_to.clone().unwrap_or_default();
+                                        officer.set(assigned.clone());
+                                        next_officer.set(assigned);
+                                        remote.set(Some(saved));
+                                        reason.set(String::new());
+                                        tone.set("ok");
+                                        notice.set("Lead reassigned.".to_owned());
+                                    }
+                                    Err(error) => {
+                                        tone.set("error");
+                                        notice.set(error.message);
+                                    }
+                                }
+                                saving.set(false);
+                            });
+                        },
+                        "Reassign"
+                    }
+                }
+            }
+        }
+        div { class: "card",
+            h3 { class: "lw-card-name", "Engagements" }
+            ul { class: "lead-detail-list",
+                for item in remote_lead.as_ref().map(|row| row.engagements.clone()).unwrap_or_default().iter() {
+                    li { key: "{item.id}",
+                        "{item.occurred_at} · {item.kind} · {item.staff}: {item.summary}"
+                    }
+                }
+            }
+            fieldset { class: "portal-form", disabled: locked,
+                SelectField {
+                    label: "Kind".to_owned(),
+                    value: kind(),
+                    options: kinds,
+                    on_input: move |v| kind.set(v),
+                }
+                AreaField {
+                    label: "Note".to_owned(),
+                    value: note(),
+                    on_input: move |v| note.set(v),
+                }
+            }
+            SecondaryButton {
+                disabled: locked,
+                onclick: move |_| {
+                    if locked {
+                        return;
+                    }
+                    if note().trim().is_empty() {
+                        tone.set("error");
+                        notice.set("Add a note for the engagement.".to_owned());
+                        return;
+                    }
+                    let Some(token) = auth.session().map(|session| session.access_token) else {
+                        tone.set("error");
+                        notice.set("Sign in to continue.".to_owned());
+                        return;
+                    };
+                    let id = record_id();
+                    let kind = kind();
+                    let summary = note().trim().to_owned();
+                    saving.set(true);
+                    spawn(async move {
+                        match crate::leads_api::engage_lead(&token, &id, &kind, &summary).await {
+                            Ok(saved) => {
+                                remote.set(Some(saved));
+                                note.set(String::new());
+                                tone.set("ok");
+                                notice.set("Engagement added.".to_owned());
+                            }
+                            Err(error) => {
+                                tone.set("error");
+                                notice.set(error.message);
+                            }
+                        }
+                        saving.set(false);
+                    });
+                },
+                "Add engagement"
+            }
+        }
+    };
+
+    let stored_score = score_label.clamp(0, 100);
+    let rating_text = if stored_score > 0 {
+        format!("{} · {}%", interest_level(stored_score), stored_score)
+    } else {
+        "Not rated".to_owned()
+    };
+    let rating_class = format!("lw-pill lw-rating-{}", interest_tone(stored_score));
+    let tab_now = tab();
+    let activity_count = profile.as_ref().map(|row| activity(row).len()).unwrap_or(0);
+
+    rsx! {
+        section { class: "portal-stack lead-detail lw",
+            header { class: "lw-topbar",
+                div { class: "lw-topbar-main",
+                    button {
+                        class: "lw-back",
+                        r#type: "button",
+                        onclick: move |_| {
+                            nav.push(Route::SalesLeads {});
+                        },
+                        icons::Icon { svg: icons::CHEVRON_LEFT, size: 16 }
+                        "Back to leads"
+                    }
+                    div { class: "lw-topbar-title",
+                        h1 { class: "page-title", "{title}" }
+                        if !lead_no.is_empty() {
+                            span { class: "lw-topbar-no", "{lead_no}" }
+                        }
+                        span { class: "lw-pill lw-stage-pill", "{shown(&stage_label)}" }
+                        span { class: "{rating_class}", "{rating_text}" }
+                        if converted {
+                            span { class: "lw-pill lw-converted-pill", "Converted" }
+                        }
+                    }
+                }
+                div { class: "lw-topbar-actions",
+                    SecondaryButton {
+                        class: "lw-btn lw-btn-danger".to_owned(),
+                        disabled: saving() || locked,
+                        onclick: move |_| {
+                            if saving() || locked {
+                                return;
+                            }
+                            let Some(token) = auth.session().map(|session| session.access_token) else {
+                                tone.set("error");
+                                notice.set("Sign in to continue.".to_owned());
+                                return;
+                            };
+                            let id = record_id();
+                            saving.set(true);
+                            spawn(async move {
+                                match crate::leads_api::delete_lead(&token, &id).await {
+                                    Ok(()) => {
+                                        counts.bump();
+                                        nav.push(Route::SalesLeads {});
+                                    }
+                                    Err(error) => {
+                                        tone.set("error");
+                                        notice.set(error.message);
+                                        saving.set(false);
+                                    }
+                                }
+                            });
+                        },
+                        "Delete lead"
+                    }
+                    if !converted && !locked && stage_label.eq_ignore_ascii_case("new") {
+                        SecondaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving() || locked,
+                            onclick: move |_| {
+                                if saving() || locked {
+                                    return;
+                                }
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".to_owned());
+                                    return;
+                                };
+                                let id = record_id();
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::leads_api::patch_lead(
+                                            &token,
+                                            &id,
+                                            serde_json::json!({ "stage" : "Contacted" }),
+                                        )
+                                        .await
+                                    {
+                                        Ok(saved) => {
+                                            remote.set(Some(saved));
+                                            counts.bump();
+                                            tone.set("ok");
+                                            notice.set("Lead moved to Contacted.".to_owned());
+                                        }
+                                        Err(error) => {
+                                            tone.set("error");
+                                            notice.set(error.message);
+                                        }
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            icons::Icon { svg: icons::CHECK, size: 16 }
+                            "Mark as contacted"
+                        }
+                    }
+                    if !converted {
+                        PrimaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving() || locked,
+                            onclick: move |_| {
+                                if locked {
+                                    return;
+                                }
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".to_owned());
+                                    return;
+                                };
+                                let id = record_id();
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::leads_api::convert_lead(&token, &id).await {
+                                        Ok(client) => {
+                                            tone.set("ok");
+                                            notice.set(format!("Converted to client {}.", client.client_no));
+                                            nav.push(Route::SalesClient {
+                                                id: client.id,
+                                            });
+                                        }
+                                        Err(error) => {
+                                            tone.set("error");
+                                            notice.set(error.message);
+                                            saving.set(false);
+                                        }
+                                    }
+                                });
+                            },
+                            icons::Icon { svg: icons::BADGE_CHECK, size: 16 }
+                            "Convert to client"
+                        }
+                    }
+                }
+            }
+            if locked {
+                p { class: "lw-note lw-note-warn", "This converted lead is read-only." }
+            }
+            if !notice().is_empty() {
+                Notice { tone: tone(), text: notice() }
+            }
+            if let Some(row) = profile.clone() {
+                div { class: "lw-layout",
+                    aside { class: "card lw-side",
+                        div { class: "lw-side-head",
+                            img {
+                                class: "lw-avatar",
+                                src: crate::assets::OWLY,
+                                alt: "Owly, a placeholder portrait",
+                            }
+                            div { class: "lw-side-id",
+                                h2 { class: "lw-side-name", "{row.full_name()}" }
+                                if !row.lead_no.is_empty() {
+                                    p { class: "lw-side-no", "{row.lead_no}" }
+                                }
+                            }
+                        }
+                        div { class: "lw-side-chips",
+                            span { class: "lw-pill lw-stage-pill", "{shown(&row.stage)}" }
+                            span { class: "{rating_class}", "{rating_text}" }
+                        }
+                        if !locked {
+                            button {
+                                class: "lw-edit-btn",
+                                r#type: "button",
+                                onclick: move |_| tab.set("edit"),
+                                icons::Icon { svg: icons::SLIDERS_HORIZONTAL, size: 14 }
+                                "Edit info"
+                            }
+                        }
+                        dl { class: "lw-facts",
+                            div { class: "lw-fact",
+                                dt { "Email" }
+                                dd {
+                                    if row.email.trim().is_empty() {
+                                        "—"
+                                    } else {
+                                        a {
+                                            class: "lw-fact-link",
+                                            href: "mailto:{row.email}",
+                                            "{row.email}"
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Phone" }
+                                dd {
+                                    if row.phone.trim().is_empty() {
+                                        "—"
+                                    } else {
+                                        a {
+                                            class: "lw-fact-link",
+                                            href: "tel:{row.phone}",
+                                            "{row.phone}"
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Source" }
+                                dd { "{shown(&row.source)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Interest / program" }
+                                dd { "{shown(&row.interest)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Partner" }
+                                dd { "{shown_partner(&row.partner_name, &row.partner_kind)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Nationality" }
+                                dd { "{shown(&row.nationality)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Residence" }
+                                dd { "{shown(&row.residence)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Language" }
+                                dd { "{shown(&row.preferred_language)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Timezone" }
+                                dd { "{shown(&row.timezone)}" }
+                            }
+                            div { class: "lw-fact",
+                                dt { "Home address" }
+                                dd { "{shown(&row.home_address)}" }
+                            }
+                        }
+                        div { class: "lw-side-meta",
+                            div { class: "lw-fact",
+                                span { class: "lw-fact-label", "Assigned to" }
+                                span { "{shown(&row.assignee_name)}" }
+                            }
+                            div { class: "lw-fact",
+                                span { class: "lw-fact-label", "Created" }
+                                span { "{shown_time(&row.created_at)}" }
+                            }
+                        }
+                    }
+                    div { class: "lw-main",
+                        div {
+                            class: "lw-tabs",
+                            role: "tablist",
+                            "aria-label": "Lead workspace",
+                            button {
+                                class: if tab_now == "proposal" { "lw-tab is-active" } else { "lw-tab" },
+                                r#type: "button",
+                                role: "tab",
+                                "aria-selected": if tab_now == "proposal" { "true" } else { "false" },
+                                onclick: move |_| tab.set("proposal"),
+                                icons::Icon { svg: icons::FILE_TEXT, size: 15 }
+                                "Proposal & Rating"
+                            }
+                            button {
+                                class: if tab_now == "edit" { "lw-tab is-active" } else { "lw-tab" },
+                                r#type: "button",
+                                role: "tab",
+                                "aria-selected": if tab_now == "edit" { "true" } else { "false" },
+                                onclick: move |_| tab.set("edit"),
+                                icons::Icon { svg: icons::SLIDERS_HORIZONTAL, size: 15 }
+                                "Edit Information"
+                            }
+                            button {
+                                class: if tab_now == "activity" { "lw-tab is-active" } else { "lw-tab" },
+                                r#type: "button",
+                                role: "tab",
+                                "aria-selected": if tab_now == "activity" { "true" } else { "false" },
+                                onclick: move |_| tab.set("activity"),
+                                icons::Icon { svg: icons::ACTIVITY, size: 15 }
+                                "Activity & History"
+                                if activity_count > 0 {
+                                    span { class: "lw-tab-count", "{activity_count}" }
+                                }
+                            }
+                        }
+                        div {
+                            class: "lw-pane",
+                            role: "tabpanel",
+                            hidden: tab_now != "proposal",
+                            LeadRatingCard {
+                                lead_id: record_id,
+                                score: row.score,
+                                locked,
+                                on_saved: move |saved: crate::leads_api::LeadRecord| remote.set(Some(saved)),
+                            }
+                            LeadProposalCard {
+                                lead_id: record_id,
+                                lead_name: row.full_name(),
+                                interest: row.interest.clone(),
+                                locked,
+                                on_submitted: move |saved: crate::leads_api::LeadRecord| {
+                                    remote.set(Some(saved));
+                                    counts.bump();
+                                },
+                            }
+                        }
+                        div {
+                            class: "lw-pane",
+                            role: "tabpanel",
+                            hidden: tab_now != "edit",
+                            LeadInfoEditor {
+                                lead_id: record_id,
+                                record: row.clone(),
+                                locked,
+                                on_saved: move |saved: crate::leads_api::LeadRecord| remote.set(Some(saved)),
+                                on_done: move |_| tab.set("proposal"),
+                            }
+                        }
+                        div {
+                            class: "lw-pane",
+                            role: "tabpanel",
+                            hidden: tab_now != "activity",
+                            div { class: "lw-metrics",
+                                div { class: "card lw-metric",
+                                    p { class: "lw-metric-label", "Stage" }
+                                    p { class: "lw-metric-value", "{shown(&row.stage)}" }
+                                }
+                                div { class: "card lw-metric",
+                                    p { class: "lw-metric-label", "Interest rating" }
+                                    p { class: "lw-metric-value lw-metric-{interest_tone(stored_score)}",
+                                        "{rating_text}"
+                                    }
+                                }
+                                div { class: "card lw-metric",
+                                    p { class: "lw-metric-label", "Status" }
+                                    p { class: "lw-metric-value", "{shown_capitalized(&row.status)}" }
+                                }
+                            }
+                            LeadStageStepper {
+                                stage: row.stage.clone(),
+                                status: row.status.clone(),
+                            }
+                            div { class: "card lw-card lw-activity-card",
+                                div { class: "lw-card-head",
+                                    div { class: "lw-card-title",
+                                        span { class: "lw-card-icon",
+                                            icons::Icon {
+                                                svg: icons::ACTIVITY,
+                                                size: 16,
+                                            }
+                                        }
+                                        div { class: "lw-card-copy",
+                                            h3 { class: "lw-card-name", "Activity" }
+                                            p { class: "lw-card-sub",
+                                                "Comments, assignments, schedules, engagements, and events."
+                                            }
+                                        }
+                                    }
+                                }
+                                ProfileList {
+                                    empty: "No activity yet.".to_owned(),
+                                    items: activity(&row),
+                                }
+                            }
+                            {manage_cards}
+                            div { class: "card lw-card",
+                                div { class: "lw-card-head",
+                                    div { class: "lw-card-title",
+                                        span { class: "lw-card-icon",
+                                            icons::Icon { svg: icons::USER, size: 16 }
+                                        }
+                                        div { class: "lw-card-copy",
+                                            h3 { class: "lw-card-name", "Record details" }
+                                            p { class: "lw-card-sub",
+                                                "How this lead was captured and where it stands."
+                                            }
+                                        }
+                                    }
+                                }
+                                div { class: "lw-record-grid",
+                                    div { class: "lw-fact",
+                                        span { class: "lw-fact-label", "FSW" }
+                                        span {
+                                            if row.is_fsw {
+                                                "Yes"
+                                            } else {
+                                                "No"
+                                            }
+                                        }
+                                    }
+                                    div { class: "lw-fact",
+                                        span { class: "lw-fact-label", "Captured by" }
+                                        span { "{shown(&row.created_by_name)}" }
+                                    }
+                                    div { class: "lw-fact",
+                                        span { class: "lw-fact-label", "Assigned to" }
+                                        span { "{shown(&row.assignee_name)}" }
+                                    }
+                                    div { class: "lw-fact",
+                                        span { class: "lw-fact-label", "Created" }
+                                        span { "{shown_time(&row.created_at)}" }
+                                    }
+                                    div { class: "lw-fact",
+                                        span { class: "lw-fact-label", "Updated" }
+                                        span { "{shown_time(&row.updated_at)}" }
+                                    }
+                                    div { class: "lw-fact",
+                                        span { class: "lw-fact-label", "Client folio" }
+                                        span { "{shown(&row.client_no)}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                div { class: "lw-pane", {manage_cards} }
+            }
+        }
+    }
+}
+
+fn shown(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() {
+        "—".to_owned()
+    } else {
+        value.replace('_', " ")
+    }
+}
+
+fn shown_partner(name: &str, kind: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return "—".to_owned();
+    }
+    let kind = match kind.trim() {
+        "school" => "School",
+        "company" => "Company",
+        other if other.is_empty() => return name.to_owned(),
+        other => other,
+    };
+    format!("{name} ({kind})")
+}
+
+fn shown_time(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() {
+        "—".to_owned()
+    } else {
+        value.trim_end_matches('Z').replace('T', " ")
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct ProfileItem {
+    sort: String,
+    time: String,
+    title: String,
+    detail: String,
+}
+
+fn schedule_title(starts_at: &str, ends_at: &str) -> String {
+    let start = shown_time(starts_at);
+    let end = shown_time(ends_at);
+    match (start.split_once(' '), end.split_once(' ')) {
+        (Some((start_date, start_clock)), Some((end_date, end_clock)))
+            if start_date == end_date =>
+        {
+            format!("{start_clock} – {end_clock}")
+        }
+        _ => format!("{start} – {end}"),
+    }
+}
+
+fn activity(row: &crate::leads_api::LeadRecord) -> Vec<ProfileItem> {
+    let mut items = Vec::new();
+    for item in &row.comments {
+        let time = shown_time(&item.created_at);
+        items.push(ProfileItem {
+            sort: time.clone(),
+            time,
+            title: item.body.clone(),
+            detail: shown(&item.author),
+        });
+    }
+    for item in &row.assignments {
+        let from = if item.from_name.trim().is_empty() {
+            "Unassigned".to_owned()
+        } else {
+            item.from_name.clone()
+        };
+        let time = shown_time(&item.assigned_at);
+        items.push(ProfileItem {
+            sort: time.clone(),
+            time,
+            title: format!("{from} → {}", shown(&item.to_name)),
+            detail: format!("{} · by {}", shown(&item.reason), shown(&item.assigned_by)),
+        });
+    }
+    for item in &row.schedules {
+        let time = shown_time(&item.starts_at);
+        items.push(ProfileItem {
+            sort: time.clone(),
+            time,
+            title: schedule_title(&item.starts_at, &item.ends_at),
+            detail: format!(
+                "{} · {} · {} · {}",
+                shown(&item.officer),
+                shown(&item.status),
+                shown(&item.location),
+                shown(&item.notes),
+            ),
+        });
+    }
+    for item in &row.engagements {
+        let time = shown_time(&item.occurred_at);
+        items.push(ProfileItem {
+            sort: time.clone(),
+            time,
+            title: item.summary.clone(),
+            detail: format!("{} · {}", shown(&item.kind), shown(&item.staff)),
+        });
+    }
+    for item in &row.stage_changes {
+        let time = shown_time(&item.changed_at);
+        let detail = if item.reason.trim().is_empty() {
+            format!("Stage changed · by {}", shown(&item.changed_by))
+        } else {
+            format!("{} · by {}", item.reason.trim(), shown(&item.changed_by))
+        };
+        items.push(ProfileItem {
+            sort: time.clone(),
+            time,
+            title: format!("{} → {}", shown(&item.from_stage), shown(&item.to_stage)),
+            detail,
+        });
+    }
+    for item in &row.events {
+        let time = shown_time(&item.registered_at);
+        items.push(ProfileItem {
+            sort: time.clone(),
+            time,
+            title: item.name.clone(),
+            detail: if item.attended {
+                "Attended".to_owned()
+            } else {
+                "Registered".to_owned()
+            },
+        });
+    }
+    items.sort_by(|left, right| right.sort.cmp(&left.sort));
+    items
+}
+
+#[component]
+fn ProfileFacts(rows: Vec<(String, String)>) -> Element {
+    rsx! {
+        div { class: "lead-profile-fields",
+            for (index , row) in rows.iter().enumerate() {
+                div { key: "{index}", class: "lead-profile-row",
+                    span { class: "lead-profile-label", "{row.0}" }
+                    span { class: "lead-profile-value", "{row.1}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ProfileList(empty: String, items: Vec<ProfileItem>) -> Element {
+    rsx! {
+        if items.is_empty() {
+            p { class: "page-sub", "{empty}" }
+        } else {
+            ul { class: "lead-profile-timeline",
+                for (index , item) in items.iter().enumerate() {
+                    li { key: "{index}", class: "lead-profile-item",
+                        div { class: "lead-profile-item-copy",
+                            p { class: "lead-profile-title", "{item.title}" }
+                            if !item.detail.is_empty() {
+                                p { class: "lead-profile-detail", "{item.detail}" }
+                            }
+                        }
+                        p { class: "lead-profile-time", "{item.time}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn SalesLeads(
     /// Shows the stage graphs under the summary cards (Lead management -> Leads only).
@@ -403,9 +2474,9 @@ pub fn SalesLeads(
             "var(--chart-purple)",
         ),
         FunnelStage::new(
-            "Qualified",
-            "qualified",
-            stage_total("Qualified").0,
+            "Under Internal Review",
+            "under-internal-review",
+            stage_total("Under Internal Review").0,
             "var(--chart-orange)",
         ),
         FunnelStage::new(
@@ -461,7 +2532,7 @@ pub fn SalesLeads(
                             accent: stat.accent,
                             dragging: dragging_stat() == Some(stat.id),
                             drop_target: drop_stat() == Some(stat.id)
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            && dragging_stat().is_some()
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            && dragging_stat().is_some()
                                 && dragging_stat() != Some(stat.id),
                             on_activate: move |_| {},
                             on_drag_start: move |id: &'static str| {
@@ -959,675 +3030,6 @@ pub fn SalesLeads(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-fn shown(value: &str) -> String {
-    let value = value.trim();
-    if value.is_empty() {
-        "—".to_owned()
-    } else {
-        value.replace('_', " ")
-    }
-}
-
-fn shown_partner(name: &str, kind: &str) -> String {
-    let name = name.trim();
-    if name.is_empty() {
-        return "—".to_owned();
-    }
-    let kind = match kind.trim() {
-        "school" => "School",
-        "company" => "Company",
-        other if other.is_empty() => return name.to_owned(),
-        other => other,
-    };
-    format!("{name} ({kind})")
-}
-
-fn shown_time(value: &str) -> String {
-    let value = value.trim();
-    if value.is_empty() {
-        "—".to_owned()
-    } else {
-        value.trim_end_matches('Z').replace('T', " ")
-    }
-}
-
-#[derive(Clone, PartialEq)]
-struct ProfileItem {
-    sort: String,
-    time: String,
-    title: String,
-    detail: String,
-}
-
-fn schedule_title(starts_at: &str, ends_at: &str) -> String {
-    let start = shown_time(starts_at);
-    let end = shown_time(ends_at);
-    match (start.split_once(' '), end.split_once(' ')) {
-        (Some((start_date, start_clock)), Some((end_date, end_clock)))
-            if start_date == end_date =>
-        {
-            format!("{start_clock} – {end_clock}")
-        }
-        _ => format!("{start} – {end}"),
-    }
-}
-
-fn activity(row: &crate::leads_api::LeadRecord) -> Vec<ProfileItem> {
-    let mut items = Vec::new();
-    for item in &row.comments {
-        let time = shown_time(&item.created_at);
-        items.push(ProfileItem {
-            sort: time.clone(),
-            time,
-            title: item.body.clone(),
-            detail: shown(&item.author),
-        });
-    }
-    for item in &row.assignments {
-        let from = if item.from_name.trim().is_empty() {
-            "Unassigned".to_owned()
-        } else {
-            item.from_name.clone()
-        };
-        let time = shown_time(&item.assigned_at);
-        items.push(ProfileItem {
-            sort: time.clone(),
-            time,
-            title: format!("{from} → {}", shown(&item.to_name)),
-            detail: format!("{} · by {}", shown(&item.reason), shown(&item.assigned_by)),
-        });
-    }
-    for item in &row.schedules {
-        let time = shown_time(&item.starts_at);
-        items.push(ProfileItem {
-            sort: time.clone(),
-            time,
-            title: schedule_title(&item.starts_at, &item.ends_at),
-            detail: format!(
-                "{} · {} · {} · {}",
-                shown(&item.officer),
-                shown(&item.status),
-                shown(&item.location),
-                shown(&item.notes),
-            ),
-        });
-    }
-    for item in &row.engagements {
-        let time = shown_time(&item.occurred_at);
-        items.push(ProfileItem {
-            sort: time.clone(),
-            time,
-            title: item.summary.clone(),
-            detail: format!("{} · {}", shown(&item.kind), shown(&item.staff)),
-        });
-    }
-    for item in &row.events {
-        let time = shown_time(&item.registered_at);
-        items.push(ProfileItem {
-            sort: time.clone(),
-            time,
-            title: item.name.clone(),
-            detail: if item.attended {
-                "Attended".to_owned()
-            } else {
-                "Registered".to_owned()
-            },
-        });
-    }
-    items.sort_by(|left, right| right.sort.cmp(&left.sort));
-    items
-}
-
-#[component]
-fn ProfileFacts(rows: Vec<(String, String)>) -> Element {
-    rsx! {
-        div { class: "lead-profile-fields",
-            for (index , row) in rows.iter().enumerate() {
-                div { key: "{index}", class: "lead-profile-row",
-                    span { class: "lead-profile-label", "{row.0}" }
-                    span { class: "lead-profile-value", "{row.1}" }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn ProfileList(empty: String, items: Vec<ProfileItem>) -> Element {
-    rsx! {
-        if items.is_empty() {
-            p { class: "page-sub", "{empty}" }
-        } else {
-            ul { class: "lead-profile-timeline",
-                for (index , item) in items.iter().enumerate() {
-                    li { key: "{index}", class: "lead-profile-item",
-                        div { class: "lead-profile-item-copy",
-                            p { class: "lead-profile-title", "{item.title}" }
-                            if !item.detail.is_empty() {
-                                p { class: "lead-profile-detail", "{item.detail}" }
-                            }
-                        }
-                        p { class: "lead-profile-time", "{item.time}" }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn SalesLead(id: String) -> Element {
-    let store = use_workspace();
-    let nav = navigator();
-    let access = use_access();
-    let auth = use_auth();
-    let counts = crate::leads_api::use_new_lead_refresh();
-    let mut remote = use_signal(|| None::<crate::leads_api::LeadRecord>);
-    let mut missing = use_signal(|| false);
-    let mut saving = use_signal(|| false);
-    let mut schedule = use_signal(String::new);
-    let mut officer = use_signal(String::new);
-    let mut next_officer = use_signal(String::new);
-    let mut officer_rows = use_signal(Vec::<(String, String)>::new);
-    let mut reason = use_signal(String::new);
-    let mut kind = use_signal(|| "call".to_owned());
-    let mut note = use_signal(String::new);
-    let mut notice = use_signal(String::new);
-    let mut tone = use_signal(|| "ok");
-    let record_id = use_signal(|| id.clone());
-
-    use_effect(use_reactive!(|id| {
-        let ws = store.peek_clone();
-        if let Some(lead) = ws.leads.iter().find(|lead| lead.id == id) {
-            schedule.set(lead.schedule.clone());
-        }
-        let Some(token) = auth.session().map(|session| session.access_token) else {
-            missing.set(true);
-            return;
-        };
-        let id = id.clone();
-        spawn(async move {
-            match crate::leads_api::get_lead(&token, &id).await {
-                Ok(row) => {
-                    let assigned = row.assigned_to.clone().unwrap_or_default();
-                    officer.set(assigned.clone());
-                    next_officer.set(assigned);
-                    remote.set(Some(row));
-                    missing.set(false);
-                }
-                Err(_) => missing.set(true),
-            }
-        });
-    }));
-
-    use_effect(move || {
-        let Some(token) = auth.session().map(|session| session.access_token) else {
-            return;
-        };
-        spawn(async move {
-            if let Ok(rows) = crate::leads_api::fetch_officers(&token, "case_officer").await {
-                officer_rows.set(rows);
-            }
-        });
-    });
-
-    let ws = store.snapshot();
-    let remote_lead = remote();
-    let local = ws.leads.iter().find(|lead| lead.id == record_id()).cloned();
-    if remote_lead.is_none() && local.is_none() {
-        if missing() {
-            return rsx! {
-                p { class: "page-sub", "Lead not found." }
-            };
-        }
-        return rsx! {
-            p { class: "page-sub", "Loading lead." }
-        };
-    }
-    let lead = local.clone().unwrap_or_else(|| Lead {
-        id: record_id(),
-        first_name: remote_lead
-            .as_ref()
-            .map(|row| row.first_name.clone())
-            .unwrap_or_default(),
-        last_name: remote_lead
-            .as_ref()
-            .map(|row| row.last_name.clone())
-            .unwrap_or_default(),
-        email: remote_lead
-            .as_ref()
-            .map(|row| row.email.clone())
-            .unwrap_or_default(),
-        phone: remote_lead
-            .as_ref()
-            .map(|row| row.phone.clone())
-            .unwrap_or_default(),
-        source: remote_lead
-            .as_ref()
-            .map(|row| row.source.clone())
-            .unwrap_or_default(),
-        interest: String::new(),
-        stage: remote_lead
-            .as_ref()
-            .map(|row| row.stage.clone())
-            .unwrap_or_else(|| "New".to_owned()),
-        fsw: remote_lead.as_ref().is_some_and(|row| row.is_fsw),
-        form_id: None,
-        assigned_to: remote_lead
-            .as_ref()
-            .and_then(|row| row.assigned_to.clone())
-            .unwrap_or_default(),
-        schedule: schedule(),
-        score: remote_lead
-            .as_ref()
-            .map(|row| row.score.max(0) as u32)
-            .unwrap_or(0),
-        client_id: None,
-        comments: Vec::new(),
-        history: Vec::new(),
-        engagements: Vec::new(),
-        created_on: remote_lead
-            .as_ref()
-            .map(|row| row.created_at.clone())
-            .unwrap_or_default(),
-    });
-    let title = remote_lead
-        .as_ref()
-        .map(|row| row.name())
-        .unwrap_or_else(|| lead.name());
-    let lead_no = remote_lead
-        .as_ref()
-        .map(|row| row.lead_no.clone())
-        .unwrap_or_default();
-    let profile = remote_lead.clone();
-    let stage_label = remote_lead
-        .as_ref()
-        .map(|row| row.stage.clone())
-        .unwrap_or_else(|| lead.stage.clone());
-    let converted = remote_lead
-        .as_ref()
-        .is_some_and(|row| row.status == "converted" || row.stage == "Converted");
-    let locked = converted && !access.manages_leads();
-    let score_label = remote_lead
-        .as_ref()
-        .map(|row| row.score)
-        .unwrap_or(lead.score as i32);
-    let people = crate::leads_api::with_current_assignee(
-        crate::leads_api::officer_choices(officer_rows()),
-        &lead.assigned_to,
-        remote_lead
-            .as_ref()
-            .map(|row| row.assignee_name.as_str())
-            .unwrap_or(""),
-    );
-    let kinds = vec![
-        ("call".into(), "Call".into()),
-        ("meeting".into(), "Meeting".into()),
-        ("email".into(), "Email".into()),
-    ];
-    let slots: Vec<(String, String)> = crate::state::SCHEDULES
-        .iter()
-        .map(|s| (s.to_string(), s.to_string()))
-        .collect();
-
-    rsx! {
-        section { class: "portal-stack lead-detail",
-            header { class: "lead-detail-head",
-                div { class: "lead-detail-id",
-                    button {
-                        class: "card-link",
-                        r#type: "button",
-                        onclick: move |_| {
-                            nav.push(Route::SalesLeads {});
-                        },
-                        "Back to leads"
-                    }
-                    h1 { class: "page-title", "{title}" }
-                    if !lead_no.is_empty() {
-                        p { class: "page-sub lead-detail-no", "{lead_no}" }
-                    }
-                    div { class: "lead-card-chips",
-                        span { class: "lead-chip", "{stage_label}" }
-                        span { class: "lead-chip", "Score {score_label}" }
-                    }
-                }
-                SecondaryButton {
-                    disabled: saving() || locked,
-                    onclick: move |_| {
-                        if saving() || locked {
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let id = record_id();
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::delete_lead(&token, &id).await {
-                                Ok(()) => {
-                                    counts.bump();
-                                    nav.push(Route::SalesLeads {});
-                                }
-                                Err(error) => {
-                                    tone.set("error");
-                                    notice.set(error.message);
-                                    saving.set(false);
-                                }
-                            }
-                        });
-                    },
-                    "Delete lead"
-                }
-            }
-            if locked {
-                p { class: "page-sub", "This converted lead is read-only." }
-            }
-            if !notice().is_empty() {
-                Notice { tone: tone(), text: notice() }
-            }
-            if let Some(row) = profile {
-                div { class: "lead-profile-layout",
-                    div { class: "card lead-profile-person",
-                        img {
-                            class: "lead-profile-photo",
-                            src: crate::assets::OWLY,
-                            alt: "Owly, a placeholder portrait",
-                        }
-                        h3 { class: "lead-profile-name", "{row.full_name()}" }
-                        p { class: "page-sub", "{row.lead_no}" }
-                        ProfileFacts {
-                            rows: vec![
-                                ("Email".into(), shown(&row.email)),
-                                ("Phone".into(), shown(&row.phone)),
-                                ("Source".into(), shown(&row.source)),
-                                ("Interest".into(), shown(&row.interest)),
-                                ("Partner".into(), shown_partner(&row.partner_name, &row.partner_kind)),
-                                ("Nationality".into(), shown(&row.nationality)),
-                                ("Residence".into(), shown(&row.residence)),
-                                ("Language".into(), shown(&row.preferred_language)),
-                                ("Timezone".into(), shown(&row.timezone)),
-                                ("FSW".into(), if row.is_fsw { "Yes".into() } else { "No".into() }),
-                                ("Stage".into(), shown(&row.stage)),
-                                ("Status".into(), shown(&row.status)),
-                                ("Captured by".into(), shown(&row.created_by_name)),
-                                ("Assigned to".into(), shown(&row.assignee_name)),
-                                ("Created".into(), shown_time(&row.created_at)),
-                                ("Updated".into(), shown_time(&row.updated_at)),
-                                ("Client folio".into(), shown(&row.client_no)),
-                            ],
-                        }
-                    }
-                    div { class: "lead-profile-main",
-                        div { class: "lead-profile-summary",
-                            div { class: "card",
-                                p { class: "lead-profile-label", "Stage" }
-                                p { class: "lead-profile-stat", "{shown(&row.stage)}" }
-                            }
-                            div { class: "card",
-                                p { class: "lead-profile-label", "Score" }
-                                p { class: "lead-profile-stat", "{row.score}" }
-                            }
-                        }
-                        div { class: "card",
-                            h3 { class: "lead-profile-heading", "Activity" }
-                            ProfileList {
-                                empty: "No activity.".to_owned(),
-                                items: activity(&row),
-                            }
-                        }
-                    }
-                }
-            }
-            div { class: "lead-detail-split",
-                div { class: "card",
-                    h3 { class: "card-title", "Details" }
-                    if let Some(client_id) = lead.client_id.clone() {
-                        p { class: "page-sub", "Client folio {client_id}" }
-                    }
-                    fieldset { class: "portal-form", disabled: locked,
-                        SelectField {
-                            label: "Schedule".to_owned(),
-                            value: schedule(),
-                            options: slots,
-                            on_input: move |slot: String| {
-                                schedule.set(slot.clone());
-                                if saving() || locked || slot.trim().is_empty() {
-                                    return;
-                                }
-                                let Some(token) = auth.session().map(|session| session.access_token) else {
-                                    tone.set("error");
-                                    notice.set("Sign in to continue.".to_owned());
-                                    return;
-                                };
-                                let id = record_id();
-                                saving.set(true);
-                                spawn(async move {
-                                    match crate::leads_api::schedule_lead(&token, &id, slot.trim()).await {
-                                        Ok(saved) => {
-                                            remote.set(Some(saved));
-                                            tone.set("ok");
-                                            notice.set("Schedule saved.".to_owned());
-                                        }
-                                        Err(error) => {
-                                            tone.set("error");
-                                            notice.set(error.message);
-                                        }
-                                    }
-                                    saving.set(false);
-                                });
-                            },
-                        }
-                        SelectField {
-                            label: "Officer".to_owned(),
-                            value: officer(),
-                            options: people.clone(),
-                            on_input: move |v| officer.set(v),
-                        }
-                    }
-                    SecondaryButton {
-                        disabled: saving() || locked,
-                        onclick: move |_| {
-                            if saving() || locked {
-                                return;
-                            }
-                            let id = record_id();
-                            let chosen = officer();
-                            if !chosen.is_empty() && !crate::leads_api::is_staff_id(&chosen) {
-                                tone.set("error");
-                                notice.set("That officer is not on this branch.".to_owned());
-                                return;
-                            }
-                            let Some(token) = auth.session().map(|session| session.access_token) else {
-                                tone.set("error");
-                                notice.set("Sign in to continue.".to_owned());
-                                return;
-                            };
-                            let assigned = if chosen.is_empty() {
-                                serde_json::Value::Null
-                            } else {
-                                serde_json::Value::String(chosen)
-                            };
-                            saving.set(true);
-                            spawn(async move {
-                                match crate::leads_api::patch_lead(
-                                        &token,
-                                        &id,
-                                        serde_json::json!({ "assigned_to" : assigned }),
-                                    )
-                                    .await
-                                {
-                                    Ok(saved) => {
-                                        remote.set(Some(saved));
-                                        tone.set("ok");
-                                        notice.set("Officer saved.".to_owned());
-                                    }
-                                    Err(error) => {
-                                        tone.set("error");
-                                        notice.set(error.message);
-                                    }
-                                }
-                                saving.set(false);
-                            });
-                        },
-                        "Save officer"
-                    }
-                }
-                if access.sales_manager {
-                    div { class: "card",
-                        h3 { class: "card-title", "Reassign" }
-                        div { class: "portal-form",
-                            SelectField {
-                                label: "New officer".to_owned(),
-                                value: next_officer(),
-                                options: people,
-                                on_input: move |v| next_officer.set(v),
-                            }
-                            TextField {
-                                label: "Reason".to_owned(),
-                                value: reason(),
-                                on_input: move |v| reason.set(v),
-                            }
-                        }
-                        SecondaryButton {
-                            onclick: move |_| {
-                                let chosen = next_officer();
-                                if !crate::leads_api::is_staff_id(&chosen) {
-                                    tone.set("error");
-                                    notice.set("That officer is not on this branch.".to_owned());
-                                    return;
-                                }
-                                let Some(token) = auth.session().map(|session| session.access_token) else {
-                                    tone.set("error");
-                                    notice.set("Sign in to continue.".to_owned());
-                                    return;
-                                };
-                                let id = record_id();
-                                let why = reason();
-                                saving.set(true);
-                                spawn(async move {
-                                    match crate::leads_api::reassign_lead(&token, &id, &chosen, why.trim()).await
-                                    {
-                                        Ok(saved) => {
-                                            let assigned = saved.assigned_to.clone().unwrap_or_default();
-                                            officer.set(assigned.clone());
-                                            next_officer.set(assigned);
-                                            remote.set(Some(saved));
-                                            reason.set(String::new());
-                                            tone.set("ok");
-                                            notice.set("Lead reassigned.".to_owned());
-                                        }
-                                        Err(error) => {
-                                            tone.set("error");
-                                            notice.set(error.message);
-                                        }
-                                    }
-                                    saving.set(false);
-                                });
-                            },
-                            "Reassign"
-                        }
-                    }
-                }
-            }
-            div { class: "card",
-                h3 { class: "card-title", "Engagements" }
-                ul { class: "lead-detail-list",
-                    for item in remote_lead.as_ref().map(|row| row.engagements.clone()).unwrap_or_default().iter() {
-                        li { key: "{item.id}",
-                            "{item.occurred_at} · {item.kind} · {item.staff}: {item.summary}"
-                        }
-                    }
-                }
-                fieldset { class: "portal-form", disabled: locked,
-                    SelectField {
-                        label: "Kind".to_owned(),
-                        value: kind(),
-                        options: kinds,
-                        on_input: move |v| kind.set(v),
-                    }
-                    AreaField {
-                        label: "Note".to_owned(),
-                        value: note(),
-                        on_input: move |v| note.set(v),
-                    }
-                }
-                SecondaryButton {
-                    disabled: locked,
-                    onclick: move |_| {
-                        if locked {
-                            return;
-                        }
-                        if note().trim().is_empty() {
-                            tone.set("error");
-                            notice.set("Add a note for the engagement.".to_owned());
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let id = record_id();
-                        let kind = kind();
-                        let summary = note().trim().to_owned();
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::engage_lead(&token, &id, &kind, &summary).await {
-                                Ok(saved) => {
-                                    remote.set(Some(saved));
-                                    note.set(String::new());
-                                    tone.set("ok");
-                                    notice.set("Engagement added.".to_owned());
-                                }
-                                Err(error) => {
-                                    tone.set("error");
-                                    notice.set(error.message);
-                                }
-                            }
-                            saving.set(false);
-                        });
-                    },
-                    "Add engagement"
-                }
-                PrimaryButton {
-                    disabled: locked,
-                    onclick: move |_| {
-                        if locked {
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let id = record_id();
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::convert_lead(&token, &id).await {
-                                Ok(client) => {
-                                    tone.set("ok");
-                                    notice.set(format!("Converted to client {}.", client.client_no));
-                                    nav.push(Route::SalesClient {
-                                        id: client.id,
-                                    });
-                                }
-                                Err(error) => {
-                                    tone.set("error");
-                                    notice.set(error.message);
-                                    saving.set(false);
-                                }
-                            }
-                        });
-                    },
-                    "Convert to client folio"
                 }
             }
         }

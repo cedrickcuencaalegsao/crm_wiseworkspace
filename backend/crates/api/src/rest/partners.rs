@@ -30,6 +30,7 @@ struct PartnerRow {
     kind: String,
     name: String,
     city: String,
+    country_id: String,
 }
 
 async fn list(
@@ -53,13 +54,14 @@ async fn list(
         SELECT id::text AS id,
                kind,
                name,
-               COALESCE(city, '') AS city
+               COALESCE(city, '') AS city,
+               COALESCE(country_id::text, '') AS country_id
         FROM partner_institutions
         WHERE is_active
           AND kind = $1
           AND ($2 = '' OR name ILIKE '%' || $2 || '%' ESCAPE '\')
         ORDER BY name
-        LIMIT 20
+        LIMIT 100
         "#,
     )
     .bind(kind)

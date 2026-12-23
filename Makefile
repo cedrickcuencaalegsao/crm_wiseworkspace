@@ -16,12 +16,13 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help init deploy config-init check-config run docker-rebuild docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url docker-clean docker-clean-all clean
+.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url docker-clean docker-clean-all clean
 
 help:
 	@echo "make init                - server setup: link config.toml, generate passwords, initialize and run infra/deploy.sh"
 	@echo "make deploy              - safe deploy via infra/deploy.sh (keeps nginx up with 503 maintenance page)"
-	@echo "make docker-rebuild      - safe full --no-cache rebuild via infra/deploy.sh (keeps nginx up with 503 maintenance page)"
+	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web) --no-cache; run make init first"
+	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web); run make init first"
 	@echo "make run                 - raw rebuild changed images and start, with tunnel (bypasses maintenance deploy)"
 	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
@@ -55,6 +56,9 @@ SERVER_CONFIG := $(if $(CONFIG_FILE),$(CONFIG_FILE),$(HOME)/crm/config.toml)
 # 2. replace the repo config.toml with a symlink to it   3. CRLF -> LF, generate missing secrets, check
 # 4. initialize deploy directories/permissions and run safe deployment via infra/deploy.sh
 init:
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed. Install Docker first."; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start Docker and re-run 'make init'."; exit 1; }
+	@docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin is missing."; exit 1; }
 	@cfg="$(SERVER_CONFIG)"; \
 	mkdir -p "$$(dirname "$$cfg")"; \
 	if [ ! -f "$$cfg" ]; then \
@@ -74,6 +78,8 @@ init:
 	@$(MAKE) --no-print-directory check-config
 	@mkdir -p infra/nginx/certs infra/nginx/maintenance infra/logs
 	@chmod +x infra/deploy.sh
+	@$(COMPOSE) up -d --wait postgres redis
+	@$(COMPOSE) up -d --no-build nginx
 	@$(MAKE) --no-print-directory deploy
 
 # 1. create config.toml if missing   2. CRLF -> LF   3. fill empty / CHANGE_ME secrets with random values
@@ -151,11 +157,13 @@ deploy: check-config
 	@echo "Running at http://localhost:8080"
 	@$(MAKE) --no-print-directory tunnel-url
 
-docker-rebuild: check-config
-	@chmod +x infra/deploy.sh
-	@NO_CACHE=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
+docker-rebuild:
+	@APP_ONLY=1 NO_CACHE=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
 	@echo "Running at http://localhost:8080"
-	@$(MAKE) --no-print-directory tunnel-url
+
+docker-rebuild-app:
+	@APP_ONLY=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
+	@echo "Running at http://localhost:8080"
 
 run: check-config
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \

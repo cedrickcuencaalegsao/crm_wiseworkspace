@@ -767,7 +767,7 @@ const STAGES_AND_SOURCES: &str = r#"
 INSERT INTO stages (scope, code, name, sort_order, department_id) VALUES
   ('lead', 'new', 'New', 10, (SELECT id FROM departments WHERE code = 'sales')),
   ('lead', 'contacted', 'Contacted', 20, (SELECT id FROM departments WHERE code = 'sales')),
-  ('lead', 'qualified', 'Qualified', 30, (SELECT id FROM departments WHERE code = 'sales')),
+  ('lead', 'qualified', 'Under Internal Review', 30, (SELECT id FROM departments WHERE code = 'sales')),
   ('lead', 'converted', 'Converted', 40, (SELECT id FROM departments WHERE code = 'sales')),
   ('lead', 'lost', 'Lost', 50, (SELECT id FROM departments WHERE code = 'sales')),
   ('client', 'intake', 'Intake', 10, (SELECT id FROM departments WHERE code = 'documentation')),
@@ -784,7 +784,10 @@ INSERT INTO lead_sources (code, name) VALUES
   ('tiktok', 'TikTok'),
   ('partner_school', 'Partner school'),
   ('seminar', 'Seminar'),
-  ('event_registration', 'Event Registration')
+  ('event_registration', 'Event Registration'),
+  ('social_media', 'Social media'),
+  ('instagram', 'Instagram'),
+  ('campaign', 'Campaign')
 "#;
 
 const SCHOOLS_AND_PROGRAMS: &str = r#"

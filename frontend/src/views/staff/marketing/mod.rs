@@ -1694,76 +1694,9 @@ pub fn MarketingFsw() -> Element {
 
 #[component]
 pub fn MarketingForms() -> Element {
-    let nav = navigator();
-    let auth = crate::hooks::use_auth::use_auth();
-    let can_export = use_access().admin;
     let counts = crate::leads_api::use_new_lead_refresh();
-    let mut board = use_signal(Vec::<crate::leads_api::LeadListItem>::new);
-    let mut reload = use_signal(|| 0u32);
-    // The source filter lives here because the table below is filtered by it.
-    // Every other capture field lives in `WebFormCapture`, so typing in them
-    // does not re-render (and re-clone) the whole lead table on each keystroke.
-    let source = use_signal(|| "Website".to_owned());
-    let mut notice = use_signal(String::new);
-    let mut tone = use_signal(|| "ok");
-
-    use_effect(move || {
-        let _tick = reload();
-        let _live = counts.generation();
-        // Only the leads of the selected source, newest 100, from the paginated
-        // GET /api/leads list. fetch_board returns every lead the user can see
-        // (hundreds of thousands on the seeded database), which made the page
-        // slow to load and every keystroke slow to render.
-        let wanted = source();
-        let Some(token) = auth.session().map(|session| session.access_token) else {
-            return;
-        };
-        spawn(async move {
-            let filter = crate::leads_api::LeadListFilter {
-                source: wanted.clone(),
-                page: 1,
-                limit: 100,
-                ..Default::default()
-            };
-            match crate::leads_api::fetch_lead_list(&token, &filter).await {
-                Ok(page) => {
-                    if source.peek().as_str() == wanted.as_str() {
-                        board.set(page.items);
-                    }
-                }
-                Err(failure) => {
-                    tone.set("error");
-                    notice.set(failure.message);
-                }
-            }
-        });
-    });
-
-    let loaded = board.read();
-    let shown: Vec<&crate::leads_api::LeadListItem> = loaded.iter().collect();
-    let rows: Vec<TableRow> = shown
-        .iter()
-        .map(|lead| TableRow {
-            id: lead.id.clone(),
-            cells: vec![
-                Cell::text(lead.name()),
-                Cell::text(lead.email.clone()),
-                Cell::text(lead.phone.clone()),
-                Cell::text(lead.stage.clone()),
-            ],
-        })
-        .collect();
-    let export_rows: Vec<Vec<String>> = shown
-        .iter()
-        .map(|lead| {
-            vec![
-                lead.name(),
-                lead.email.clone(),
-                lead.phone.clone(),
-                lead.stage.clone(),
-            ]
-        })
-        .collect();
+    let notice = use_signal(String::new);
+    let tone = use_signal(|| "ok");
 
     rsx! {
         section { class: "portal-stack",
@@ -1771,27 +1704,17 @@ pub fn MarketingForms() -> Element {
                 title: "Web forms".to_owned(),
                 subtitle: "Capture a lead from a form. It lands in the same lead list.".to_owned(),
                 export_name: "web-forms".to_owned(),
-                export_headers: vec!["Name".into(), "Email".into(), "Phone".into(), "Stage".into()],
-                export_rows,
-                show_exports: can_export,
+                export_headers: Vec::new(),
+                export_rows: Vec::new(),
+                show_exports: false,
             }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            RecordTable {
-                columns: vec!["Name".into(), "Email".into(), "Phone".into(), "Stage".into()],
-                rows,
-                on_open: move |id: String| {
-                    nav.push(Route::MarketingLead { id });
-                },
-            }
             WebFormCapture {
-                board,
-                source,
                 notice,
                 tone,
                 on_saved: move |()| {
-                    reload.with_mut(|tick| *tick += 1);
                     counts.bump();
                 },
             }
@@ -1799,37 +1722,71 @@ pub fn MarketingForms() -> Element {
     }
 }
 
-/// "Capture" card on Marketing > Web forms.
+/// Steps of the web form capture wizard, in order.
+const WIZARD_STEPS: [&str; 5] = [
+    "Personal info",
+    "Contact and social media",
+    "Home address",
+    "Inquiry type",
+    "Where did you hear about us?",
+];
+
+/// "Where did you hear about us?" choices: the stored `lead_sources` name and the label shown.
+const WEBFORM_SOURCES: [(&str, &str); 8] = [
+    ("Social media", "Social media"),
+    ("Facebook", "Facebook"),
+    ("Instagram", "Instagram"),
+    ("TikTok", "TikTok"),
+    ("Walk-in", "Walk-in"),
+    ("Referral", "From a friend"),
+    ("Campaign", "Campaign"),
+    ("Website", "Website"),
+];
+
+/// "Capture" card on Marketing > Web forms: a 5-step sliding wizard.
 ///
 /// The text fields are owned by this component, so a keystroke only re-renders
 /// this card instead of the parent table.
 #[component]
 fn WebFormCapture(
-    board: Signal<Vec<crate::leads_api::LeadListItem>>,
-    mut source: Signal<String>,
     mut notice: Signal<String>,
     mut tone: Signal<&'static str>,
     on_saved: EventHandler<()>,
 ) -> Element {
     let auth = crate::hooks::use_auth::use_auth();
+    let toasts = crate::live::use_toasts();
+    let toast_seq = use_signal(|| 0u64);
     let mut saving = use_signal(|| false);
+    let mut sources = use_signal(|| vec!["Website".to_owned()]);
+    let mut step = use_signal(|| 0usize);
+    let mut step_error = use_signal(String::new);
     let mut first = use_signal(String::new);
     let mut middle = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
-    let mut address = use_signal(String::new);
-    let mut pin = use_signal(|| None::<crate::components::address_field::Pin>);
+    let mut facebook = use_signal(String::new);
+    let mut instagram = use_signal(String::new);
+    let mut tiktok = use_signal(String::new);
+    let mut linkedin = use_signal(String::new);
+    let mut street = use_signal(String::new);
+    let mut barangay = use_signal(String::new);
+    let mut city = use_signal(String::new);
+    let mut province = use_signal(String::new);
+    let mut postal_code = use_signal(String::new);
+    let mut address_country = use_signal(String::new);
     let mut inquiry = use_signal(String::new);
     let mut inquiry_other = use_signal(String::new);
+    let mut work_field = use_signal(String::new);
     let mut destination = use_signal(String::new);
     let mut countries = use_signal(Vec::<crate::leads_api::CountryOption>::new);
+    let mut schools = use_signal(Vec::<crate::leads_api::PartnerOption>::new);
+    let mut companies = use_signal(Vec::<crate::leads_api::PartnerOption>::new);
     let mut force = use_signal(|| false);
     let mut partner_id = use_signal(String::new);
-    let mut partner_label = use_signal(String::new);
-    let sources = crate::leads_api::source_options();
 
-    // Countries and dial codes come from the database masterlist.
+    // Countries, dial codes, and partner schools/companies come from the database masterlist.
     use_effect(move || {
         let Some(token) = auth.session().map(|session| session.access_token) else {
             return;
@@ -1839,266 +1796,782 @@ fn WebFormCapture(
                 Ok(rows) => countries.set(rows),
                 Err(failure) => {
                     tone.set("error");
-                    notice.set(failure.message);
+                    notice.set(failure.message.clone());
+                    push_wizard_toast(
+                        toasts,
+                        toast_seq,
+                        "Could not load countries",
+                        failure.message,
+                        String::new(),
+                    );
                 }
+            }
+            if let Ok(rows) = crate::leads_api::fetch_partners(&token, "school", "").await {
+                schools.set(rows);
+            }
+            if let Ok(rows) = crate::leads_api::fetch_partners(&token, "company", "").await {
+                companies.set(rows);
             }
         });
     });
 
+    let current = step();
+    let last_step = WIZARD_STEPS.len() - 1;
     let inquiry_now = inquiry();
+    let destination_now = destination();
     let student = inquiry_now == "student";
     let mut destination_options = vec![(String::new(), "Select destination country".to_owned())];
     destination_options.extend(
         countries
             .read()
             .iter()
-            .filter(|country| {
-                country.is_destination && (!student || country.student_available)
-            })
+            .filter(|country| country.is_destination && (!student || country.student_available))
             .map(|country| (country.id.clone(), country.name.clone())),
     );
-    let dial_codes: Vec<String> = countries
-        .read()
-        .iter()
-        .map(|country| country.dial_code.clone())
-        .filter(|code| !code.is_empty())
-        .collect();
-    let inquiry_options = vec![
-        (String::new(), "Select inquiry type".to_owned()),
-        ("student".to_owned(), "Student".to_owned()),
-        ("tourist".to_owned(), "Tourist".to_owned()),
-        ("owp".to_owned(), "OWP".to_owned()),
-        ("other".to_owned(), "Other".to_owned()),
+    let school_options = partner_select_options(
+        &schools.read(),
+        &destination_now,
+        "Select partner school (optional)",
+    );
+    let company_options = partner_select_options(
+        &companies.read(),
+        &destination_now,
+        "Select partner employer (optional)",
+    );
+    let sources_now = sources();
+    let inquiry_choices = [
+        ("student", "Student"),
+        ("tourist", "Tourist"),
+        ("owp", "OWP"),
+        ("eeprofile", "EE Profile"),
+        ("other", "Others, please specify"),
     ];
 
-    rsx! {
-        div { class: "card",
-            h3 { class: "card-title", "Capture" }
-            div { class: "portal-form",
-                SelectField {
-                    label: "Source".to_owned(),
-                    value: source(),
-                    options: sources,
-                    on_input: move |v: String| source.set(v),
-                }
-                TextField {
-                    label: "First name".to_owned(),
-                    value: first(),
-                    on_input: move |v: String| first.set(v),
-                }
-                TextField {
-                    label: "Middle name (optional)".to_owned(),
-                    value: middle(),
-                    on_input: move |v: String| middle.set(v),
-                }
-                TextField {
-                    label: "Last name".to_owned(),
-                    value: last(),
-                    on_input: move |v: String| last.set(v),
-                }
-                TextField {
-                    label: "Email".to_owned(),
-                    value: email(),
-                    input_type: "email".to_owned(),
-                    placeholder: "name@example.com".to_owned(),
-                    on_input: move |v: String| {
-                        force.set(false);
-                        email.set(v);
-                    },
-                }
-                TextField {
-                    label: "Phone (with country code)".to_owned(),
-                    value: phone(),
-                    input_type: "tel".to_owned(),
-                    placeholder: "+63 917 123 4567".to_owned(),
-                    on_input: move |v: String| {
-                        force.set(false);
-                        phone.set(v);
-                    },
-                }
-                crate::components::address_field::AddressField {
-                    value: address(),
-                    pin: pin(),
-                    on_change: move |(text, picked): (String, Option<crate::components::address_field::Pin>)| {
-                        address.set(text);
-                        pin.set(picked);
-                    },
-                }
-                SelectField {
-                    label: "Inquiry type".to_owned(),
-                    value: inquiry(),
-                    options: inquiry_options,
-                    on_input: move |v: String| {
-                        inquiry.set(v.clone());
-                        if v != "other" {
-                            inquiry_other.set(String::new());
-                        }
-                        // Drop a destination that is not offered for the new inquiry type.
-                        let chosen = destination.peek().clone();
-                        let allowed = countries
-                            .peek()
-                            .iter()
-                            .any(|country| {
-                                country.id == chosen
-                                    && country.is_destination
-                                    && (v != "student" || country.student_available)
-                            });
-                        if !allowed {
-                            destination.set(String::new());
-                        }
-                    },
-                }
-                if inquiry_now == "other" {
-                    TextField {
-                        label: "Please specify".to_owned(),
-                        value: inquiry_other(),
-                        on_input: move |v: String| inquiry_other.set(v),
-                    }
-                }
-                SelectField {
-                    label: "Destination country".to_owned(),
-                    value: destination(),
-                    options: destination_options,
-                    on_input: move |v: String| destination.set(v),
-                }
-                PartnerField {
-                    partner_id: partner_id(),
-                    partner_label: partner_label(),
-                    on_select: move |(id, label): (String, String)| {
-                        partner_id.set(id);
-                        partner_label.set(label);
-                    },
-                }
+    // Checks the fields of one step. Returns the message to show when something is wrong.
+    let step_problem = move |index: usize| -> Option<String> {
+        let phone_now = normalize_phone(&phone());
+        match index {
+            0 if first().trim().is_empty() || last().trim().is_empty() => {
+                Some("First name and last name are required.".to_owned())
             }
-            if student {
-                p { class: "page-sub", "Student inquiries only list countries with partner schools." }
+            1 if !email_looks_valid(email().trim()) => {
+                Some("Enter a valid email address.".to_owned())
             }
-            PrimaryButton {
-                disabled: saving(),
-                onclick: move |_| {
-                    if saving() {
-                        return;
-                    }
-                    let email_now = email().trim().to_ascii_lowercase();
-                    let phone_now = normalize_phone(&phone());
-                    let dupes: Vec<String> = board
-                        .read()
-                        .iter()
-                        .filter(|lead| {
-                            (!email_now.is_empty() && lead.email.to_ascii_lowercase() == email_now)
-                                || (!phone_now.is_empty()
-                                    && normalize_phone(&lead.phone) == phone_now)
-                        })
-                        .map(|lead| lead.lead_no.clone())
-                        .collect();
-                    if !dupes.is_empty() && !force() {
-                        force.set(true);
-                        tone.set("warn");
-                        notice
-                            .set(
-                                format!(
-                                    "Possible duplicate: {}. Press Capture again to save it anyway.",
-                                    dupes.join(", "),
-                                ),
-                            );
-                        return;
-                    }
-                    let problem = if first().trim().is_empty() || last().trim().is_empty() {
-                        Some("First name and last name are required.".to_owned())
-                    } else if !email_looks_valid(email().trim()) {
-                        Some("Enter a valid email address.".to_owned())
-                    } else if !phone_has_country_code(&phone_now, &dial_codes) {
-                        Some(
-                            "Phone must start with a valid country code, for example +63 for the Philippines."
-                                .to_owned(),
-                        )
-                    } else if inquiry().is_empty() {
-                        Some("Inquiry type is required.".to_owned())
-                    } else if inquiry() == "other" && inquiry_other().trim().is_empty() {
-                        Some("Please specify the inquiry type.".to_owned())
-                    } else if destination().is_empty() {
-                        Some("Destination country is required.".to_owned())
+            1 if !phone_has_country_code(&phone_now, &wizard_dial_codes(&countries)) => Some(
+                "Phone must start with a valid country code, for example +63 for the Philippines."
+                    .to_owned(),
+            ),
+            2 if format_home_address(
+                &street(),
+                &barangay(),
+                &city(),
+                &province(),
+                &postal_code(),
+                &address_country(),
+            )
+            .chars()
+            .count()
+                > 200 =>
+            {
+                Some("Home address is too long (200 characters max).".to_owned())
+            }
+            3 if inquiry().is_empty() => Some("Inquiry type is required.".to_owned()),
+            3 if inquiry() == "other" && inquiry_other().trim().is_empty() => {
+                Some("Please specify the inquiry type.".to_owned())
+            }
+            3 if destination().is_empty() => Some("Destination country is required.".to_owned()),
+            4 if sources().is_empty() => {
+                Some("Please tell us where you heard about us.".to_owned())
+            }
+            _ => None,
+        }
+    };
+
+    let mut go_next = move || {
+        let index = step();
+        if let Some(problem) = step_problem(index) {
+            step_error.set(problem.clone());
+            push_wizard_toast(
+                toasts,
+                toast_seq,
+                "Check form input",
+                problem,
+                String::new(),
+            );
+            return;
+        }
+        step_error.set(String::new());
+        if index < last_step {
+            step.set(index + 1);
+        }
+    };
+    let mut go_back = move || {
+        let index = step();
+        step_error.set(String::new());
+        if index > 0 {
+            step.set(index - 1);
+        }
+    };
+
+    let mut submit = move || {
+        if saving() {
+            return;
+        }
+        // Re-check every step in case a value was changed after going back.
+        if let Some((index, problem)) =
+            (0..=last_step).find_map(|index: usize| step_problem(index).map(|problem: String| (index, problem)))
+        {
+            step.set(index);
+            step_error.set(problem.clone());
+            push_wizard_toast(
+                toasts,
+                toast_seq,
+                "Check form input",
+                problem,
+                String::new(),
+            );
+            return;
+        }
+        let phone_now = normalize_phone(&phone());
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            let message = "Sign in to continue.".to_owned();
+            tone.set("error");
+            notice.set(message.clone());
+            push_wizard_toast(toasts, toast_seq, "Not signed in", message, String::new());
+            return;
+        };
+        let work_now = work_field().trim().to_owned();
+        let inquiry_label = match inquiry().as_str() {
+            "student" => "Student".to_owned(),
+            "tourist" => "Tourist".to_owned(),
+            "owp" if !work_now.is_empty() => format!("OWP - {work_now}"),
+            "owp" => "OWP".to_owned(),
+            "eeprofile" if !work_now.is_empty() => format!("EE Profile - {work_now}"),
+            "eeprofile" => "EE Profile".to_owned(),
+            _ => format!("Other: {}", inquiry_other().trim()),
+        };
+        let selected_sources = sources();
+        let primary_source = selected_sources
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "Website".to_owned());
+        let payload = serde_json::json!({
+            "first_name": first().trim(),
+            "middle_name": middle().trim(),
+            "last_name": last().trim(),
+            "date_of_birth": birthday().trim(),
+            "email": email().trim(),
+            "phone": phone_now,
+            "social_media": {
+                "facebook": facebook().trim(),
+                "instagram": instagram().trim(),
+                "tiktok": tiktok().trim(),
+                "linkedin": linkedin().trim(),
+            },
+            "source": primary_source,
+            "sources": selected_sources,
+            "interest": inquiry_label,
+            "inquiry_type": inquiry(),
+            "inquiry_other": inquiry_other().trim(),
+            "destination_country_id": destination(),
+            "home_address": format_home_address(
+                &street(),
+                &barangay(),
+                &city(),
+                &province(),
+                &postal_code(),
+                &address_country(),
+            ),
+            "webform": true,
+            "confirm_duplicate": true,
+        });
+        let body = with_partner(payload, &partner_id());
+        saving.set(true);
+        spawn(async move {
+            match crate::leads_api::create_lead(&token, body).await {
+                Ok(saved) => {
+                    let full_name = format!("{} {}", saved.first_name, saved.last_name);
+                    let detail = if saved.assignment_note.is_empty() {
+                        format!("{full_name} ({}) captured and saved.", saved.lead_no)
                     } else {
-                        None
+                        format!(
+                            "{full_name} ({}) — {}",
+                            saved.lead_no, saved.assignment_note
+                        )
                     };
-                    if let Some(problem) = problem {
-                        tone.set("error");
-                        notice.set(problem);
-                        return;
-                    }
-                    let Some(token) = auth.session().map(|session| session.access_token) else {
-                        tone.set("error");
-                        notice.set("Sign in to continue.".to_owned());
-                        return;
-                    };
-                    let inquiry_label = match inquiry().as_str() {
-                        "student" => "Student".to_owned(),
-                        "tourist" => "Tourist".to_owned(),
-                        "owp" => "OWP".to_owned(),
-                        _ => format!("Other: {}", inquiry_other().trim()),
-                    };
-                    let mut payload = serde_json::json!(
-                        { "first_name" : first().trim(), "middle_name" : middle().trim(), "last_name"
-                        : last().trim(), "email" : email().trim(), "phone" : phone_now, "source" :
-                        source(), "interest" : inquiry_label, "inquiry_type" : inquiry(),
-                        "inquiry_other" : inquiry_other().trim(), "destination_country_id" :
-                        destination(), "home_address" : address().trim(), "webform" : true,
-                        "confirm_duplicate" : force(), }
+                    tone.set("ok");
+                    notice.set(detail.clone());
+                    push_wizard_toast(
+                        toasts,
+                        toast_seq,
+                        "Lead captured",
+                        detail,
+                        "/marketing/leads".to_owned(),
                     );
-                    if let Some((lat, lng)) = pin() {
-                        payload["home_latitude"] = serde_json::json!(lat);
-                        payload["home_longitude"] = serde_json::json!(lng);
-                    }
-                    let body = with_partner(payload, &partner_id());
-                    saving.set(true);
-                    spawn(async move {
-                        match crate::leads_api::create_lead(&token, body).await {
-                            Ok(saved) => {
-                                tone.set("ok");
-                                notice
-                                    .set(
-                                        if saved.assignment_note.is_empty() {
-                                            "Lead captured.".to_owned()
-                                        } else {
-                                            saved.assignment_note
-                                        },
-                                    );
-                                first.set(String::new());
-                                middle.set(String::new());
-                                last.set(String::new());
-                                email.set(String::new());
-                                phone.set(String::new());
-                                address.set(String::new());
-                                pin.set(None);
-                                inquiry.set(String::new());
-                                inquiry_other.set(String::new());
-                                destination.set(String::new());
-                                force.set(false);
-                                partner_id.set(String::new());
-                                partner_label.set(String::new());
-                                on_saved.call(());
-                            }
-                            Err(error) => {
-                                if error.status == 409 {
-                                    force.set(true);
-                                    tone.set("warn");
-                                } else {
-                                    tone.set("error");
+                    first.set(String::new());
+                    middle.set(String::new());
+                    last.set(String::new());
+                    birthday.set(String::new());
+                    email.set(String::new());
+                    phone.set(String::new());
+                    facebook.set(String::new());
+                    instagram.set(String::new());
+                    tiktok.set(String::new());
+                    linkedin.set(String::new());
+                    street.set(String::new());
+                    barangay.set(String::new());
+                    city.set(String::new());
+                    province.set(String::new());
+                    postal_code.set(String::new());
+                    address_country.set(String::new());
+                    inquiry.set(String::new());
+                    inquiry_other.set(String::new());
+                    work_field.set(String::new());
+                    destination.set(String::new());
+                    force.set(false);
+                    partner_id.set(String::new());
+                    sources.set(vec!["Website".to_owned()]);
+                    step_error.set(String::new());
+                    step.set(0);
+                    on_saved.call(());
+                }
+                Err(error) => {
+                    tone.set("error");
+                    let title = "Could not capture lead";
+                    notice.set(error.message.clone());
+                    push_wizard_toast(
+                        toasts,
+                        toast_seq,
+                        title,
+                        error.message,
+                        String::new(),
+                    );
+                }
+            }
+            saving.set(false);
+        });
+    };
+
+    let track_style = format!("--wizard-step: {current}");
+
+    rsx! {
+        div { class: "card wizard-card",
+            div { class: "wizard-head",
+                h3 { class: "card-title", "Capture" }
+                span { class: "wizard-count", "Step {current + 1} of {WIZARD_STEPS.len()}" }
+            }
+            ol { class: "wizard-steps", "aria-label": "Capture steps",
+                for (index , label) in WIZARD_STEPS.iter().enumerate() {
+                    li {
+                        key: "{index}",
+                        class: if index == current { "wizard-step is-current" } else if index < current { "wizard-step is-done" } else { "wizard-step" },
+                        button {
+                            r#type: "button",
+                            class: "wizard-step-btn",
+                            disabled: index >= current,
+                            "aria-current": if index == current { "step" } else { "false" },
+                            onclick: move |_| {
+                                if index < step() {
+                                    step_error.set(String::new());
+                                    step.set(index);
                                 }
-                                notice.set(error.message);
+                            },
+                            span { class: "wizard-step-dot",
+                                if index < current {
+                                    crate::components::icons::Icon {
+                                        svg: crate::components::icons::CHECK,
+                                        size: 14,
+                                    }
+                                } else {
+                                    "{index + 1}"
+                                }
+                            }
+                            span { class: "wizard-step-label", "{label}" }
+                        }
+                    }
+                }
+            }
+            div { class: "wizard-progress", "aria-hidden": "true",
+                div {
+                    class: "wizard-progress-bar",
+                    style: "width: {((current + 1) * 100) / WIZARD_STEPS.len()}%",
+                }
+            }
+            h4 { class: "wizard-title", "{WIZARD_STEPS[current]}" }
+
+            form {
+                class: "wizard-form",
+                novalidate: true,
+                onsubmit: move |event: FormEvent| {
+                    event.prevent_default();
+                    if step() < last_step {
+                        go_next();
+                    } else {
+                        submit();
+                    }
+                },
+                div { class: "wizard-viewport",
+                    div { class: "wizard-track", style: "{track_style}",
+                        section {
+                            class: if current == 0 { "wizard-panel is-active" } else { "wizard-panel" },
+                            style: "--wizard-index: 0",
+                            "aria-hidden": if current == 0 { "false" } else { "true" },
+                            inert: if current != 0 { Some(true) } else { None },
+                            div { class: "wizard-grid",
+                                TextField {
+                                    label: "First name".to_owned(),
+                                    value: first(),
+                                    on_input: move |v: String| {
+                                        step_error.set(String::new());
+                                        first.set(v);
+                                    },
+                                }
+                                TextField {
+                                    label: "Middle name (optional)".to_owned(),
+                                    value: middle(),
+                                    on_input: move |v: String| middle.set(v),
+                                }
+                                TextField {
+                                    label: "Last name".to_owned(),
+                                    value: last(),
+                                    on_input: move |v: String| {
+                                        step_error.set(String::new());
+                                        last.set(v);
+                                    },
+                                }
+                                TextField {
+                                    label: "Birthday (optional)".to_owned(),
+                                    value: birthday(),
+                                    input_type: "date".to_owned(),
+                                    on_input: move |v: String| birthday.set(v),
+                                }
                             }
                         }
-                        saving.set(false);
-                    });
-                },
-                if saving() {
-                    "Saving..."
-                } else {
-                    "Capture lead"
+                        section {
+                            class: if current == 1 { "wizard-panel is-active" } else { "wizard-panel" },
+                            style: "--wizard-index: 1",
+                            "aria-hidden": if current == 1 { "false" } else { "true" },
+                            inert: if current != 1 { Some(true) } else { None },
+                            div { class: "wizard-grid",
+                                TextField {
+                                    label: "Email".to_owned(),
+                                    value: email(),
+                                    input_type: "email".to_owned(),
+                                    placeholder: "name@example.com".to_owned(),
+                                    on_input: move |v: String| {
+                                        force.set(false);
+                                        step_error.set(String::new());
+                                        email.set(v);
+                                    },
+                                }
+                                TextField {
+                                    label: "Phone (with country code)".to_owned(),
+                                    value: phone(),
+                                    input_type: "tel".to_owned(),
+                                    placeholder: "+63 917 123 4567".to_owned(),
+                                    on_input: move |v: String| {
+                                        force.set(false);
+                                        step_error.set(String::new());
+                                        phone.set(v);
+                                    },
+                                }
+                            }
+                            p { class: "wizard-group-label", "Social media (optional)" }
+                            div { class: "wizard-grid",
+                                TextField {
+                                    label: "Facebook".to_owned(),
+                                    value: facebook(),
+                                    placeholder: "Profile link or name".to_owned(),
+                                    on_input: move |v: String| facebook.set(v),
+                                }
+                                TextField {
+                                    label: "Instagram".to_owned(),
+                                    value: instagram(),
+                                    placeholder: "@handle or link".to_owned(),
+                                    on_input: move |v: String| instagram.set(v),
+                                }
+                                TextField {
+                                    label: "TikTok".to_owned(),
+                                    value: tiktok(),
+                                    placeholder: "@handle or link".to_owned(),
+                                    on_input: move |v: String| tiktok.set(v),
+                                }
+                                TextField {
+                                    label: "LinkedIn".to_owned(),
+                                    value: linkedin(),
+                                    placeholder: "Profile link or name".to_owned(),
+                                    on_input: move |v: String| linkedin.set(v),
+                                }
+                            }
+                        }
+                        section {
+                            class: if current == 2 { "wizard-panel is-active" } else { "wizard-panel" },
+                            style: "--wizard-index: 2",
+                            "aria-hidden": if current == 2 { "false" } else { "true" },
+                            inert: if current != 2 { Some(true) } else { None },
+                            div { class: "wizard-grid",
+                                div { class: "portal-span-2",
+                                    TextField {
+                                        label: "Street address".to_owned(),
+                                        value: street(),
+                                        placeholder: "House no., street name".to_owned(),
+                                        on_input: move |v: String| {
+                                            step_error.set(String::new());
+                                            street.set(v);
+                                        },
+                                    }
+                                }
+                                TextField {
+                                    label: "Barangay / Apt, unit (optional)".to_owned(),
+                                    value: barangay(),
+                                    placeholder: "Barangay, building, unit".to_owned(),
+                                    on_input: move |v: String| {
+                                        step_error.set(String::new());
+                                        barangay.set(v);
+                                    },
+                                }
+                                TextField {
+                                    label: "City / Municipality".to_owned(),
+                                    value: city(),
+                                    placeholder: "e.g. Cebu City".to_owned(),
+                                    on_input: move |v: String| {
+                                        step_error.set(String::new());
+                                        city.set(v);
+                                    },
+                                }
+                                TextField {
+                                    label: "Province / State / Region".to_owned(),
+                                    value: province(),
+                                    placeholder: "e.g. Cebu".to_owned(),
+                                    on_input: move |v: String| {
+                                        step_error.set(String::new());
+                                        province.set(v);
+                                    },
+                                }
+                                TextField {
+                                    label: "ZIP / Postal code".to_owned(),
+                                    value: postal_code(),
+                                    placeholder: "e.g. 6000".to_owned(),
+                                    on_input: move |v: String| {
+                                        step_error.set(String::new());
+                                        postal_code.set(v);
+                                    },
+                                }
+                                div { class: "portal-span-2",
+                                    TextField {
+                                        label: "Country".to_owned(),
+                                        value: address_country(),
+                                        placeholder: "e.g. Philippines".to_owned(),
+                                        on_input: move |v: String| {
+                                            step_error.set(String::new());
+                                            address_country.set(v);
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                        section {
+                            class: if current == 3 { "wizard-panel is-active" } else { "wizard-panel" },
+                            style: "--wizard-index: 3",
+                            "aria-hidden": if current == 3 { "false" } else { "true" },
+                            inert: if current != 3 { Some(true) } else { None },
+                            fieldset { class: "wizard-choices",
+                                legend { class: "wizard-group-label", "What are you inquiring about?" }
+                                for (value , label) in inquiry_choices {
+                                    label {
+                                        key: "{value}",
+                                        class: if inquiry_now == value { "wizard-choice is-selected" } else { "wizard-choice" },
+                                        input {
+                                            r#type: "radio",
+                                            name: "wizard-inquiry",
+                                            value: "{value}",
+                                            checked: inquiry_now == value,
+                                            onchange: move |_| {
+                                                let v = value.to_owned();
+                                                step_error.set(String::new());
+                                                inquiry.set(v.clone());
+                                                partner_id.set(String::new());
+                                                if v != "other" {
+                                                    inquiry_other.set(String::new());
+                                                }
+                                                if v != "owp" && v != "eeprofile" {
+                                                    work_field.set(String::new());
+                                                }
+                                                // Drop a destination that is not offered for the new inquiry type.
+                                                let chosen = destination.peek().clone();
+                                                let allowed = countries
+                                                    .peek()
+                                                    .iter()
+                                                    .any(|country: &crate::leads_api::CountryOption| {
+                                                        country.id == chosen
+                                                            && country.is_destination
+                                                            && (v != "student" || country.student_available)
+                                                    });
+                                                if !allowed {
+                                                    destination.set(String::new());
+                                                }
+                                            },
+                                        }
+                                        span { "{label}" }
+                                    }
+                                }
+                            }
+                            if !inquiry_now.is_empty() {
+                                div { class: "wizard-grid",
+                                    SelectField {
+                                        label: "Destination country".to_owned(),
+                                        value: destination_now.clone(),
+                                        options: destination_options,
+                                        on_input: move |v: String| {
+                                            step_error.set(String::new());
+                                            destination.set(v.clone());
+                                            // Drop a selected partner that belongs to a different country.
+                                            let selected_partner = partner_id.peek().clone();
+                                            if !selected_partner.is_empty() && !v.is_empty() {
+                                                let matches_country = if inquiry.peek().as_str() == "student" {
+                                                    schools
+                                                        .peek()
+                                                        .iter()
+                                                        .any(|p: &crate::leads_api::PartnerOption| {
+                                                            p.id == selected_partner && p.country_id == v
+                                                        })
+                                                }
+                                                else {
+                                                    companies
+                                                        .peek()
+                                                        .iter()
+                                                        .any(|p: &crate::leads_api::PartnerOption| {
+                                                            p.id == selected_partner && p.country_id == v
+                                                        })
+                                                };
+                                                if !matches_country {
+                                                    partner_id.set(String::new());
+                                                }
+                                            }
+                                        },
+                                    }
+                                    if inquiry_now == "student" {
+                                        SelectField {
+                                            label: "Partner school".to_owned(),
+                                            value: partner_id(),
+                                            options: school_options,
+                                            on_input: move |v: String| {
+                                                step_error.set(String::new());
+                                                partner_id.set(v);
+                                            },
+                                        }
+                                    } else if inquiry_now == "owp" {
+                                        SelectField {
+                                            label: "Partner employer / work (optional)".to_owned(),
+                                            value: partner_id(),
+                                            options: company_options,
+                                            on_input: move |v: String| {
+                                                step_error.set(String::new());
+                                                partner_id.set(v);
+                                            },
+                                        }
+                                        div { class: "portal-span-2",
+                                            TextField {
+                                                label: "Work / occupation (optional)".to_owned(),
+                                                value: work_field(),
+                                                placeholder: "e.g. Nurse, Welder, IT Specialist".to_owned(),
+                                                on_input: move |v: String| {
+                                                    step_error.set(String::new());
+                                                    work_field.set(v);
+                                                },
+                                            }
+                                        }
+                                    } else if inquiry_now == "eeprofile" {
+                                        TextField {
+                                            label: "Occupation / skill field (optional)".to_owned(),
+                                            value: work_field(),
+                                            placeholder: "e.g. Software Engineer, Nurse, Cook".to_owned(),
+                                            on_input: move |v: String| {
+                                                step_error.set(String::new());
+                                                work_field.set(v);
+                                            },
+                                        }
+                                    } else if inquiry_now == "other" {
+                                        TextField {
+                                            label: "Please specify".to_owned(),
+                                            value: inquiry_other(),
+                                            placeholder: "Describe the inquiry".to_owned(),
+                                            on_input: move |v: String| {
+                                                step_error.set(String::new());
+                                                inquiry_other.set(v);
+                                            },
+                                        }
+                                    }
+                                }
+                            }
+                            if student {
+                                p { class: "page-sub",
+                                    "Student inquiries only list countries with partner schools."
+                                }
+                            }
+                        }
+                        section {
+                            class: if current == 4 { "wizard-panel is-active" } else { "wizard-panel" },
+                            style: "--wizard-index: 4",
+                            "aria-hidden": if current == 4 { "false" } else { "true" },
+                            inert: if current != 4 { Some(true) } else { None },
+                            fieldset { class: "wizard-choices",
+                                legend { class: "wizard-group-label", "Select all that apply" }
+                                for (value , label) in WEBFORM_SOURCES {
+                                    {
+                                        let is_checked = sources_now.iter().any(|item: &String| item == value);
+                                        rsx! {
+                                            label {
+                                                key: "{value}",
+                                                class: if is_checked { "wizard-choice is-selected" } else { "wizard-choice" },
+                                                input {
+                                                    r#type: "checkbox",
+                                                    name: "wizard-source",
+                                                    value: "{value}",
+                                                    checked: is_checked,
+                                                    onchange: move |_| {
+                                                        step_error.set(String::new());
+                                                        let mut next = sources.peek().clone();
+                                                        if let Some(pos) = next.iter().position(|item: &String| item == value) {
+                                                            next.remove(pos);
+                                                        } else {
+                                                            next.push(value.to_owned());
+                                                        }
+                                                        sources.set(next);
+                                                    },
+                                                }
+                                                span { "{label}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !step_error().is_empty() {
+                    p {
+                        class: "portal-notice portal-notice-error wizard-error",
+                        role: "alert",
+                        "{step_error}"
+                    }
+                }
+
+                div { class: "wizard-actions",
+                    if current > 0 {
+                        SecondaryButton { onclick: move |_| go_back(),
+                            crate::components::icons::Icon {
+                                svg: crate::components::icons::CHEVRON_LEFT,
+                                size: 16,
+                            }
+                            "Back"
+                        }
+                    } else {
+                        span {}
+                    }
+                    if current < last_step {
+                        PrimaryButton { kind: "submit",
+                            "Next"
+                            crate::components::icons::Icon {
+                                svg: crate::components::icons::CHEVRON_RIGHT,
+                                size: 16,
+                            }
+                        }
+                    } else {
+                        PrimaryButton { kind: "submit", disabled: saving(),
+                            if saving() {
+                                "Saving..."
+                            } else {
+                                "Capture lead"
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/// Pushes a temporary floating notification toast and clears it after 6 seconds.
+fn push_wizard_toast(
+    mut toasts: Signal<Vec<crate::live::LiveToast>>,
+    mut seq: Signal<u64>,
+    title: &str,
+    body: String,
+    link: String,
+) {
+    let next_id = seq.peek().wrapping_add(1);
+    seq.set(next_id);
+    let toast_id = format!("webform-toast-{next_id}");
+    let toast = crate::live::LiveToast {
+        id: toast_id.clone(),
+        title: title.to_owned(),
+        body,
+        link,
+    };
+    toasts.with_mut(|rows: &mut Vec<crate::live::LiveToast>| {
+        rows.insert(0, toast);
+    });
+    spawn(async move {
+        gloo_timers::future::TimeoutFuture::new(6_000).await;
+        toasts.with_mut(|rows: &mut Vec<crate::live::LiveToast>| {
+            rows.retain(|row: &crate::live::LiveToast| row.id != toast_id);
+        });
+    });
+}
+
+/// Joins non-empty billing-style address parts into one `home_address` string.
+fn format_home_address(
+    street: &str,
+    barangay: &str,
+    city: &str,
+    province: &str,
+    postal_code: &str,
+    country: &str,
+) -> String {
+    [street, barangay, city, province, postal_code, country]
+        .into_iter()
+        .map(str::trim)
+        .filter(|part: &&str| !part.is_empty())
+        .collect::<Vec<&str>>()
+        .join(", ")
+}
+
+/// Builds `(id, label)` dropdown options for partner schools or companies,
+/// narrowed to the selected destination country when one is picked.
+fn partner_select_options(
+    partners: &[crate::leads_api::PartnerOption],
+    destination_country_id: &str,
+    placeholder: &str,
+) -> Vec<(String, String)> {
+    let mut options = vec![(String::new(), placeholder.to_owned())];
+    options.extend(
+        partners
+            .iter()
+            .filter(|partner: &&crate::leads_api::PartnerOption| {
+                destination_country_id.is_empty() || partner.country_id == destination_country_id
+            })
+            .map(|partner: &crate::leads_api::PartnerOption| {
+                let label = if partner.city.is_empty() {
+                    partner.name.clone()
+                } else {
+                    format!("{} ({})", partner.name, partner.city)
+                };
+                (partner.id.clone(), label)
+            }),
+    );
+    options
+}
+
+/// Dial codes from the loaded countries masterlist.
+fn wizard_dial_codes(countries: &Signal<Vec<crate::leads_api::CountryOption>>) -> Vec<String> {
+    countries
+        .read()
+        .iter()
+        .map(|country| country.dial_code.clone())
+        .filter(|code| !code.is_empty())
+        .collect()
 }
 
 /// Keeps a leading `+` and the digits, dropping spaces, dashes and brackets.
@@ -2120,9 +2593,9 @@ fn phone_has_country_code(phone: &str, dial_codes: &[String]) -> bool {
     // When the country list could not be loaded, only the format is checked here;
     // the backend still checks the country code.
     dial_codes.is_empty()
-        || dial_codes.iter().any(|code| {
-            phone.starts_with(code.as_str()) && phone.len() > code.len()
-        })
+        || dial_codes
+            .iter()
+            .any(|code| phone.starts_with(code.as_str()) && phone.len() > code.len())
 }
 
 /// One `@`, something before it, and a dotted domain after it.

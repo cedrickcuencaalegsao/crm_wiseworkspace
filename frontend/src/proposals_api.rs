@@ -147,3 +147,59 @@ fn unreachable_failure() -> ApiFailure {
         message: "Can't reach the server. Please try again.".to_owned(),
     }
 }
+/// Proposal shown on the lead profile (the lead's proposal).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LeadProposal {
+    pub id: String,
+    pub proposal_no: String,
+    #[serde(default)]
+    pub lead_id: String,
+    #[serde(default)]
+    pub client_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub template: String,
+    pub status: String,
+    pub currency: String,
+    /// Amount in minor units.
+    pub price: i64,
+    #[serde(default)]
+    pub discount_pct: u32,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub approvals_needed: u8,
+    #[serde(default)]
+    pub approvals_done: i64,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// Proposal linked to a lead, or none when the lead has no proposal yet.
+pub async fn get_lead_proposal(
+    token: &str,
+    lead_id: &str,
+) -> Result<Option<LeadProposal>, ApiFailure> {
+    read_json(
+        reqwest::Method::GET,
+        token,
+        &format!("/api/leads/{lead_id}/proposal"),
+        None,
+    )
+    .await
+}
+
+/// Creates or updates the lead's proposal. `submit: true` sends it for internal approval.
+pub async fn save_lead_proposal(
+    token: &str,
+    lead_id: &str,
+    body: serde_json::Value,
+) -> Result<LeadProposal, ApiFailure> {
+    read_json(
+        reqwest::Method::PUT,
+        token,
+        &format!("/api/leads/{lead_id}/proposal"),
+        Some(body),
+    )
+    .await
+}

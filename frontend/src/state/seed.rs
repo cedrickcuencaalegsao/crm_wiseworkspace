@@ -602,7 +602,7 @@ pub fn seed() -> Workspace {
     );
     fill_master(
         "stages",
-        &["New", "Contacted", "Qualified", "Intake", "Visa"],
+        &["New", "Contacted", "Under Internal Review", "Intake", "Visa"],
         &mut master,
     );
     fill_master(

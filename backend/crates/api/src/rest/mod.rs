@@ -1,14 +1,15 @@
 mod audit;
 mod auth;
 mod calendar;
+mod countries;
 mod events;
 mod invoices;
 mod leads;
+mod maintenance;
 mod partners;
 mod payments;
 mod proposals;
 mod system;
-mod maintenance;
 
 pub use maintenance::maintenance_gate;
 
@@ -33,6 +34,7 @@ pub fn router() -> Router<Arc<ApiState>> {
             .nest("/leads", leads::routes())
             .nest("/marketing-events", events::routes())
             .nest("/partners", partners::routes())
+            .nest("/countries", countries::routes())
             .nest("/clients", leads::client_routes())
             .nest("/proposals", proposals::routes())
             .nest("/invoices", invoices::routes())

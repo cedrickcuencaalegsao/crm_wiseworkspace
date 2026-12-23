@@ -97,7 +97,7 @@ async fn list(
                ) AS end_at,
                e.owner_id::text AS officer,
                COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS officer_name,
-               COALESCE(st.name, initcap(l.status)) AS stage,
+               COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
                (l.status = 'converted') AS converted,
                l.id::text AS lead_id
         FROM calendar_events e

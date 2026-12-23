@@ -12,7 +12,7 @@ use crate::ApiState;
 
 use super::leads::{
     after_create, authorize, calendar_day, draft_from_create, insert_lead, invalid,
-    reject_duplicates, unexpected, CreateLead, ErrorBody, LeadBody, WriteError,
+    unexpected, CreateLead, ErrorBody, LeadBody, WriteError,
 };
 
 pub(super) fn routes() -> Router<Arc<ApiState>> {
@@ -203,16 +203,6 @@ async fn register(
         ..Default::default()
     };
     let draft = draft_from_create(&state.db, &caller, &draft_body).await?;
-    if !draft_body.confirm_duplicate {
-        reject_duplicates(
-            &state.db,
-            &caller.branch_id,
-            &draft.email,
-            draft.phone.as_deref(),
-            None,
-        )
-        .await?;
-    }
     let ip = super::audit::client_ip(
         headers
             .get("x-forwarded-for")

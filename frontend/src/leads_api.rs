@@ -81,7 +81,7 @@ pub struct KanbanFilter {
     pub chip: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[allow(dead_code)]
 pub struct LeadRecord {
     pub id: String,
@@ -129,6 +129,8 @@ pub struct LeadRecord {
     pub events: Vec<LeadEvent>,
     #[serde(default)]
     pub engagements: Vec<LeadEngagement>,
+    #[serde(default)]
+    pub stage_changes: Vec<LeadStageChange>,
     /// Present on create. Names the officer, or says nobody was available.
     #[serde(default)]
     pub assignment_note: String,
@@ -136,6 +138,14 @@ pub struct LeadRecord {
     pub partner_name: String,
     #[serde(default)]
     pub partner_kind: String,
+    #[serde(default)]
+    pub partner_institution_id: String,
+    #[serde(default)]
+    pub nationality_country_id: String,
+    #[serde(default)]
+    pub residence_country_id: String,
+    #[serde(default)]
+    pub home_address: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -146,6 +156,8 @@ pub struct PartnerOption {
     pub name: String,
     #[serde(default)]
     pub city: String,
+    #[serde(default)]
+    pub country_id: String,
 }
 
 pub async fn fetch_partners(
@@ -199,14 +211,14 @@ fn urlencoding_piece(value: &str) -> String {
     out
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct LeadComment {
     pub author: String,
     pub body: String,
     pub created_at: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct LeadAssignment {
     pub from_name: String,
     pub to_name: String,
@@ -215,7 +227,7 @@ pub struct LeadAssignment {
     pub assigned_at: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct LeadSchedule {
     pub officer: String,
     pub starts_at: String,
@@ -225,7 +237,7 @@ pub struct LeadSchedule {
     pub notes: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct LeadEngagement {
     pub id: String,
     pub kind: String,
@@ -234,7 +246,21 @@ pub struct LeadEngagement {
     pub occurred_at: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct LeadStageChange {
+    pub id: String,
+    #[serde(default)]
+    pub from_stage: String,
+    #[serde(default)]
+    pub to_stage: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub changed_by: String,
+    pub changed_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ClientRecord {
     #[allow(dead_code)]
     pub id: String,
@@ -270,7 +296,7 @@ pub struct ConvertedLead {
     pub client_no: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct LeadEvent {
     pub name: String,
     pub registered_at: String,
@@ -818,7 +844,7 @@ pub fn manila_today() -> String {
 pub fn stage_tone(stage: &str) -> &'static str {
     match stage.to_ascii_lowercase().as_str() {
         "contacted" => "purple",
-        "qualified" => "orange",
+        "qualified" | "under internal review" => "orange",
         "converted" => "teal",
         "lost" => "red",
         _ => "blue",

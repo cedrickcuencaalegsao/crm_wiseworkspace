@@ -60,3 +60,6 @@ pub const FILE_SPREADSHEET: &str = include_str!("../../../assets/icons/file-spre
 pub const PERSON_WALKING: &str = include_str!("../../../assets/icons/person-walking.svg");
 pub const LOCATE_FIXED: &str = include_str!("../../../assets/icons/locate-fixed.svg");
 pub const MAP_PIN: &str = include_str!("../../../assets/icons/map-pin.svg");
+pub const CHECK: &str = include_str!("../../../assets/icons/check.svg");
+pub const CHEVRON_LEFT: &str = include_str!("../../../assets/icons/chevron-left.svg");
+pub const CHEVRON_RIGHT: &str = include_str!("../../../assets/icons/chevron-right.svg");

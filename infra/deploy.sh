@@ -3,6 +3,7 @@
 # Usage:
 #   ./infra/deploy.sh              # standard cached build + zero-broken-page swap
 #   NO_CACHE=1 ./infra/deploy.sh   # full --no-cache rebuild while keeping nginx on 503 maintenance
+#   APP_ONLY=1 NO_CACHE=1 ./infra/deploy.sh  # rebuild only app images (requires 'make init' first)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,6 +52,22 @@ detect_tunnel_profile() {
     echo "named"
   else
     echo "quick"
+  fi
+}
+
+log_tunnel_url() {
+  local tunnel_profile="$1"
+  local url=""
+  if [ "${tunnel_profile}" = "named" ]; then
+    log "Public tunnel: Cloudflare named tunnel (check your configured hostname)."
+    return 0
+  fi
+
+  url="$(compose --profile quick logs tunnel-quick 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1 || true)"
+  if [ -n "${url}" ]; then
+    log "Public tunnel: ${url}"
+  else
+    log "Public tunnel: not running or URL not ready yet (run 'make tunnel-url' to check)."
   fi
 }
 
@@ -107,11 +124,15 @@ main() {
   local tunnel_profile
   tunnel_profile="$(detect_tunnel_profile)"
 
-  log "Starting safe deployment (tunnel profile: ${tunnel_profile}, no_cache: ${NO_CACHE:-0})"
+  log "Starting safe deployment (tunnel profile: ${tunnel_profile}, no_cache: ${NO_CACHE:-0}, app_only: ${APP_ONLY:-0})"
   log "Config: ${CONFIG_FILE}"
 
   # Ensure independent nginx is running without rebuilding or recreating it.
   if [ -z "$(compose ps -q nginx 2>/dev/null || true)" ]; then
+    if [ "${APP_ONLY:-0}" = "1" ]; then
+      log "ERROR: nginx is not running. Run 'make init' first."
+      exit 1
+    fi
     log "Nginx is not running yet; starting independent nginx container..."
     compose up -d --no-build nginx
   else
@@ -148,15 +169,24 @@ main() {
   fi
 
   # 4. Ensure database and cache are up (without touching nginx).
-  compose up -d --wait postgres redis
-
-  # 5. Build new application images (Axum API + Dioxus web).
-  if [ "${NO_CACHE:-0}" = "1" ]; then
-    log "Building new Docker images for api1, api2, and web (--no-cache)..."
-    compose build --no-cache api1 api2 web
+  if [ "${APP_ONLY:-0}" = "1" ]; then
+    for svc in postgres redis; do
+      if [ -z "$(compose ps -q --status running "${svc}" 2>/dev/null || true)" ]; then
+        log "ERROR: ${svc} is not running. Run 'make init' first."
+        exit 1
+      fi
+    done
   else
-    log "Building new Docker images for api1, api2, and web..."
-    compose build api1 api2 web
+    compose up -d --wait postgres redis
+  fi
+
+  # 5. Build new application images (api1 and api2 share crm-api:dev, so build api1 once + web).
+  if [ "${NO_CACHE:-0}" = "1" ]; then
+    log "Building new Docker images for api and web (--no-cache)..."
+    compose build --no-cache api1 web
+  else
+    log "Building new Docker images for api and web..."
+    compose build api1 web
   fi
 
   # 6. Replace ONLY the application containers (--no-deps keeps nginx untouched).
@@ -178,8 +208,10 @@ main() {
   compose exec -T web wget -qO- http://127.0.0.1:8080/health | grep -qx "ok"
   compose exec -T web wget -qO- http://127.0.0.1:8080/ | grep -qi "<!doctype html>"
 
-  # Ensure tunnel is up if configured (does not restart nginx).
-  compose --profile "${tunnel_profile}" up -d --no-deps --no-recreate
+  # Ensure tunnel is up if configured (does not restart nginx; skipped on APP_ONLY rebuilds).
+  if [ "${APP_ONLY:-0}" != "1" ]; then
+    compose --profile "${tunnel_profile}" up -d --no-deps --no-recreate
+  fi
 
   # 9. Disable maintenance mode ONLY after every check passes.
   log "All checks passed. Disabling maintenance mode..."
@@ -202,6 +234,7 @@ main() {
   fi
 
   log "Deployment succeeded! Public web=${live_web_code}, api=${live_api_code}. Nginx was not restarted."
+  log_tunnel_url "${tunnel_profile}"
 }
 
 main "$@"
