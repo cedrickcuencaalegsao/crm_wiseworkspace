@@ -2,6 +2,8 @@
 //! Also watches for deploy/maintenance signals and sends open tabs to the
 //! real Nginx maintenance page (maintenance.html).
 
+use std::cell::RefCell;
+
 use dioxus::prelude::*;
 use futures::channel::{mpsc, oneshot};
 use futures::future::{select, Either};
@@ -12,7 +14,8 @@ use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    Headers, MessageEvent, ReadableStreamDefaultReader, Request, RequestInit, Response, WebSocket,
+    BroadcastChannel, Headers, MessageEvent, ReadableStreamDefaultReader, Request, RequestInit,
+    Response, Storage, WebSocket,
 };
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -54,7 +57,22 @@ pub fn use_toasts() -> Signal<Vec<LiveToast>> {
     use_context()
 }
 
-/// Holds the SSE and notification socket open until `generation` changes.
+/// A live notification waiting in the stacked popup. Kept apart from
+/// `toasts`, which also carries local form feedback.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LivePopup {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+/// Holds the notification socket open until `generation` changes.
+/// The live event stream is shared by every tab in this browser, so opening
+/// more tabs on http://localhost:8080 does not use up the browser's 6
+/// HTTP/1.1 connections. The notification socket is a WebSocket and does not
+/// count against that limit, so each signed-in tab keeps its own.
 pub async fn run(
     token: String,
     mine: u64,
@@ -68,6 +86,16 @@ pub async fn run(
     spawn(async move {
         socket_loop(token_for_socket, mine, generation_for_socket, notes, toasts).await;
     });
+    if ensure_shared() {
+        register_signed(token, mine, generation, refresh);
+        loop {
+            if *generation.peek() != mine {
+                unregister_signed(mine);
+                return;
+            }
+            TimeoutFuture::new(500).await;
+        }
+    }
     event_loop(token, mine, generation, refresh).await;
 }
 
@@ -359,6 +387,502 @@ pub async fn mark_read(token: &str, id: &str) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
+// One live event stream per browser, shared across tabs on plain HTTP :8080.
+// Chromium allows 6 HTTP/1.1 connections per origin, shared by all tabs.
+// A leader tab holds the single SSE connection and forwards events through
+// BroadcastChannel. Followers never open /api/events or /api/events/public.
+// ---------------------------------------------------------------------------
+
+const LIVE_CHANNEL: &str = "wise.live";
+const LEADER_KEY: &str = "wise.live.leader";
+const PEER_STALE_MS: f64 = 3_500.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StreamMode {
+    None,
+    Public,
+    Signed,
+}
+
+struct Peer {
+    id: String,
+    token: Option<String>,
+    seen: f64,
+}
+
+struct SignedTab {
+    token: String,
+    mine: u64,
+    generation: Signal<u64>,
+    refresh: Signal<u32>,
+}
+
+struct SharedLive {
+    tab_id: String,
+    started: bool,
+    available: bool,
+    channel: Option<BroadcastChannel>,
+    _on_message: Option<Closure<dyn FnMut(MessageEvent)>>,
+    leader: bool,
+    peers: Vec<Peer>,
+    signed: Option<SignedTab>,
+    epoch: u64,
+    mode: StreamMode,
+    stream_token: Option<String>,
+}
+
+impl SharedLive {
+    fn new() -> Self {
+        Self {
+            tab_id: String::new(),
+            started: false,
+            available: false,
+            channel: None,
+            _on_message: None,
+            leader: false,
+            peers: Vec::new(),
+            signed: None,
+            epoch: 0,
+            mode: StreamMode::None,
+            stream_token: None,
+        }
+    }
+}
+
+thread_local! {
+    static SHARED: RefCell<SharedLive> = RefCell::new(SharedLive::new());
+}
+
+fn new_tab_id() -> String {
+    format!(
+        "{:x}-{:x}",
+        (js_sys::Math::random() * 1_000_000_000_000_000.0) as u64,
+        js_sys::Date::now() as u64
+    )
+}
+
+fn local_store() -> Option<Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+fn read_lease() -> Option<(String, f64)> {
+    let raw = local_store()?.get_item(LEADER_KEY).ok().flatten()?;
+    let value = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
+    let id = value.get("id")?.as_str()?.to_owned();
+    let at = value.get("at")?.as_f64()?;
+    Some((id, at))
+}
+
+fn write_lease(id: &str, at: f64) {
+    let Some(store) = local_store() else {
+        return;
+    };
+    let body = serde_json::json!({ "id": id, "at": at }).to_string();
+    let _ = store.set_item(LEADER_KEY, &body);
+}
+
+fn clear_lease_if_mine(id: &str) {
+    let Some(store) = local_store() else {
+        return;
+    };
+    if read_lease().is_some_and(|(owner, _)| owner == id) {
+        let _ = store.remove_item(LEADER_KEY);
+    }
+}
+
+fn post_bus(value: serde_json::Value) {
+    SHARED.with(|shared| {
+        if let Some(channel) = shared.borrow().channel.as_ref() {
+            let _ = channel.post_message(&JsValue::from_str(&value.to_string()));
+        }
+    });
+}
+
+fn ensure_shared() -> bool {
+    let already = SHARED.with(|shared| shared.borrow().started);
+    if already {
+        return SHARED.with(|shared| shared.borrow().available);
+    }
+    // Leader election needs localStorage. Without it, keep the old per-tab streams.
+    if local_store().is_none() {
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            shared.started = true;
+            shared.available = false;
+        });
+        return false;
+    }
+    let Ok(channel) = BroadcastChannel::new(LIVE_CHANNEL) else {
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            shared.started = true;
+            shared.available = false;
+        });
+        return false;
+    };
+    let on_message = Closure::wrap(Box::new(move |event: MessageEvent| {
+        if let Some(text) = event.data().as_string() {
+            on_bus_message(&text);
+        }
+    }) as Box<dyn FnMut(MessageEvent)>);
+    channel.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.tab_id = new_tab_id();
+        shared.started = true;
+        shared.available = true;
+        shared.channel = Some(channel);
+        shared._on_message = Some(on_message);
+    });
+    listen_pagehide();
+    spawn(coordinator());
+    true
+}
+
+fn listen_pagehide() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let callback = Closure::wrap(Box::new(move || {
+        leave_tab();
+    }) as Box<dyn FnMut()>);
+    let _ = window.add_event_listener_with_callback("pagehide", callback.as_ref().unchecked_ref());
+    callback.forget();
+}
+
+fn leave_tab() {
+    let (id, leader) = SHARED.with(|shared| {
+        let shared = shared.borrow();
+        (shared.tab_id.clone(), shared.leader)
+    });
+    if leader {
+        clear_lease_if_mine(&id);
+    }
+    post_bus(serde_json::json!({ "k": "bye", "id": id }));
+}
+
+fn register_signed(token: String, mine: u64, generation: Signal<u64>, refresh: Signal<u32>) {
+    SHARED.with(|shared| {
+        shared.borrow_mut().signed = Some(SignedTab {
+            token,
+            mine,
+            generation,
+            refresh,
+        });
+    });
+    announce();
+}
+
+fn unregister_signed(mine: u64) {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        if shared
+            .signed
+            .as_ref()
+            .is_some_and(|signed| signed.mine == mine)
+        {
+            shared.signed = None;
+        }
+    });
+    announce();
+}
+
+fn own_token() -> Option<String> {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        let signed = shared.signed.as_ref()?;
+        if *signed.generation.peek() != signed.mine {
+            return None;
+        }
+        Some(signed.token.clone())
+    })
+}
+
+fn announce() {
+    let (id, token) = SHARED.with(|shared| {
+        let shared = shared.borrow();
+        (shared.tab_id.clone(), own_token())
+    });
+    post_bus(serde_json::json!({ "k": "here", "id": id, "token": token }));
+}
+
+fn on_bus_message(text: &str) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return;
+    };
+    let kind = value.get("k").and_then(|item| item.as_str()).unwrap_or("");
+    let id = value
+        .get("id")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .to_owned();
+    match kind {
+        "here" => {
+            if id.is_empty() {
+                return;
+            }
+            let token = value
+                .get("token")
+                .and_then(|item| item.as_str())
+                .filter(|token| !token.is_empty())
+                .map(str::to_owned);
+            let now = js_sys::Date::now();
+            SHARED.with(|shared| {
+                let mut shared = shared.borrow_mut();
+                if let Some(peer) = shared.peers.iter_mut().find(|peer| peer.id == id) {
+                    peer.token = token;
+                    peer.seen = now;
+                } else {
+                    shared.peers.push(Peer {
+                        id,
+                        token,
+                        seen: now,
+                    });
+                }
+            });
+        }
+        "bye" => {
+            SHARED.with(|shared| {
+                shared.borrow_mut().peers.retain(|peer| peer.id != id);
+            });
+        }
+        "sse" => {
+            let event = value
+                .get("event")
+                .and_then(|item| item.as_str())
+                .unwrap_or("");
+            let data = value
+                .get("data")
+                .and_then(|item| item.as_str())
+                .unwrap_or("");
+            handle_sse_locally(event, data);
+        }
+        "ask" => announce(),
+        _ => {}
+    }
+}
+
+fn handle_sse_locally(event: &str, data: &str) {
+    if event != "refresh" {
+        return;
+    }
+    if resource_is_leads(data) {
+        SHARED.with(|shared| {
+            let shared = shared.borrow();
+            let Some(signed) = shared.signed.as_ref() else {
+                return;
+            };
+            if *signed.generation.peek() != signed.mine {
+                return;
+            }
+            let mut refresh = signed.refresh;
+            refresh.with_mut(|tick| *tick = tick.saturating_add(1));
+        });
+    }
+    match deploy_signal(data) {
+        Some(DeploySignal::Maintenance) => {
+            spawn(async move {
+                check_maintenance().await;
+            });
+        }
+        Some(DeploySignal::Updated) => {
+            spawn(async move {
+                reload_if_live().await;
+            });
+        }
+        None => {}
+    }
+}
+
+fn deliver_sse(event: &str, data: &str) {
+    handle_sse_locally(event, data);
+    post_bus(serde_json::json!({ "k": "sse", "event": event, "data": data }));
+}
+
+fn chosen_token() -> Option<String> {
+    if let Some(token) = own_token() {
+        return Some(token);
+    }
+    SHARED.with(|shared| {
+        shared
+            .borrow()
+            .peers
+            .iter()
+            .find_map(|peer| peer.token.clone())
+    })
+}
+
+fn elect(now: f64) {
+    let id = SHARED.with(|shared| shared.borrow().tab_id.clone());
+    let claim = match read_lease() {
+        None => true,
+        Some((owner, _)) if owner == id => true,
+        Some((_, at)) if now - at > PEER_STALE_MS => true,
+        Some(_) => false,
+    };
+    if claim {
+        write_lease(&id, now);
+    }
+    let leader = read_lease().is_some_and(|(owner, _)| owner == id);
+    SHARED.with(|shared| shared.borrow_mut().leader = leader);
+}
+
+fn stream_should_stop(epoch: u64) -> bool {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        !shared.leader || shared.epoch != epoch
+    })
+}
+
+async fn coordinator() {
+    post_bus(serde_json::json!({ "k": "ask" }));
+    loop {
+        let now = js_sys::Date::now();
+        SHARED.with(|shared| {
+            shared
+                .borrow_mut()
+                .peers
+                .retain(|peer| now - peer.seen <= PEER_STALE_MS);
+        });
+        elect(now);
+        let leader = SHARED.with(|shared| shared.borrow().leader);
+        let token = if leader { chosen_token() } else { None };
+        let desired = if !leader {
+            StreamMode::None
+        } else if token.is_some() {
+            StreamMode::Signed
+        } else {
+            StreamMode::Public
+        };
+        let restart = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            shared.mode != desired || shared.stream_token != token
+        });
+        if restart {
+            let epoch = SHARED.with(|shared| {
+                let mut shared = shared.borrow_mut();
+                shared.epoch = shared.epoch.saturating_add(1);
+                shared.mode = desired;
+                shared.stream_token = token.clone();
+                shared.epoch
+            });
+            if desired != StreamMode::None {
+                spawn(leader_stream(epoch, desired, token));
+            }
+        }
+        announce();
+        TimeoutFuture::new(1_000).await;
+    }
+}
+
+async fn leader_stream(epoch: u64, mode: StreamMode, token: Option<String>) {
+    let mut delay = 1_000u32;
+    let mut failures = 0u32;
+    loop {
+        if stream_should_stop(epoch) {
+            return;
+        }
+        let stayed = match mode {
+            StreamMode::Public => read_public_shared(epoch).await,
+            StreamMode::Signed => read_signed_shared(epoch, token.as_deref().unwrap_or("")).await,
+            StreamMode::None => return,
+        };
+        if stream_should_stop(epoch) {
+            return;
+        }
+        if stayed {
+            delay = 1_000;
+            failures = 0;
+        } else {
+            failures = failures.saturating_add(1);
+            delay = (delay.saturating_mul(2)).min(15_000);
+        }
+        if failures >= 2 {
+            check_maintenance().await;
+        }
+        TimeoutFuture::new(delay).await;
+    }
+}
+
+async fn read_signed_shared(epoch: u64, token: &str) -> bool {
+    let Some(reader) = open_event_stream(token).await else {
+        return false;
+    };
+    check_maintenance().await;
+    pump_sse(&reader, epoch, true).await
+}
+
+async fn read_public_shared(epoch: u64) -> bool {
+    let Some(response) = fetch_status("/api/events/public").await else {
+        return false;
+    };
+    if !response.ok() {
+        if response.status() == 503 {
+            check_maintenance().await;
+        }
+        return false;
+    }
+    let Some(body) = response.body() else {
+        return false;
+    };
+    let Ok(reader) = ReadableStreamDefaultReader::new(&body) else {
+        return false;
+    };
+    check_maintenance().await;
+    pump_sse(&reader, epoch, false).await
+}
+
+/// Reads one SSE body. Keeps a single pending read while the stop check ticks,
+/// so an idle stream is not restarted every second.
+async fn pump_sse(reader: &ReadableStreamDefaultReader, epoch: u64, signed: bool) -> bool {
+    let mut buf = String::new();
+    loop {
+        if stream_should_stop(epoch) {
+            let _ = JsFuture::from(reader.cancel()).await;
+            return false;
+        }
+        let read = JsFuture::from(reader.read());
+        futures::pin_mut!(read);
+        let chunk = loop {
+            let tick = TimeoutFuture::new(500);
+            futures::pin_mut!(tick);
+            match select(read.as_mut(), tick).await {
+                Either::Left((chunk, _)) => break chunk,
+                Either::Right(_) => {
+                    if stream_should_stop(epoch) {
+                        let _ = JsFuture::from(reader.cancel()).await;
+                        return false;
+                    }
+                }
+            }
+        };
+        let Ok(chunk) = chunk else {
+            return false;
+        };
+        let done = js_sys::Reflect::get(&chunk, &JsValue::from_str("done"))
+            .ok()
+            .and_then(|value| value.as_bool())
+            .unwrap_or(true);
+        if done {
+            return true;
+        }
+        let Some(value) = js_sys::Reflect::get(&chunk, &JsValue::from_str("value")).ok() else {
+            return false;
+        };
+        let bytes = js_sys::Uint8Array::new(&value);
+        let mut raw = vec![0u8; bytes.length() as usize];
+        bytes.copy_to(&mut raw[..]);
+        buf.push_str(&String::from_utf8_lossy(&raw));
+        for (event, data) in take_events(&mut buf) {
+            if !signed && event != "refresh" {
+                continue;
+            }
+            deliver_sse(&event, &data);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Deploy / maintenance watch (every tab: login, portal, and signed-in staff)
 // ---------------------------------------------------------------------------
 
@@ -513,9 +1037,15 @@ async fn reload_if_live() {
 }
 
 /// Keeps the public deploy stream open for the whole life of the tab.
+/// When tabs can talk to each other, only the leader tab opens the stream.
 pub async fn watch_deploy() {
     // Catch maintenance that started before this tab loaded.
     check_maintenance().await;
+    if ensure_shared() {
+        loop {
+            TimeoutFuture::new(60_000).await;
+        }
+    }
     let mut delay = 1_000u32;
     let mut failures = 0u32;
     loop {
@@ -600,7 +1130,6 @@ pub fn DeployMaintenanceWatch() -> Element {
     });
     rsx! {}
 }
-
 
 /// How a toast should look: "success", "error", "warning" or "info".
 ///

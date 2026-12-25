@@ -16,13 +16,14 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url docker-clean docker-clean-all clean
+.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url docker-clean docker-clean-all clean
 
 help:
 	@echo "make init                - server setup: link config.toml, generate passwords, initialize and run infra/deploy.sh"
 	@echo "make deploy              - safe deploy via infra/deploy.sh (keeps nginx up with 503 maintenance page)"
 	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web) --no-cache; run make init first"
 	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web); run make init first"
+	@echo "make docker-rebuild-infra - apply nginx/compose changes (recreates nginx, no app build)"
 	@echo "make run                 - raw rebuild changed images and start, with tunnel (bypasses maintenance deploy)"
 	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
@@ -76,7 +77,7 @@ init:
 	chmod 600 "$$cfg"; \
 	echo "config.toml -> $$cfg"
 	@$(MAKE) --no-print-directory check-config
-	@mkdir -p infra/nginx/certs infra/nginx/maintenance infra/logs
+	@mkdir -p infra/nginx/maintenance infra/logs
 	@chmod +x infra/deploy.sh
 	@$(COMPOSE) up -d --wait postgres redis
 	@$(COMPOSE) up -d --no-build nginx
@@ -164,6 +165,14 @@ docker-rebuild:
 docker-rebuild-app:
 	@APP_ONLY=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
 	@echo "Running at http://localhost:8080"
+
+# Apply infra changes (nginx.conf, compose) without rebuilding the app images.
+docker-rebuild-infra: check-config
+	@echo "[infra] testing the Nginx config"
+	$(COMPOSE) run --rm --no-deps nginx nginx -t
+	$(COMPOSE) up -d --wait postgres redis
+	$(COMPOSE) up -d --wait --no-deps --force-recreate nginx
+	@curl -fsS http://127.0.0.1:8080/nginx-health >/dev/null && echo "[infra] HTTP OK:  http://localhost:8080"
 
 run: check-config
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \
