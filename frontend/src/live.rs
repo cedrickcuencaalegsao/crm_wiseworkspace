@@ -57,17 +57,6 @@ pub fn use_toasts() -> Signal<Vec<LiveToast>> {
     use_context()
 }
 
-/// A live notification waiting in the stacked popup. Kept apart from
-/// `toasts`, which also carries local form feedback.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LivePopup {
-    pub id: String,
-    pub kind: String,
-    pub title: String,
-    pub body: String,
-    pub created_at: String,
-}
-
 /// Holds the notification socket open until `generation` changes.
 /// The live event stream is shared by every tab in this browser, so opening
 /// more tabs on http://localhost:8080 does not use up the browser's 6
