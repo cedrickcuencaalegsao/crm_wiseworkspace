@@ -247,8 +247,13 @@ async fn update(
         "succeeded" | "refunded" | "partially_refunded"
     );
     if settled {
-        if body.amount_minor.is_some_and(|amount| amount != current.amount_minor)
-            || body.status.as_ref().is_some_and(|status| status.trim() != current.status)
+        if body
+            .amount_minor
+            .is_some_and(|amount| amount != current.amount_minor)
+            || body
+                .status
+                .as_ref()
+                .is_some_and(|status| status.trim() != current.status)
         {
             return Err(invalid(
                 "A collected payment keeps its amount and status. Record a refund to reverse it."
@@ -359,16 +364,15 @@ async fn remove(
             "A collected payment is reversed with a refund, not deleted.".into(),
         ));
     }
-    let refunded: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM refunds WHERE payment_id = $1::uuid)",
-    )
-    .bind(&id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "payment refund check failed");
-        unexpected()
-    })?;
+    let refunded: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refunds WHERE payment_id = $1::uuid)")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "payment refund check failed");
+                unexpected()
+            })?;
     if refunded {
         return Err(invalid("This payment has a refund.".into()));
     }
@@ -449,9 +453,7 @@ async fn refund(
     })?;
     let remaining = current.amount_minor.saturating_sub(already);
     if body.amount_minor > remaining {
-        return Err(invalid(
-            "Refund cannot exceed the amount paid.".into(),
-        ));
+        return Err(invalid("Refund cannot exceed the amount paid.".into()));
     }
     sqlx::query(
         r#"
@@ -664,12 +666,14 @@ async fn lock_open_invoice(
     .bind(branch_id)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(row.map(|(status, client_id, proposal_id, currency)| OpenInvoice {
-        status,
-        client_id,
-        proposal_id,
-        currency,
-    }))
+    Ok(
+        row.map(|(status, client_id, proposal_id, currency)| OpenInvoice {
+            status,
+            client_id,
+            proposal_id,
+            currency,
+        }),
+    )
 }
 
 struct LockedPayment {
@@ -802,9 +806,9 @@ fn patch_status(
         "failed" => Err(invalid(
             "Only a Stripe attempt can be recorded as failed.".into(),
         )),
-        "refunded" | "partially_refunded" => Err(invalid(
-            "Record a refund to reverse a payment.".into(),
-        )),
+        "refunded" | "partially_refunded" => {
+            Err(invalid("Record a refund to reverse a payment.".into()))
+        }
         _ => Err(invalid("Unknown payment status.".into())),
     }
 }
@@ -829,7 +833,9 @@ fn optional_text(
     Ok(Some(value.to_owned()))
 }
 
-fn optional_timestamp(value: Option<&str>) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+fn optional_timestamp(
+    value: Option<&str>,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
     let Some(value) = value else {
         return Ok(None);
     };

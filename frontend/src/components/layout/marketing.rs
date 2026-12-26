@@ -69,12 +69,12 @@ pub(super) fn owns_route(route: &Route) -> bool {
     matches!(
         route,
         Route::MarketingDashboard {}
-        | Route::MarketingLeads {}
-        | Route::MarketingLead { .. }
-        | Route::MarketingEvents {}
-        | Route::MarketingEvent { .. }
-        | Route::MarketingFsw {}
-        | Route::MarketingForms {}
-        | Route::MarketingWalkIn {}
+            | Route::MarketingLeads {}
+            | Route::MarketingLead { .. }
+            | Route::MarketingEvents {}
+            | Route::MarketingEvent { .. }
+            | Route::MarketingFsw {}
+            | Route::MarketingForms {}
+            | Route::MarketingWalkIn {}
     )
 }

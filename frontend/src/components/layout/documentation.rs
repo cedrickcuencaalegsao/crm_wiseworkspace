@@ -77,10 +77,10 @@ pub(super) fn owns_route(route: &Route) -> bool {
     matches!(
         route,
         Route::DocumentationDashboard {}
-        | Route::DocumentationClients {}
-        | Route::DocumentationClient { .. }
-        | Route::DocumentationDocuments {}
-        | Route::DocumentationStages {}
-        | Route::DocumentationReminders {}
+            | Route::DocumentationClients {}
+            | Route::DocumentationClient { .. }
+            | Route::DocumentationDocuments {}
+            | Route::DocumentationStages {}
+            | Route::DocumentationReminders {}
     )
 }

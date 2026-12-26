@@ -2,9 +2,9 @@ mod config;
 #[path = "db_events.rs"]
 mod db_events;
 
-use std::{env, net::SocketAddr, sync::Arc};
 use redis::aio::ConnectionManager;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use std::{env, net::SocketAddr, sync::Arc};
 use tracing::{error, info};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 

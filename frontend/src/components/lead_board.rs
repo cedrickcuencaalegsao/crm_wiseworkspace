@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::access::use_access;
+use crate::components::icons::{self, Icon};
 use crate::hooks::use_auth::use_auth;
 use crate::leads_api::{self, BoardLead};
 use crate::state::LEAD_STAGES;
@@ -34,16 +35,30 @@ fn move_lead_stage(
     stage: String,
     on_error: EventHandler<String>,
 ) {
-    if stage.eq_ignore_ascii_case("converted") {
-        on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
-        return;
-    }
     spawn(async move {
-        match leads_api::patch_lead(&token, &id, serde_json::json!({ "stage": stage })).await {
+        let result = if stage.eq_ignore_ascii_case("converted") {
+            leads_api::convert_lead(&token, &id).await.map(|_| ())
+        } else {
+            leads_api::patch_lead(&token, &id, serde_json::json!({ "stage": stage }))
+                .await
+                .map(|_| ())
+        };
+        match result {
             Ok(_) => counts.bump(),
             Err(error) => on_error.call(error.message),
         }
     });
+}
+
+fn stage_icon(stage: &str) -> &'static str {
+    match stage.to_ascii_lowercase().as_str() {
+        "new" => icons::PENCIL,
+        "contacted" => icons::PHONE,
+        "under internal review" | "qualified" => icons::FILE_TEXT,
+        "converted" => icons::USER,
+        "lost" => icons::UNLINK,
+        _ => icons::FILE_TEXT,
+    }
 }
 
 fn average_score(cards: &[BoardLead]) -> Option<i32> {
@@ -56,13 +71,34 @@ fn average_score(cards: &[BoardLead]) -> Option<i32> {
 
 fn short_date(value: &str) -> String {
     let value = value.trim();
-    if value.len() >= 10 && value.as_bytes().get(4) == Some(&b'-') {
-        value[..10].to_owned()
-    } else if value.is_empty() {
-        "No date".to_owned()
-    } else {
-        value.to_owned()
+    if value.is_empty() {
+        return "No date".to_owned();
     }
+    let date_part = value.get(..10).unwrap_or(value);
+    let mut parts = date_part.split('-');
+    if let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    {
+        let month_name = match month {
+            "01" => Some("Jan"),
+            "02" => Some("Feb"),
+            "03" => Some("Mar"),
+            "04" => Some("Apr"),
+            "05" => Some("May"),
+            "06" => Some("Jun"),
+            "07" => Some("Jul"),
+            "08" => Some("Aug"),
+            "09" => Some("Sep"),
+            "10" => Some("Oct"),
+            "11" => Some("Nov"),
+            "12" => Some("Dec"),
+            _ => None,
+        };
+        if let (Some(m), Ok(d)) = (month_name, day.parse::<u32>()) {
+            return format!("{m} {d}, {year}");
+        }
+    }
+    value.to_owned()
 }
 
 fn initials(name: &str) -> String {
@@ -79,7 +115,7 @@ fn initials(name: &str) -> String {
     }
 }
 
-/// Drag-and-drop lead columns. A drop or the stage menu patches the lead.
+/// Drag-and-drop lead columns. A drop or the stage buttons patch the lead.
 /// `on_add`, when set, shows an add button at the bottom of every column.
 /// `add_label` overrides the default "+ Add lead" text.
 #[component]
@@ -262,11 +298,7 @@ pub fn LeadBoard(
                                     {
                                         let lead_id = lead.id.clone();
                                         let card_locked = locked_ids.iter().any(|row| row == &lead_id);
-                                        let card_stages: Vec<String> = stages
-                                            .iter()
-                                            .filter(|stage| { **stage != "Converted" || lead.stage == "Converted" })
-                                            .cloned()
-                                            .collect();
+                                        let card_stages: Vec<String> = stages.clone();
                                         rsx! {
                                             LeadCard {
                                                 key: "{lead_id}",
@@ -284,10 +316,6 @@ pub fn LeadBoard(
                                                     let current = lead.stage.clone();
                                                     move |next: String| {
                                                         if next == current {
-                                                            return;
-                                                        }
-                                                        if next.eq_ignore_ascii_case("converted") {
-                                                            on_error.call(leads_api::CONVERT_ON_LEAD.to_owned());
                                                             return;
                                                         }
                                                         let Some(token) = auth.session().map(|session| session.access_token) else {
@@ -342,27 +370,29 @@ fn LeadCard(
     };
     let when = short_date(&lead.created_on);
     let rating_score = lead.score.clamp(0, 100);
+    let rating_tone = interest_tone(rating_score);
     let rating_label = interest_level(rating_score);
-    let rating_class = format!(
-        "lead-chip lead-card-rating lead-card-rating-{}",
-        interest_tone(rating_score)
-    );
+    let rating_class = format!("lead-chip lead-card-rating lead-card-rating-{rating_tone}");
     let rating_title = if rating_score > 0 {
         format!("Interest rating: {rating_score}%")
     } else {
         "Interest rating: not rated yet".to_owned()
     };
     let fsw = lead.is_fsw;
-    let captured = if lead.created_by_name.trim().is_empty() {
-        "—".to_owned()
+    let owner_name = lead.created_by_name.trim().to_owned();
+    let officer_name = lead.assignee_name.trim().to_owned();
+    let officer_mark = if officer_name.is_empty() {
+        "?".to_owned()
     } else {
-        lead.created_by_name.clone()
+        initials(&officer_name)
     };
-    let assigned = if lead.assignee_name.trim().is_empty() {
-        "Unassigned".to_owned()
+    let officer_tip = if officer_name.is_empty() {
+        "Case officer: Unassigned".to_owned()
     } else {
-        lead.assignee_name.clone()
+        format!("Case officer: {officer_name}")
     };
+    let owner_mark = initials(&owner_name);
+    let owner_tip = format!("Owner: {owner_name}");
 
     rsx! {
         article {
@@ -373,7 +403,7 @@ fn LeadCard(
             onpointerdown: move |_: PointerEvent| dragged.set(false),
             onclick: {
                 let id = id.clone();
-                move |_| {
+                move |_: MouseEvent| {
                     if *dragged.peek() {
                         dragged.set(false);
                         return;
@@ -407,6 +437,14 @@ fn LeadCard(
                 }
             },
             ondragend: move |_: DragEvent| on_drag_end.call(()),
+            div { class: "lead-card-head",
+                div { class: "lead-card-chips",
+                    if fsw {
+                        span { class: "lead-chip lead-card-fsw", "FSW" }
+                    }
+                }
+                time { class: "lead-card-date", "{when}" }
+            }
             div { class: "lead-card-top",
                 span { class: "lead-card-avatar", "aria-hidden": "true", "{mark}" }
                 div { class: "lead-card-id",
@@ -414,29 +452,98 @@ fn LeadCard(
                     p { class: "lead-card-interest", "{interest}" }
                 }
             }
-            div { class: "lead-card-chips",
+            div { class: "lead-card-status-row",
+                div { class: "lead-card-profiles",
+                    if !owner_name.is_empty() {
+                        span {
+                            class: "lead-card-profile avatar avatar-purple",
+                            title: "{owner_tip}",
+                            "data-tooltip": "{owner_tip}",
+                            aria_label: "{owner_tip}",
+                            "{owner_mark}"
+                        }
+                    }
+                    span {
+                        class: "lead-card-profile avatar avatar-blue",
+                        title: "{officer_tip}",
+                        "data-tooltip": "{officer_tip}",
+                        aria_label: "{officer_tip}",
+                        "{officer_mark}"
+                    }
+                }
                 span { class: "{rating_class}", title: "{rating_title}", "{rating_label}" }
-                span { class: "lead-chip", "{when}" }
             }
-            p { class: "lead-card-meta", "Captured by: {captured}" }
-            p { class: "lead-card-meta", "Assigned to: {assigned}" }
-            if fsw {
-                p { class: "lead-card-note", "FSW" }
-            }
-            select {
-                class: "lead-card-stage",
-                aria_label: "Move {name}",
-                value: "{lead.stage}",
-                disabled: locked,
-                onclick: move |event: MouseEvent| event.stop_propagation(),
-                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
-                onchange: move |event: FormEvent| on_stage.call(event.value()),
-                for option in stages {
-                    option {
-                        key: "{id}-{option}",
-                        value: "{option}",
-                        selected: option == lead.stage,
-                        "{option}"
+            if !locked {
+                div { class: "lead-card-actions",
+                    div { class: "lead-card-move-group",
+                        for stage in stages.iter().filter(|stage| !stage.eq_ignore_ascii_case("lost")) {
+                            {
+                                let target = stage.clone();
+                                let is_current = target.eq_ignore_ascii_case(&lead.stage);
+                                let btn_class = if is_current {
+                                    "lead-card-icon-btn is-active"
+                                } else {
+                                    "lead-card-icon-btn"
+                                };
+                                let tooltip = if is_current {
+                                    format!("Current stage: {target}")
+                                } else {
+                                    format!("Move to {target}")
+                                };
+                                let icon_svg = stage_icon(&target);
+                                rsx! {
+                                    button {
+                                        key: "{target}",
+                                        r#type: "button",
+                                        class: "{btn_class}",
+                                        disabled: is_current,
+                                        title: "{tooltip}",
+                                        aria_label: "Move {name} to {target}",
+                                        "aria-pressed": if is_current { "true" } else { "false" },
+                                        onclick: move |event: MouseEvent| {
+                                            event.stop_propagation();
+                                            if !is_current {
+                                                on_stage.call(target.clone());
+                                            }
+                                        },
+                                        onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                                        Icon { svg: icon_svg, size: 14 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(lost_target) = stages
+                        .iter()
+                        .find(|stage| stage.eq_ignore_ascii_case("lost"))
+                        .cloned()
+                    {
+                        {
+                            let is_lost = lost_target.eq_ignore_ascii_case(&lead.stage);
+                            let lost_class = if is_lost {
+                                "lead-card-icon-btn is-danger is-active"
+                            } else {
+                                "lead-card-icon-btn is-danger"
+                            };
+                            rsx! {
+                                button {
+                                    r#type: "button",
+                                    class: "{lost_class}",
+                                    disabled: is_lost,
+                                    title: if is_lost { "Current stage: Lost" } else { "Mark as Lost" },
+                                    aria_label: "Mark {name} as Lost",
+                                    "aria-pressed": if is_lost { "true" } else { "false" },
+                                    onclick: move |event: MouseEvent| {
+                                        event.stop_propagation();
+                                        if !is_lost {
+                                            on_stage.call(lost_target.clone());
+                                        }
+                                    },
+                                    onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                                    Icon { svg: icons::UNLINK, size: 14 }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -447,7 +554,10 @@ fn LeadCard(
 /// Placeholder cards shown inside a kanban column while its leads are loading.
 /// `detailed` matches the taller lead cards used by Marketing and Sales Leads.
 #[component]
-pub fn KanbanSkeletonCards(#[props(default = 3)] cards: usize, #[props(default)] detailed: bool) -> Element {
+pub fn KanbanSkeletonCards(
+    #[props(default = 3)] cards: usize,
+    #[props(default)] detailed: bool,
+) -> Element {
     rsx! {
         for index in 0..cards {
             div {
@@ -455,6 +565,10 @@ pub fn KanbanSkeletonCards(#[props(default = 3)] cards: usize, #[props(default)]
                 class: if detailed { "kanban-card lead-card kanban-skeleton-card" } else { "kanban-card kanban-skeleton-card" },
                 "aria-hidden": "true",
                 if detailed {
+                    div { class: "lead-card-head",
+                        span { class: "kanban-skeleton kanban-skeleton-chip" }
+                        span { class: "kanban-skeleton kanban-skeleton-line is-short" }
+                    }
                     div { class: "lead-card-top",
                         span { class: "kanban-skeleton kanban-skeleton-avatar" }
                         div { class: "lead-card-id",
@@ -462,16 +576,11 @@ pub fn KanbanSkeletonCards(#[props(default = 3)] cards: usize, #[props(default)]
                             span { class: "kanban-skeleton kanban-skeleton-line is-short" }
                         }
                     }
-                    div { class: "lead-card-chips",
-                        span { class: "kanban-skeleton kanban-skeleton-chip" }
-                        span { class: "kanban-skeleton kanban-skeleton-chip" }
-                    }
                     span { class: "kanban-skeleton kanban-skeleton-line" }
                     span { class: "kanban-skeleton kanban-skeleton-line is-short" }
                 } else {
                     span { class: "kanban-skeleton kanban-skeleton-line is-title" }
                 }
-                span { class: "kanban-skeleton kanban-skeleton-select" }
             }
         }
     }

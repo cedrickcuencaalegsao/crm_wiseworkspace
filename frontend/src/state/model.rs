@@ -14,7 +14,13 @@ pub const SCHEDULES: &[&str] = &[
     "Fri 10:00",
 ];
 pub const CURRENCIES: &[&str] = &["PHP", "CAD", "EUR", "USD", "SGD"];
-pub const LEAD_STAGES: &[&str] = &["New", "Contacted", "Under Internal Review", "Converted", "Lost"];
+pub const LEAD_STAGES: &[&str] = &[
+    "New",
+    "Contacted",
+    "Under Internal Review",
+    "Converted",
+    "Lost",
+];
 pub const CLIENT_STAGES: &[&str] = &[
     "Intake",
     "Document collection",

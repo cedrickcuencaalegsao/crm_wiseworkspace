@@ -1264,6 +1264,7 @@ pub fn SalesLead(id: String) -> Element {
     let mut remote = use_signal(|| None::<crate::leads_api::LeadRecord>);
     let mut missing = use_signal(|| false);
     let mut saving = use_signal(|| false);
+    let mut confirm_delete = use_signal(|| false);
     let mut schedule = use_signal(String::new);
     let mut officer = use_signal(String::new);
     let mut next_officer = use_signal(String::new);
@@ -1661,35 +1662,51 @@ pub fn SalesLead(id: String) -> Element {
                     }
                 }
                 div { class: "lw-topbar-actions",
-                    SecondaryButton {
-                        class: "lw-btn lw-btn-danger".to_owned(),
-                        disabled: saving() || locked,
-                        onclick: move |_| {
-                            if saving() || locked {
-                                return;
-                            }
-                            let Some(token) = auth.session().map(|session| session.access_token) else {
-                                tone.set("error");
-                                notice.set("Sign in to continue.".to_owned());
-                                return;
-                            };
-                            let id = record_id();
-                            saving.set(true);
-                            spawn(async move {
-                                match crate::leads_api::delete_lead(&token, &id).await {
-                                    Ok(()) => {
-                                        counts.bump();
-                                        nav.push(Route::SalesLeads {});
-                                    }
-                                    Err(error) => {
-                                        tone.set("error");
-                                        notice.set(error.message);
-                                        saving.set(false);
-                                    }
+                    if confirm_delete() {
+                        span { class: "lw-card-sub", role: "alert", "Delete this lead? This cannot be undone." }
+                        SecondaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving(),
+                            onclick: move |_: MouseEvent| confirm_delete.set(false),
+                            "Keep lead"
+                        }
+                        SecondaryButton {
+                            class: "lw-btn lw-btn-danger".to_owned(),
+                            disabled: saving() || locked,
+                            onclick: move |_: MouseEvent| {
+                                if saving() || locked {
+                                    return;
                                 }
-                            });
-                        },
-                        "Delete lead"
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    tone.set("error");
+                                    notice.set("Sign in to continue.".to_owned());
+                                    return;
+                                };
+                                let id = record_id();
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::leads_api::delete_lead(&token, &id).await {
+                                        Ok(()) => {
+                                            counts.bump();
+                                            nav.push(Route::SalesLeads {});
+                                        }
+                                        Err(error) => {
+                                            tone.set("error");
+                                            notice.set(error.message);
+                                            saving.set(false);
+                                        }
+                                    }
+                                });
+                            },
+                            "Delete lead"
+                        }
+                    } else {
+                        SecondaryButton {
+                            class: "lw-btn lw-btn-danger".to_owned(),
+                            disabled: saving() || locked,
+                            onclick: move |_: MouseEvent| confirm_delete.set(true),
+                            "Delete lead"
+                        }
                     }
                     if !converted && !locked && stage_label.eq_ignore_ascii_case("new") {
                         SecondaryButton {

@@ -717,6 +717,7 @@ pub fn MarketingLead(id: String) -> Element {
     let mut reason = use_signal(String::new);
     let mut next_officer = use_signal(String::new);
     let mut notice = use_signal(String::new);
+    let mut confirm_delete = use_signal(|| false);
     let mut tone = use_signal(|| "ok");
     let mut force = use_signal(|| false);
     let record_id = use_signal(|| id.clone());
@@ -871,35 +872,50 @@ pub fn MarketingLead(id: String) -> Element {
                         }
                     }
                 }
-                SecondaryButton {
-                    disabled: saving() || locked,
-                    onclick: move |_| {
-                        if saving() || locked {
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let id = record_id();
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::delete_lead(&token, &id).await {
-                                Ok(()) => {
-                                    counts.bump();
-                                    nav.push(Route::MarketingLeads {});
-                                }
-                                Err(error) => {
-                                    tone.set("error");
-                                    notice.set(error.message);
-                                    saving.set(false);
-                                }
+                if confirm_delete() {
+                    span { class: "page-sub", role: "alert", "Delete this lead? This cannot be undone." }
+                    SecondaryButton {
+                        disabled: saving(),
+                        onclick: move |_: MouseEvent| confirm_delete.set(false),
+                        "Keep lead"
+                    }
+                    SecondaryButton {
+                        disabled: saving() || locked,
+                        onclick: move |_: MouseEvent| {
+                            if saving() || locked {
+                                return;
                             }
-                        });
-                    },
-                    "Delete lead"
+                            let Some(token) = auth.session().map(|session| session.access_token) else {
+                                tone.set("error");
+                                notice.set("Sign in to continue.".to_owned());
+                                return;
+                            };
+                            let id = record_id();
+                            saving.set(true);
+                            spawn(async move {
+                                match crate::leads_api::delete_lead(&token, &id).await {
+                                    Ok(()) => {
+                                        counts.bump();
+                                        nav.push(Route::MarketingLeads {});
+                                    }
+                                    Err(error) => {
+                                        tone.set("error");
+                                        notice.set(error.message);
+                                        saving.set(false);
+                                    }
+                                }
+                            });
+                        },
+                        "Delete lead"
+                    }
+                } else {
+                    SecondaryButton {
+                        disabled: saving() || locked,
+                        onclick: move |_: MouseEvent| confirm_delete.set(true),
+                        "Delete lead"
+                    }
                 }
+
             }
             if locked {
                 p { class: "page-sub", "This converted lead is read-only." }

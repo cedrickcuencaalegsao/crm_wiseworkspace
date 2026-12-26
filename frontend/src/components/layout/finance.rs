@@ -86,11 +86,11 @@ pub(super) fn owns_route(route: &Route) -> bool {
     matches!(
         route,
         Route::FinanceDashboard {}
-        | Route::FinanceClients {}
-        | Route::FinancePayments {}
-        | Route::FinanceContracts {}
-        | Route::FinanceInvoices {}
-        | Route::FinanceRenewals {}
-        | Route::FinanceReports {}
+            | Route::FinanceClients {}
+            | Route::FinancePayments {}
+            | Route::FinanceContracts {}
+            | Route::FinanceInvoices {}
+            | Route::FinanceRenewals {}
+            | Route::FinanceReports {}
     )
 }

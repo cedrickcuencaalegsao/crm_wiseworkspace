@@ -745,7 +745,6 @@ pub fn ForgetPassword() -> Element {
                 }
                 Ok(r) => owly.error(format!("Request failed ({}).", r.status())),
                 Err(_) => owly.error("Can't reach the server. Please try again."),
-
             }
 
             loading.set(false);

@@ -63,3 +63,6 @@ pub const MAP_PIN: &str = include_str!("../../../assets/icons/map-pin.svg");
 pub const CHECK: &str = include_str!("../../../assets/icons/check.svg");
 pub const CHEVRON_LEFT: &str = include_str!("../../../assets/icons/chevron-left.svg");
 pub const CHEVRON_RIGHT: &str = include_str!("../../../assets/icons/chevron-right.svg");
+pub const PENCIL: &str = include_str!("../../../assets/icons/pencil.svg");
+pub const PHONE: &str = include_str!("../../../assets/icons/phone.svg");
+pub const UNLINK: &str = include_str!("../../../assets/icons/unlink.svg");

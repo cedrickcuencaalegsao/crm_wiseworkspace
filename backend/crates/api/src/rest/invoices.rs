@@ -212,11 +212,7 @@ async fn create(
         None => "draft",
         Some(value) => match requested_status(value)? {
             "draft" | "issued" => requested_status(value)?,
-            "void" => {
-                return Err(invalid(
-                    "A new invoice starts as draft or issued.".into(),
-                ))
-            }
+            "void" => return Err(invalid("A new invoice starts as draft or issued.".into())),
             _ => return Err(invalid("Unknown invoice status.".into())),
         },
     };
@@ -329,16 +325,15 @@ async fn remove(
             "Only a draft or void invoice can be deleted.".into(),
         ));
     }
-    let linked: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM payments WHERE invoice_id = $1::uuid)",
-    )
-    .bind(&id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "invoice payment check failed");
-        unexpected()
-    })?;
+    let linked: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM payments WHERE invoice_id = $1::uuid)")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "invoice payment check failed");
+                unexpected()
+            })?;
     if linked {
         return Err(invalid("This invoice has payments.".into()));
     }
@@ -1064,17 +1059,16 @@ async fn client_in_branch<'e, E>(
 where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
-    let found: Option<(i32,)> = sqlx::query_as(
-        "SELECT 1 FROM clients WHERE id = $1::uuid AND branch_id = $2::uuid",
-    )
-    .bind(client_id)
-    .bind(branch_id)
-    .fetch_optional(executor)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "invoice client lookup failed");
-        unexpected()
-    })?;
+    let found: Option<(i32,)> =
+        sqlx::query_as("SELECT 1 FROM clients WHERE id = $1::uuid AND branch_id = $2::uuid")
+            .bind(client_id)
+            .bind(branch_id)
+            .fetch_optional(executor)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "invoice client lookup failed");
+                unexpected()
+            })?;
     found
         .map(|_| ())
         .ok_or_else(|| invalid("Unknown client.".into()))
@@ -1117,17 +1111,16 @@ async fn contract_for_client<'e, E>(
 where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
-    let found: Option<(i32,)> = sqlx::query_as(
-        "SELECT 1 FROM contracts WHERE id = $1::uuid AND client_id = $2::uuid",
-    )
-    .bind(contract_id)
-    .bind(client_id)
-    .fetch_optional(executor)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "invoice contract lookup failed");
-        unexpected()
-    })?;
+    let found: Option<(i32,)> =
+        sqlx::query_as("SELECT 1 FROM contracts WHERE id = $1::uuid AND client_id = $2::uuid")
+            .bind(contract_id)
+            .bind(client_id)
+            .fetch_optional(executor)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "invoice contract lookup failed");
+                unexpected()
+            })?;
     found
         .map(|_| ())
         .ok_or_else(|| invalid("Unknown contract for this client.".into()))

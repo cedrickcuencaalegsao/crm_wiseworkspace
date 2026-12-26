@@ -73,6 +73,10 @@ pub fn CheckField(label: String, checked: bool, on_change: EventHandler<bool>) -
 #[component]
 pub fn Notice(tone: &'static str, text: String) -> Element {
     rsx! {
-        p { class: "portal-notice portal-notice-{tone}", "{text}" }
+        p {
+            class: "portal-notice portal-notice-{tone}",
+            role: if tone == "error" { "alert" } else { "status" },
+            "{text}"
+        }
     }
 }

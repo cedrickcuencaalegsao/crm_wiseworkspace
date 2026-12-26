@@ -146,7 +146,10 @@ pub fn log_migration_plan(
             latest(applied)
         ));
     }
-    for row in applied.iter().filter(|row: &&AppliedMigration| !row.success) {
+    for row in applied
+        .iter()
+        .filter(|row: &&AppliedMigration| !row.success)
+    {
         log(&format!(
             "WARNING: migration {:04} is recorded as failed; it must be fixed before migrating",
             row.version
@@ -380,7 +383,11 @@ fn skip_modifiers(tokens: &[String], mut index: usize) -> usize {
     loop {
         match word(tokens, index).as_str() {
             "IF" => {
-                index += if word(tokens, index + 1) == "NOT" { 3 } else { 2 };
+                index += if word(tokens, index + 1) == "NOT" {
+                    3
+                } else {
+                    2
+                };
             }
             "CONCURRENTLY" | "ONLY" => index += 1,
             _ => return index,
@@ -554,7 +561,11 @@ pub fn critical_statements(statements: &[String]) -> Vec<String> {
                 ("DROP", "TABLE") => Some("drops a table"),
                 ("DROP", "SCHEMA") => Some("drops a schema"),
                 ("TRUNCATE", _) => Some("removes all rows"),
-                ("DELETE", "FROM") if !t.iter().any(|token: &String| token.eq_ignore_ascii_case("WHERE")) => {
+                ("DELETE", "FROM")
+                    if !t
+                        .iter()
+                        .any(|token: &String| token.eq_ignore_ascii_case("WHERE")) =>
+                {
                     Some("deletes all rows (no WHERE)")
                 }
                 ("ALTER", "TABLE") if drops_column(&t) => Some("drops a column"),
@@ -584,7 +595,10 @@ fn alters_column_type(t: &[String]) -> bool {
             return false;
         }
         // COLUMN is optional in ALTER TABLE ... ALTER [COLUMN] name ...
-        let name_at = if t.get(i + 1).is_some_and(|w: &String| w.eq_ignore_ascii_case("COLUMN")) {
+        let name_at = if t
+            .get(i + 1)
+            .is_some_and(|w: &String| w.eq_ignore_ascii_case("COLUMN"))
+        {
             i + 2
         } else {
             i + 1
@@ -592,13 +606,21 @@ fn alters_column_type(t: &[String]) -> bool {
         let rest = &t[(name_at + 1).min(t.len())..];
         let end = rest
             .iter()
-            .position(|token: &String| token.eq_ignore_ascii_case("ALTER") || token.eq_ignore_ascii_case("ADD") || token.eq_ignore_ascii_case("DROP"))
+            .position(|token: &String| {
+                token.eq_ignore_ascii_case("ALTER")
+                    || token.eq_ignore_ascii_case("ADD")
+                    || token.eq_ignore_ascii_case("DROP")
+            })
             .unwrap_or(rest.len());
         let clause = &rest[..end];
-        clause.first().is_some_and(|t: &String| t.eq_ignore_ascii_case("TYPE"))
-            || clause
-                .windows(3)
-                .any(|tri: &[String]| tri[0].eq_ignore_ascii_case("SET") && tri[1].eq_ignore_ascii_case("DATA") && tri[2].eq_ignore_ascii_case("TYPE"))
+        clause
+            .first()
+            .is_some_and(|t: &String| t.eq_ignore_ascii_case("TYPE"))
+            || clause.windows(3).any(|tri: &[String]| {
+                tri[0].eq_ignore_ascii_case("SET")
+                    && tri[1].eq_ignore_ascii_case("DATA")
+                    && tri[2].eq_ignore_ascii_case("TYPE")
+            })
     })
 }
 
@@ -690,12 +712,23 @@ mod tests {
         assert_eq!(critical("ALTER TABLE leads DROP phone;"), 1);
         assert_eq!(critical("TRUNCATE leads;"), 1);
         assert_eq!(critical("DELETE FROM leads;"), 1);
-        assert_eq!(critical("ALTER TABLE leads ALTER COLUMN phone TYPE VARCHAR(20);"), 1);
-        assert_eq!(critical("ALTER TABLE leads ALTER phone SET DATA TYPE text;"), 1);
-        assert_eq!(critical("DELETE FROM leads WHERE id = 1;"), 0);
-        assert_eq!(critical("ALTER TABLE leads DROP CONSTRAINT leads_check;"), 0);
         assert_eq!(
-            critical("ALTER TABLE leads ALTER COLUMN a SET DEFAULT '', ALTER COLUMN b SET NOT NULL;"),
+            critical("ALTER TABLE leads ALTER COLUMN phone TYPE VARCHAR(20);"),
+            1
+        );
+        assert_eq!(
+            critical("ALTER TABLE leads ALTER phone SET DATA TYPE text;"),
+            1
+        );
+        assert_eq!(critical("DELETE FROM leads WHERE id = 1;"), 0);
+        assert_eq!(
+            critical("ALTER TABLE leads DROP CONSTRAINT leads_check;"),
+            0
+        );
+        assert_eq!(
+            critical(
+                "ALTER TABLE leads ALTER COLUMN a SET DEFAULT '', ALTER COLUMN b SET NOT NULL;"
+            ),
             0
         );
         assert_eq!(

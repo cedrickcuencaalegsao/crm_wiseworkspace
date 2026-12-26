@@ -53,10 +53,11 @@ pub fn FilterBar(options: Vec<String>, current: String, on_pick: EventHandler<St
                     key: "{opt}",
                     r#type: "button",
                     class: if opt == &current { "log-filter is-active" } else { "log-filter" },
+                    "aria-pressed": if opt == &current { "true" } else { "false" },
                     onclick: {
                         let value = opt.clone();
                         let on_pick = on_pick.clone();
-                        move |_| on_pick.call(value.clone())
+                        move |_: MouseEvent| on_pick.call(value.clone())
                     },
                     "{opt}"
                 }
@@ -136,9 +137,21 @@ pub fn RecordTable(
                             tr {
                                 key: "{row.id}",
                                 class: "is-clickable",
+                                tabindex: "0",
                                 onclick: {
                                     let id = row.id.clone();
-                                    move |_| on_open.call(id.clone())
+                                    move |_: MouseEvent| on_open.call(id.clone())
+                                },
+                                onkeydown: {
+                                    let id = row.id.clone();
+                                    move |event: KeyboardEvent| {
+                                        let key = event.key();
+                                        let is_space = matches!(&key, Key::Character(value) if value == " ");
+                                        if key == Key::Enter || is_space {
+                                            event.prevent_default();
+                                            on_open.call(id.clone());
+                                        }
+                                    }
                                 },
                                 for (index, cell) in row.cells.iter().enumerate() {
                                     td { key: "{row.id}-{index}",
