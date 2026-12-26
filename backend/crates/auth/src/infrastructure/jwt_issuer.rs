@@ -32,7 +32,9 @@ impl JwtIssuer {
         })?;
         let staff_id = Uuid::parse_str(&data.claims.sub).map_err(|_| TokenError)?;
         let branch_id = match data.claims.branch_id.as_deref() {
-            Some(value) if !value.is_empty() => Some(Uuid::parse_str(value).map_err(|_| TokenError)?),
+            Some(value) if !value.is_empty() => {
+                Some(Uuid::parse_str(value).map_err(|_| TokenError)?)
+            }
             _ => None,
         };
         Ok(AccessIdentity {

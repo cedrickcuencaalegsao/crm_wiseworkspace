@@ -988,7 +988,6 @@ struct ErrorBody {
     message: String,
 }
 
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LeadListFilter {
     pub sort: String,

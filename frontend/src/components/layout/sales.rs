@@ -123,17 +123,17 @@ pub(super) fn owns_route(route: &Route) -> bool {
     matches!(
         route,
         Route::SalesDashboard {}
-        | Route::SalesLeads {}
-        | Route::SalesLead { .. }
-        | Route::SalesPipeline {}
-        | Route::SalesClients {}
-        | Route::SalesClient { .. }
-        | Route::SalesProposals {}
-        | Route::SalesProposal { .. }
-        | Route::SalesAppointments {}
-        | Route::SalesFollowUps {}
-        | Route::SalesLookups {}
-        | Route::SalesApprovals {}
-        | Route::SalesRankings {}
+            | Route::SalesLeads {}
+            | Route::SalesLead { .. }
+            | Route::SalesPipeline {}
+            | Route::SalesClients {}
+            | Route::SalesClient { .. }
+            | Route::SalesProposals {}
+            | Route::SalesProposal { .. }
+            | Route::SalesAppointments {}
+            | Route::SalesFollowUps {}
+            | Route::SalesLookups {}
+            | Route::SalesApprovals {}
+            | Route::SalesRankings {}
     )
 }

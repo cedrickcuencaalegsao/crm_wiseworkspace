@@ -16,7 +16,7 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url docker-clean docker-clean-all clean
+.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
 
 help:
 	@echo "make init                - server setup: link config.toml, generate passwords, initialize and run infra/deploy.sh"
@@ -29,6 +29,7 @@ help:
 	@echo "make logs                - follow logs from all services"
 	@echo "make ps                  - show container status"
 	@echo "make tunnel-url          - show the public tunnel URL"
+	@echo "make tunnel-restart      - recreate the Cloudflare tunnel container and print the new URL"
 	@echo "make docker-migrate      - apply SQL migrations to the Docker (make run) database"
 	@echo "make docker-migrate-refresh - drop the Docker database schema and re-apply all migrations (DESTRUCTIVE)"
 	@echo "make docker-seed         - migrate, then wipe and reload dev data in the Docker database"
@@ -214,12 +215,21 @@ docker-seed: docker-migrate
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)
 	@for i in $$(seq 1 30); do \
-	    url=$$($(COMPOSE) --profile quick logs tunnel-quick 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
+	    url=$$($(COMPOSE) --profile quick logs tunnel-quick 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | grep -v '^https://api\.trycloudflare\.com$$' | tail -1); \
 	    if [ -n "$$url" ]; then echo "Public at $$url"; exit 0; fi; sleep 1; \
 	done; echo "Tunnel URL not ready yet, run: make tunnel-url"
 else
 	@echo "Public at your Cloudflare named tunnel hostname"
 endif
+
+tunnel-restart: check-config
+ifeq ($(TUNNEL_PROFILE),quick)
+	$(COMPOSE) --profile quick up -d --no-deps --force-recreate tunnel-quick
+else
+	$(COMPOSE) --profile named up -d --no-deps --force-recreate tunnel-token
+	$(COMPOSE) --profile named up -d --no-deps --force-recreate tunnel
+endif
+	@$(MAKE) --no-print-directory tunnel-url
 
 down:
 	$(COMPOSE) $(ALL_PROFILES) down

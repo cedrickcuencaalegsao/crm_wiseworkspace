@@ -151,7 +151,9 @@ fn unproject(x: f64, y: f64, zoom: u32) -> Pin {
 
 fn google_maps_url(pin: Option<Pin>, address: &str) -> String {
     match pin {
-        Some((lat, lng)) => format!("https://www.google.com/maps/search/?api=1&query={lat:.6},{lng:.6}"),
+        Some((lat, lng)) => {
+            format!("https://www.google.com/maps/search/?api=1&query={lat:.6},{lng:.6}")
+        }
         None if !address.trim().is_empty() => format!(
             "https://www.google.com/maps/search/?api=1&query={}",
             encode(address.trim())

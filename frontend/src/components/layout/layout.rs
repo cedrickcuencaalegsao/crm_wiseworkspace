@@ -1117,6 +1117,13 @@ pub fn AuthenticatedLayout() -> Element {
                             src: COMPANY_LOGO,
                             alt: "WISE Immigration and Study Services",
                         }
+                        button {
+                            r#type: "button",
+                            class: "round-btn shell-drawer-close",
+                            "aria-label": "Close menu",
+                            onclick: move |_: MouseEvent| drawer_open.set(false),
+                            Icon { svg: icons::X, size: 18 }
+                        }
                     }
 
                     // role "navigation" keeps the landmark a <nav> would give.
