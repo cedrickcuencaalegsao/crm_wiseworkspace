@@ -1,177 +1,199 @@
 name: crm-wise-workspace-com # name of the docker image you can see this on the server side or the docker desktop.
 
 x-api: &api
-  build:
-    context: ..
-    dockerfile: infra/docker/backend.Dockerfile
-  image: ${API_IMAGE:-crm-api:dev}
-  secrets: [app_config]
-  restart: unless-stopped
-  depends_on:
-    postgres: { condition: service_healthy }
-    redis:    { condition: service_healthy }
-  healthcheck:
-    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health || exit 1"]
-    interval: 5s
-    timeout: 3s
-    retries: 20
-    start_period: 10s
+    build:
+        context: ..
+        dockerfile: infra/docker/backend.Dockerfile
+    image: ${API_IMAGE:-crm-api:dev}
+    secrets: [app_config]
+    restart: unless-stopped
+    depends_on:
+        postgres: { condition: service_healthy }
+        redis: { condition: service_healthy }
+    healthcheck:
+        test:
+            [
+                "CMD-SHELL",
+                "curl -fsS http://127.0.0.1:3000/api/health || exit 1",
+            ]
+        interval: 5s
+        timeout: 3s
+        retries: 20
+        start_period: 10s
 
 # list of services that the app use.
 services:
-  # database configuration
-  # Startup is inlined (same parser as infra/scripts/cfg.sh) so a CRLF
-  # checkout of infra/scripts cannot crash the container. ./scripts stays
-  # mounted for `make docker-migrate-refresh`.
-  postgres:
-    image: postgres:18
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        set -eu
-        cfg() {
-          awk -v sec="[$$1]" -v key="$$2" '
-            { sub(/\r$$/, "") }
-            /^\[/ { in_sec = ($$0 == sec); next }
-            in_sec && $$1 == key {
-              sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
-            }' /run/secrets/app_config
-        }
-        if [ ! -s /run/secrets/app_config ]; then
-          echo "app_config secret is missing or empty (config.toml was not mounted)" >&2
-          exit 1
-        fi
-        export POSTGRES_DB="$$(cfg database name)"
-        export POSTGRES_USER="$$(cfg database user)"
-        export POSTGRES_PASSWORD="$$(cfg database password)"
-        if [ -z "$$POSTGRES_PASSWORD" ]; then
-          echo "config secret missing [database] password" >&2
-          exit 1
-        fi
-        exec docker-entrypoint.sh postgres
-    secrets: [app_config]
-    volumes:
-      - pgdata:/var/lib/postgresql
-      - ./scripts:/scripts:ro
-    healthcheck:
-      test: |
-        cfg() {
-          awk -v sec="[$$1]" -v key="$$2" '
-            { sub(/\r$$/, "") }
-            /^\[/ { in_sec = ($$0 == sec); next }
-            in_sec && $$1 == key {
-              sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
-            }' /run/secrets/app_config
-        }
-        pg_isready -h 127.0.0.1 -U "$$(cfg database user)" -d "$$(cfg database name)"
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 30s
-    restart: unless-stopped
+    # database configuration
+    # Startup is inlined (same parser as infra/scripts/cfg.sh) so a CRLF
+    # checkout of infra/scripts cannot crash the container. ./scripts stays
+    # mounted for `make docker-migrate-refresh`.
+    postgres:
+        image: postgres:18
+        entrypoint:
+            - /bin/sh
+            - -c
+            - |
+                set -eu
+                cfg() {
+                  awk -v sec="[$$1]" -v key="$$2" '
+                    { sub(/\r$$/, "") }
+                    /^\[/ { in_sec = ($$0 == sec); next }
+                    in_sec && $$1 == key {
+                      sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
+                    }' /run/secrets/app_config
+                }
+                if [ ! -s /run/secrets/app_config ]; then
+                  echo "app_config secret is missing or empty (config.toml was not mounted)" >&2
+                  exit 1
+                fi
+                export POSTGRES_DB="$$(cfg database name)"
+                export POSTGRES_USER="$$(cfg database user)"
+                export POSTGRES_PASSWORD="$$(cfg database password)"
+                if [ -z "$$POSTGRES_PASSWORD" ]; then
+                  echo "config secret missing [database] password" >&2
+                  exit 1
+                fi
+                exec docker-entrypoint.sh postgres
+        secrets: [app_config]
+        volumes:
+            - pgdata:/var/lib/postgresql
+            - ./scripts:/scripts:ro
+        healthcheck:
+            test: |
+                cfg() {
+                  awk -v sec="[$$1]" -v key="$$2" '
+                    { sub(/\r$$/, "") }
+                    /^\[/ { in_sec = ($$0 == sec); next }
+                    in_sec && $$1 == key {
+                      sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
+                    }' /run/secrets/app_config
+                }
+                pg_isready -h 127.0.0.1 -U "$$(cfg database user)" -d "$$(cfg database name)"
+            interval: 5s
+            timeout: 3s
+            retries: 20
+            start_period: 30s
+        restart: unless-stopped
 
-  # cache configuration
-  redis:
-    image: redis:8-trixie
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        set -eu
-        cfg() {
-          awk -v sec="[$$1]" -v key="$$2" '
-            { sub(/\r$$/, "") }
-            /^\[/ { in_sec = ($$0 == sec); next }
-            in_sec && $$1 == key {
-              sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
-            }' /run/secrets/app_config
-        }
-        if [ ! -s /run/secrets/app_config ]; then
-          echo "app_config secret is missing or empty (config.toml was not mounted)" >&2
-          exit 1
-        fi
-        redis_pass="$$(cfg redis password)"
-        if [ -z "$$redis_pass" ]; then
-          echo "config secret missing [redis] password" >&2
-          exit 1
-        fi
-        exec docker-entrypoint.sh redis-server --requirepass "$$redis_pass" --appendonly yes
-    secrets: [app_config]
-    volumes:
-      - redisdata:/data
-      - ./scripts:/scripts:ro
-    healthcheck:
-      test: |
-        cfg() {
-          awk -v sec="[$$1]" -v key="$$2" '
-            { sub(/\r$$/, "") }
-            /^\[/ { in_sec = ($$0 == sec); next }
-            in_sec && $$1 == key {
-              sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
-            }' /run/secrets/app_config
-        }
-        redis-cli --no-auth-warning -a "$$(cfg redis password)" ping | grep -q PONG
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 30s
-    restart: unless-stopped
+    # cache configuration
+    redis:
+        image: redis:8-trixie
+        entrypoint:
+            - /bin/sh
+            - -c
+            - |
+                set -eu
+                cfg() {
+                  awk -v sec="[$$1]" -v key="$$2" '
+                    { sub(/\r$$/, "") }
+                    /^\[/ { in_sec = ($$0 == sec); next }
+                    in_sec && $$1 == key {
+                      sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
+                    }' /run/secrets/app_config
+                }
+                if [ ! -s /run/secrets/app_config ]; then
+                  echo "app_config secret is missing or empty (config.toml was not mounted)" >&2
+                  exit 1
+                fi
+                redis_pass="$$(cfg redis password)"
+                if [ -z "$$redis_pass" ]; then
+                  echo "config secret missing [redis] password" >&2
+                  exit 1
+                fi
+                exec docker-entrypoint.sh redis-server --requirepass "$$redis_pass" --appendonly yes
+        secrets: [app_config]
+        volumes:
+            - redisdata:/data
+            - ./scripts:/scripts:ro
+        healthcheck:
+            test: |
+                cfg() {
+                  awk -v sec="[$$1]" -v key="$$2" '
+                    { sub(/\r$$/, "") }
+                    /^\[/ { in_sec = ($$0 == sec); next }
+                    in_sec && $$1 == key {
+                      sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$$/, ""); print; exit
+                    }' /run/secrets/app_config
+                }
+                redis-cli --no-auth-warning -a "$$(cfg redis password)" ping | grep -q PONG
+            interval: 5s
+            timeout: 3s
+            retries: 20
+            start_period: 30s
+        restart: unless-stopped
 
-  api1:
-    <<: *api
-    environment:
-      APP_CONFIG: /run/secrets/app_config
-      INSTANCE_NAME: api1
-      RUST_LOG: info
-      LOG_FORMAT: pretty
+    api1:
+        <<: *api
+        ulimits:
+            nofile:
+                soft: 65535
+                hard: 65535
+        environment:
+            APP_CONFIG: /run/secrets/app_config
+            INSTANCE_NAME: api1
+            RUST_LOG: info
+            LOG_FORMAT: pretty
 
-  api2:
-    <<: *api
-    environment:
-      APP_CONFIG: /run/secrets/app_config
-      INSTANCE_NAME: api2
-      RUST_LOG: info
-      LOG_FORMAT: pretty
+    api2:
+        <<: *api
+        ulimits:
+            nofile:
+                soft: 65535
+                hard: 65535
+        environment:
+            APP_CONFIG: /run/secrets/app_config
+            INSTANCE_NAME: api2
+            RUST_LOG: info
+            LOG_FORMAT: pretty
 
-  web:
-    build:
-      context: ..
-      dockerfile: infra/docker/web.Dockerfile
-    image: ${WEB_IMAGE:-crm-web:dev}
-    # No public ports: reachable only from the independent nginx container on the internal network.
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
-    restart: unless-stopped
+    web:
+        build:
+            context: ..
+            dockerfile: infra/docker/web.Dockerfile
+        image: ${WEB_IMAGE:-crm-web:dev}
+        # No public ports: reachable only from the independent nginx container on the internal network.
+        healthcheck:
+            test:
+                [
+                    "CMD-SHELL",
+                    "wget -qO- http://127.0.0.1:8080/health || exit 1",
+                ]
+            interval: 5s
+            timeout: 3s
+            retries: 10
+            start_period: 5s
+        restart: unless-stopped
 
-  # Independent reverse proxy and Docker-level maintenance fallback.
-  # Never depends on web/api1/api2 and is never recreated during app-only deploys.
-  nginx:
-    image: nginx:stable-alpine
-    ports:
-      - "8080:80"
-      # Uncomment if serving local HTTPS certs directly:
-      # - "8443:443"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./nginx/maintenance:/usr/share/nginx/maintenance:ro
-      - ./nginx/certs:/etc/nginx/certs:ro
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/nginx-health || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 3s
-    restart: unless-stopped
+    # Independent reverse proxy and Docker-level maintenance fallback.
+    # Never depends on web/api1/api2 and is never recreated during app-only deploys.
+    nginx:
+        image: nginx:stable-alpine
+        ports:
+            - "8080:80"
+        volumes:
+            - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+            - ./nginx/nginx-main.conf:/etc/nginx/nginx.conf:ro
+            - ./nginx/maintenance:/usr/share/nginx/maintenance:ro
+        ulimits:
+            nofile:
+                soft: 65535
+                hard: 65535
+        healthcheck:
+            test:
+                [
+                    "CMD-SHELL",
+                    "wget -qO- http://127.0.0.1/nginx-health || exit 1",
+                ]
+            interval: 5s
+            timeout: 3s
+            retries: 10
+            start_period: 3s
+        restart: unless-stopped
 
 volumes:
-  pgdata:
-  redisdata:
+    pgdata:
+    redisdata:
 
 secrets:
-  app_config:
-    file: ${CONFIG_FILE:-../config.toml}
+    app_config:
+        file: ${CONFIG_FILE:-../config.toml}

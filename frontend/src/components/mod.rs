@@ -1,3 +1,4 @@
+pub mod address_field;
 pub mod approvals_by_officer;
 pub mod area_chart;
 pub mod avatar;

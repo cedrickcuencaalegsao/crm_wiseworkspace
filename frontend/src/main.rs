@@ -4,8 +4,8 @@ mod components;
 mod finance_api;
 mod hooks;
 mod leads_api;
-mod proposals_api;
 mod live;
+mod proposals_api;
 mod routes;
 mod state;
 mod views;
@@ -56,6 +56,9 @@ fn App() -> Element {
         document::Link { rel: "icon", r#type: "image/png", href: FAVICON }
         document::Style { "{fonts}" }
         document::Stylesheet { href: DESIGN_CSS }
+
+        // Realtime deploy/maintenance watch for every tab (login, portal, staff).
+        live::DeployMaintenanceWatch {}
 
         Router::<Route> {}
     }

@@ -12,6 +12,8 @@ const USER_NAME: &str = "Cedrick";
 const USER_ROLE: &str = "Admin";
 /// Placeholder: the period the dashboard numbers cover. Display only for now.
 const DATE_RANGE: &str = "Jan 1 - Dec 31, 2026";
+/// How many recent notifications the bell popover lists before "View all".
+const NOTE_POP_LIMIT: usize = 8;
 
 /// Text typed in the shell search. The Sales Leads board filters on it.
 #[derive(Clone, Copy)]
@@ -63,6 +65,8 @@ pub fn Topbar(
     let search = use_shell_search();
     let search_text = search.get();
     let mut menu_open = use_signal(|| false);
+    let mut bell_open = use_signal(|| false);
+    let mut notes = crate::live::use_live_notes();
     let profile = auth.session().map(|session| account_label(&session));
     let name = profile
         .as_ref()
@@ -72,6 +76,14 @@ pub fn Topbar(
         .as_ref()
         .map(|label| label.role.clone())
         .unwrap_or_else(|| USER_ROLE.to_owned());
+    let note_rows = notes();
+    let unread_count = note_rows.iter().filter(|note| !note.read).count();
+    let bell_label = match unread_count {
+        0 => "Notifications".to_owned(),
+        1 => "Notifications, 1 unread".to_owned(),
+        count => format!("Notifications, {count} unread"),
+    };
+
     let initials = profile
         .as_ref()
         .map(|label| label.initials.clone())
@@ -116,17 +128,168 @@ pub fn Topbar(
                     span { class: "shell-pill-text", "{DATE_RANGE}" }
                     Icon { svg: icons::CHEVRON_DOWN, size: 14 }
                 }
-                button {
-                    r#type: "button",
-                    class: "round-btn shell-bell",
-                    title: "Notifications",
-                    "aria-label": if has_unread { "Notifications, you have unread notifications" } else { "Notifications" },
-                    onclick: move |_| {
-                        nav.push(Route::Notifications {});
-                    },
-                    Icon { svg: icons::BELL, size: 18 }
-                    if has_unread {
-                        span { class: "shell-bell-dot", "aria-hidden": "true" }
+                div { class: "shell-bell-wrap",
+                    button {
+                        r#type: "button",
+                        class: if bell_open() { "round-btn shell-bell is-open" } else { "round-btn shell-bell" },
+                        title: "Notifications",
+                        "aria-label": "{bell_label}",
+                        "aria-haspopup": "dialog",
+                        "aria-expanded": "{bell_open()}",
+                        "aria-controls": "notification-menu",
+                        popovertarget: "notification-menu",
+                        Icon { svg: icons::BELL, size: 18 }
+                        if unread_count > 0 {
+                            span { class: "shell-bell-dot", "aria-hidden": "true",
+                                if unread_count > 9 { "9+" } else { "{unread_count}" }
+                            }
+                        }
+                    }
+                    div {
+                        id: "notification-menu",
+                        class: "note-pop",
+                        popover: "auto",
+                        role: "dialog",
+                        "aria-label": "Notifications",
+                        ontoggle: move |_: ToggleEvent| {
+                            bell_open.set(!bell_open());
+                        },
+                        div { class: "note-pop-head",
+                            div { class: "note-pop-heading",
+                                h2 { class: "note-pop-title", "Notifications" }
+                                if unread_count > 0 {
+                                    span { class: "note-pop-count", "{unread_count} new" }
+                                }
+                            }
+                            if unread_count > 0 {
+                                button {
+                                    r#type: "button",
+                                    class: "note-pop-mark",
+                                    onclick: move |_: MouseEvent| {
+                                        let ids: Vec<String> = notes
+                                            .peek()
+                                            .iter()
+                                            .filter(|note| !note.read)
+                                            .map(|note| note.id.clone())
+                                            .collect();
+                                        notes.with_mut(|rows| {
+                                            for note in rows.iter_mut() {
+                                                note.read = true;
+                                            }
+                                        });
+                                        if let Some(token) = auth.session().map(|session| session.access_token) {
+                                            spawn(async move {
+                                                for id in ids {
+                                                    let _ = crate::live::mark_read(&token, &id).await;
+                                                }
+                                            });
+                                        }
+                                    },
+                                    Icon { svg: icons::CHECK, size: 14 }
+                                    "Mark all read"
+                                }
+                            }
+                        }
+                        if note_rows.is_empty() {
+                            div { class: "note-pop-empty",
+                                span { class: "note-pop-empty-icon", "aria-hidden": "true",
+                                    Icon { svg: icons::BELL, size: 22 }
+                                }
+                                strong { "You're all caught up" }
+                                span { "New lead updates and assignments will show up here." }
+                            }
+                        } else {
+                            ul { class: "note-pop-list", "aria-label": "Recent notifications",
+                                for note in note_rows.iter().take(NOTE_POP_LIMIT) {
+                                    {
+                                        let id = note.id.clone();
+                                        let link = note.link.clone();
+                                        let age = crate::live::note_age(&note.created_at);
+                                        let icon = match note.kind.as_str() {
+                                            "lead" => icons::USERS,
+                                            "task" => icons::CHECK,
+                                            _ => icons::BELL,
+                                        };
+                                        let item_class = if note.read {
+                                            "note-pop-item"
+                                        } else {
+                                            "note-pop-item is-unread"
+                                        };
+                                        rsx! {
+                                            li { key: "{id}",
+                                                button {
+                                                    r#type: "button",
+                                                    class: "{item_class}",
+                                                    popovertarget: "notification-menu",
+                                                    popovertargetaction: "hide",
+                                                    onclick: {
+                                                        let id = id.clone();
+                                                        let link = link.clone();
+                                                        move |_: MouseEvent| {
+                                                            notes.with_mut(|rows| {
+                                                                if let Some(row) = rows.iter_mut().find(|row| row.id == id) {
+                                                                    row.read = true;
+                                                                }
+                                                            });
+                                                            if let Some(token) = auth.session().map(|session| session.access_token) {
+                                                                let id = id.clone();
+                                                                spawn(async move {
+                                                                    let _ = crate::live::mark_read(&token, &id).await;
+                                                                });
+                                                            }
+                                                            if link == "/sales/leads" {
+                                                                nav.push(Route::SalesLeads {});
+                                                            } else if link == "/marketing/leads" {
+                                                                nav.push(Route::MarketingLeads {});
+                                                            } else if let Some(lead) = link.strip_prefix("/sales/leads/") {
+                                                                nav.push(Route::SalesLead {
+                                                                    id: lead.to_owned(),
+                                                                });
+                                                            } else if let Some(lead) = link.strip_prefix("/marketing/leads/") {
+                                                                nav.push(Route::MarketingLead {
+                                                                    id: lead.to_owned(),
+                                                                });
+                                                            }
+                                                        }
+                                                    },
+                                                    span { class: "note-pop-icon", "aria-hidden": "true",
+                                                        Icon { svg: icon, size: 16 }
+                                                    }
+                                                    span { class: "note-pop-text",
+                                                        span { class: "note-pop-item-title",
+                                                            "{note.title}"
+                                                            if !note.read {
+                                                                span { class: "visually-hidden", " (unread)" }
+                                                            }
+                                                        }
+                                                        if !note.body.is_empty() {
+                                                            span { class: "note-pop-item-body", "{note.body}" }
+                                                        }
+                                                        span { class: "note-pop-item-time", "{age}" }
+                                                    }
+                                                    if !note.read {
+                                                        span { class: "note-pop-unread-dot", "aria-hidden": "true" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "note-pop-foot",
+                            button {
+                                r#type: "button",
+                                class: "note-pop-all",
+                                popovertarget: "notification-menu",
+                                popovertargetaction: "hide",
+                                onclick: move |_: MouseEvent| {
+                                    nav.push(Route::Notifications {});
+                                },
+                                "View all notifications"
+                                Icon { svg: icons::CHEVRON_RIGHT, size: 14 }
+                            }
+                        }
                     }
                 }
                 button {

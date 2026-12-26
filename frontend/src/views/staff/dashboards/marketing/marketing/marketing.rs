@@ -955,8 +955,24 @@ pub fn MarketingDashboard() -> Element {
         })
         .collect();
     let qualified_rows = inbound.clone();
-    let leads_by_marketer: Vec<AgentConversions> = Vec::new();
-    let qualified_by_marketer: Vec<AgentConversions> = Vec::new();
+    let leads_by_marketer: Vec<AgentConversions> = group_items(&model, "marketers")
+        .into_iter()
+        .map(|item| AgentConversions {
+            name: item.name.clone(),
+            department: "Marketing".to_owned(),
+            department_color: "var(--chart-purple)".to_owned(),
+            converted_count: item.value.round().max(0.0) as u32,
+        })
+        .collect();
+    let qualified_by_marketer: Vec<AgentConversions> = group_items(&model, "qualified-marketers")
+        .into_iter()
+        .map(|item| AgentConversions {
+            name: item.name.clone(),
+            department: "Marketing".to_owned(),
+            department_color: "var(--chart-purple)".to_owned(),
+            converted_count: item.value.round().max(0.0) as u32,
+        })
+        .collect();
     let campaigns: Vec<AgentRevenue> = Vec::new();
     let work = DepartmentWork::from_dashboard(
         "Leads by source",
@@ -1053,7 +1069,7 @@ pub fn MarketingDashboard() -> Element {
                         active: active_id() == stat.id,
                         dragging: dragging_id() == Some(stat.id),
                         drop_target: drop_target_id() == Some(stat.id)
-                                                                                                                                                                            && dragging_id().is_some()
+                                                                                                                                                                                                                                                    && dragging_id().is_some()
                             && dragging_id() != Some(stat.id),
                         deck_pos,
                         deck_last,
@@ -1152,8 +1168,7 @@ pub fn MarketingDashboard() -> Element {
                     }
                     LeadConversions {
                         title: "Leads by Marketer",
-                        description: "Inbound leads owned by each marketer, December 2026",
-                        tag: "Sample data",
+                        description: "Leads captured by each marketer, ranked highest first",
                         agents: leads_by_marketer,
                     }
                 }

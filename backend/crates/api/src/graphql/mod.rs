@@ -376,8 +376,8 @@ async fn read_lead_board(
                 SELECT DISTINCT st.name AS stage, st.id AS stage_id
                 FROM stages st
                 UNION
-                SELECT initcap(s.status),
-                       (SELECT st.id FROM stages st WHERE st.name = initcap(s.status) LIMIT 1)
+                SELECT CASE WHEN s.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(s.status) END,
+                    (SELECT st.id FROM stages st WHERE st.scope = 'lead' AND st.code = s.status LIMIT 1)
                 FROM (VALUES ('new'), ('contacted'), ('qualified'), ('converted'), ('lost')) AS s(status)
              ),
              picked AS (
@@ -2047,6 +2047,47 @@ async fn read_marketing(db: &PgPool, branch: Option<&str>) -> async_graphql::Res
         )
         .await?,
     );
+    let marketers = group_values(
+        "marketers",
+        labels(
+            db,
+            branch,
+            "SELECT trim(u.first_name || ' ' || u.last_name) AS label,
+                    COUNT(DISTINCT l.id)::float8 AS value
+             FROM staff_users u
+             JOIN staff_assignments a ON a.staff_id = u.id
+             JOIN roles r ON r.id = a.role_id
+             LEFT JOIN leads l
+               ON l.created_by = u.id
+              AND ($1::text IS NULL OR l.branch_id = $1::uuid)
+             WHERE ($1::text IS NULL OR a.branch_id = $1::uuid)
+               AND (r.code IN ('marketing_officer', 'marketing_manager') OR l.id IS NOT NULL)
+             GROUP BY u.id, u.first_name, u.last_name
+             ORDER BY value DESC, label ASC",
+        )
+        .await?,
+    );
+    let qualified_marketers = group_values(
+        "qualified-marketers",
+        labels(
+            db,
+            branch,
+            "SELECT trim(u.first_name || ' ' || u.last_name) AS label,
+                    COUNT(DISTINCT l.id)::float8 AS value
+             FROM staff_users u
+             JOIN staff_assignments a ON a.staff_id = u.id
+             JOIN roles r ON r.id = a.role_id
+             LEFT JOIN leads l
+               ON l.created_by = u.id
+              AND l.status IN ('qualified', 'converted')
+              AND ($1::text IS NULL OR l.branch_id = $1::uuid)
+             WHERE ($1::text IS NULL OR a.branch_id = $1::uuid)
+               AND (r.code IN ('marketing_officer', 'marketing_manager') OR l.id IS NOT NULL)
+             GROUP BY u.id, u.first_name, u.last_name
+             ORDER BY value DESC, label ASC",
+        )
+        .await?,
+    );
     let recent = leads(
         db,
         branch,
@@ -2119,7 +2160,7 @@ async fn read_marketing(db: &PgPool, branch: Option<&str>) -> async_graphql::Res
             card("registrations", "Registrations", count_text(registrations), registrations, 0.0, vec![0.0; 12]),
         ],
         series: Vec::new(),
-        groups: vec![sources, source_months],
+        groups: vec![sources, source_months, marketers, qualified_marketers],
         leads: recent,
         people: Vec::new(),
         activity: Vec::new(),

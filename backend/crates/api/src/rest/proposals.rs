@@ -639,7 +639,9 @@ async fn apply_fields(
             unexpected()
         })?;
         if updated.rows_affected() == 0 {
-            return Err(invalid("This version is locked. Save a new version.".into()));
+            return Err(invalid(
+                "This version is locked. Save a new version.".into(),
+            ));
         }
         if let Some(rows) = &items {
             sqlx::query("DELETE FROM proposal_items WHERE version_id = $1::uuid")
@@ -712,7 +714,14 @@ async fn apply_status(
     }
     match db_status {
         "pending_approval" => {
-            ensure_approvals(tx, &caller.branch_id, proposal_id, &stored.version_id, stored).await?;
+            ensure_approvals(
+                tx,
+                &caller.branch_id,
+                proposal_id,
+                &stored.version_id,
+                stored,
+            )
+            .await?;
             set_status(tx, proposal_id, "pending_approval").await?;
         }
         "sent" => {
@@ -779,7 +788,14 @@ async fn apply_decision(
                     "Start a new version before approving a rejected proposal.".into(),
                 ));
             }
-            ensure_approvals(tx, &caller.branch_id, proposal_id, &stored.version_id, stored).await?;
+            ensure_approvals(
+                tx,
+                &caller.branch_id,
+                proposal_id,
+                &stored.version_id,
+                stored,
+            )
+            .await?;
             sqlx::query(
                 r#"
                 UPDATE proposal_approvals
@@ -830,16 +846,15 @@ async fn ensure_approvals(
     stored: &Stored,
 ) -> Result<(), (StatusCode, Json<ErrorBody>)> {
     let needed = approvals_needed(stored.discount_pct, stored.price);
-    let existing: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM proposal_approvals WHERE version_id = $1::uuid",
-    )
-    .bind(version_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "proposal approval count failed");
-        unexpected()
-    })?;
+    let existing: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM proposal_approvals WHERE version_id = $1::uuid")
+            .bind(version_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "proposal approval count failed");
+                unexpected()
+            })?;
     if existing >= i64::from(needed) {
         return Ok(());
     }
@@ -928,14 +943,16 @@ async fn lock_version(
     tx: &mut Transaction<'_, Postgres>,
     version_id: &str,
 ) -> Result<(), (StatusCode, Json<ErrorBody>)> {
-    sqlx::query("UPDATE proposal_versions SET is_locked = TRUE WHERE id = $1::uuid AND is_locked = FALSE")
-        .bind(version_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "proposal version lock failed");
-            unexpected()
-        })?;
+    sqlx::query(
+        "UPDATE proposal_versions SET is_locked = TRUE WHERE id = $1::uuid AND is_locked = FALSE",
+    )
+    .bind(version_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal version lock failed");
+        unexpected()
+    })?;
     Ok(())
 }
 
@@ -1055,8 +1072,17 @@ async fn lock_proposal(
         tracing::error!(%error, "proposal lock failed");
         unexpected()
     })?;
-    let Some((status, currency, price, discount_pct, title, template, signature, version_id, is_locked)) =
-        row
+    let Some((
+        status,
+        currency,
+        price,
+        discount_pct,
+        title,
+        template,
+        signature,
+        version_id,
+        is_locked,
+    )) = row
     else {
         return Ok(None);
     };
@@ -1085,8 +1111,9 @@ async fn load_heads(
         r#"
         SELECT p.id::text AS id,
                p.proposal_no,
-               p.client_id::text AS client_id,
-               trim(c.first_name || ' ' || c.last_name) AS client_name,
+               COALESCE(p.client_id::text, '') AS client_id,
+               COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''),
+                        trim(ld.first_name || ' ' || ld.last_name), '') AS client_name,
                COALESCE(NULLIF(v.content->>'title', ''), p.proposal_no) AS title,
                COALESCE(NULLIF(v.content->>'template', ''), t.name, '') AS template,
                p.status,
@@ -1101,7 +1128,8 @@ async fn load_heads(
                  WHERE a.proposal_id = p.id AND a.status = 'approved'
                ) AS approvals_done
         FROM proposals p
-        JOIN clients c ON c.id = p.client_id
+        LEFT JOIN clients c ON c.id = p.client_id
+        LEFT JOIN leads ld ON ld.id = p.lead_id
         LEFT JOIN proposal_versions v ON v.id = p.current_version_id
         LEFT JOIN proposal_templates t ON t.id = p.template_id
         WHERE p.branch_id = $1::uuid
@@ -1127,7 +1155,10 @@ async fn assemble(
         return Ok(Vec::new());
     }
     let proposal_ids: Vec<String> = heads.iter().map(|head| head.id.clone()).collect();
-    let version_ids: Vec<String> = heads.iter().filter_map(|head| head.version_id.clone()).collect();
+    let version_ids: Vec<String> = heads
+        .iter()
+        .filter_map(|head| head.version_id.clone())
+        .collect();
     let items: Vec<ItemRow> = sqlx::query_as(
         r#"
         SELECT version_id::text AS version_id,
@@ -1234,8 +1265,14 @@ async fn assemble(
                     .as_ref()
                     .and_then(|id| items_by_version.get(id).cloned())
                     .unwrap_or_default(),
-                versions: versions_by_proposal.get(&head.id).cloned().unwrap_or_default(),
-                comments: comments_by_proposal.get(&head.id).cloned().unwrap_or_default(),
+                versions: versions_by_proposal
+                    .get(&head.id)
+                    .cloned()
+                    .unwrap_or_default(),
+                comments: comments_by_proposal
+                    .get(&head.id)
+                    .cloned()
+                    .unwrap_or_default(),
                 id: head.id,
                 proposal_no: head.proposal_no,
                 client_id: head.client_id,
@@ -1543,4 +1580,586 @@ impl Stored {
             is_locked: self.is_locked,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Lead profile proposal: GET/PUT /api/leads/{id}/proposal
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub(super) struct LeadProposalIn {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    template: String,
+    #[serde(default)]
+    currency: String,
+    /// Amount in minor units (for example centavos).
+    #[serde(default)]
+    price: i64,
+    #[serde(default)]
+    discount_pct: u32,
+    #[serde(default)]
+    summary: String,
+    /// True saves the proposal and submits it for internal approval.
+    #[serde(default)]
+    submit: bool,
+}
+
+#[derive(serde::Serialize)]
+pub(super) struct LeadProposalBody {
+    id: String,
+    proposal_no: String,
+    lead_id: String,
+    client_id: String,
+    title: String,
+    template: String,
+    /// UI status: draft, pending, approved, sent, viewed, revision, confirmed, rejected, expired.
+    status: String,
+    currency: String,
+    price: i64,
+    discount_pct: i32,
+    summary: String,
+    approvals_needed: u8,
+    approvals_done: i64,
+    updated_at: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct LeadProposalRow {
+    id: String,
+    proposal_no: String,
+    lead_id: String,
+    client_id: String,
+    title: String,
+    template: String,
+    status: String,
+    currency: String,
+    price: i64,
+    discount_pct: i32,
+    summary: String,
+    approvals_done: i64,
+    updated_at: String,
+}
+
+const LEAD_PROPOSAL_SQL: &str = r#"
+SELECT p.id::text AS id,
+       p.proposal_no,
+       COALESCE(p.lead_id::text, '') AS lead_id,
+       COALESCE(p.client_id::text, '') AS client_id,
+       COALESCE(NULLIF(v.content->>'title', ''), p.proposal_no) AS title,
+       COALESCE(NULLIF(v.content->>'template', ''), t.name, '') AS template,
+       p.status,
+       trim(p.currency) AS currency,
+       p.total_minor AS price,
+       COALESCE(NULLIF(v.content->>'discount_pct', '')::int, 0) AS discount_pct,
+       COALESCE(v.content->>'summary', '') AS summary,
+       (
+         SELECT COUNT(*)
+         FROM proposal_approvals a
+         WHERE a.proposal_id = p.id AND a.status = 'approved'
+       ) AS approvals_done,
+       to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+FROM proposals p
+LEFT JOIN proposal_versions v ON v.id = p.current_version_id
+LEFT JOIN proposal_templates t ON t.id = p.template_id
+WHERE p.branch_id = $1::uuid
+  AND (
+    p.lead_id = $2::uuid
+    OR p.client_id IN (
+      SELECT c.id FROM clients c WHERE c.lead_id = $2::uuid
+      UNION
+      SELECT l.converted_client_id FROM leads l
+      WHERE l.id = $2::uuid AND l.converted_client_id IS NOT NULL
+    )
+  )
+ORDER BY (p.lead_id = $2::uuid) DESC NULLS LAST, p.created_at DESC, p.id DESC
+LIMIT 1
+"#;
+
+async fn load_lead_proposal(
+    db: &PgPool,
+    branch_id: &str,
+    lead_id: &str,
+) -> Result<Option<LeadProposalBody>, (StatusCode, Json<ErrorBody>)> {
+    let row: Option<LeadProposalRow> = sqlx::query_as(LEAD_PROPOSAL_SQL)
+        .bind(branch_id)
+        .bind(lead_id)
+        .fetch_optional(db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead proposal read failed");
+            unexpected()
+        })?;
+    Ok(row.map(|row| LeadProposalBody {
+        approvals_needed: approvals_needed(row.discount_pct, row.price),
+        id: row.id,
+        proposal_no: row.proposal_no,
+        lead_id: row.lead_id,
+        client_id: row.client_id,
+        title: row.title,
+        template: row.template,
+        status: ui_status(&row.status),
+        currency: row.currency,
+        price: row.price,
+        discount_pct: row.discount_pct,
+        summary: row.summary,
+        approvals_done: row.approvals_done,
+        updated_at: row.updated_at,
+    }))
+}
+
+/// True when the lead is in the caller's branch.
+async fn lead_branch(
+    db: &PgPool,
+    lead_id: &str,
+    branch_id: &str,
+) -> Result<bool, (StatusCode, Json<ErrorBody>)> {
+    let found: Option<(i32,)> =
+        sqlx::query_as("SELECT 1 FROM leads WHERE id = $1::uuid AND branch_id = $2::uuid")
+            .bind(lead_id)
+            .bind(branch_id)
+            .fetch_optional(db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead proposal lead lookup failed");
+                unexpected()
+            })?;
+    Ok(found.is_some())
+}
+
+fn lead_not_found() -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(ErrorBody {
+            error: "not_found".into(),
+            message: "Lead not found.".into(),
+        }),
+    )
+}
+
+/// Proposal linked to a lead, or null when the lead has none yet.
+pub(super) async fn lead_proposal(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Option<LeadProposalBody>>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let Some(id) = uuid_id(&id) else {
+        return Err(lead_not_found());
+    };
+    if !lead_branch(&state.db, &id, &caller.branch_id).await? {
+        return Err(lead_not_found());
+    }
+    Ok(Json(
+        load_lead_proposal(&state.db, &caller.branch_id, &id).await?,
+    ))
+}
+
+fn summary_text(raw: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let value = raw.trim();
+    if value.chars().count() > 4000 {
+        return Err(invalid("Summary must be 4000 characters or fewer.".into()));
+    }
+    Ok(value.to_owned())
+}
+
+/// Creates or updates the lead's proposal. With submit, moves it to pending approval.
+pub(super) async fn save_lead_proposal(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<LeadProposalIn>,
+) -> Result<Json<LeadProposalBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    if !can_write(&caller.role) {
+        return Err(cannot_change());
+    }
+    let Some(id) = uuid_id(&id) else {
+        return Err(lead_not_found());
+    };
+    if !lead_branch(&state.db, &id, &caller.branch_id).await? {
+        return Err(lead_not_found());
+    }
+    let title = required_title(&body.title)?;
+    let template = label(&body.template, "Service")?;
+    let currency = currency_code(if body.currency.trim().is_empty() {
+        "PHP"
+    } else {
+        &body.currency
+    })?;
+    let discount = discount_pct(body.discount_pct)?;
+    let summary = summary_text(&body.summary)?;
+    if body.price < 0 {
+        return Err(invalid("Enter a valid amount.".into()));
+    }
+    if body.submit && body.price <= 0 {
+        return Err(invalid(
+            "Enter the proposal amount before submitting for approval.".into(),
+        ));
+    }
+
+    let existing = load_lead_proposal(&state.db, &caller.branch_id, &id).await?;
+    let proposal_id = match existing {
+        Some(current) => {
+            if matches!(
+                current.status.as_str(),
+                "approved" | "sent" | "viewed" | "confirmed"
+            ) {
+                return Err(invalid(
+                    "This proposal is already approved and can no longer be edited here.".into(),
+                ));
+            }
+            update_lead_proposal(
+                &state.db,
+                &caller,
+                &current.id,
+                &title,
+                &template,
+                &currency,
+                body.price,
+                discount,
+                &summary,
+            )
+            .await?;
+            current.id
+        }
+        None => {
+            insert_lead_proposal(
+                &state.db, &caller, &id, &title, &template, &currency, body.price, discount,
+                &summary,
+            )
+            .await?
+        }
+    };
+
+    if body.submit {
+        let mut tx = state.db.begin().await.map_err(|error| {
+            tracing::error!(%error, "lead proposal submit transaction failed");
+            unexpected()
+        })?;
+        let Some(mut stored) = lock_proposal(&mut tx, &proposal_id, &caller.branch_id).await?
+        else {
+            return Err(not_found());
+        };
+        apply_status(&mut tx, &caller, &proposal_id, &mut stored, "pending").await?;
+        // Submitting the proposal for internal approval moves a New or Contacted
+        // lead to "Under Internal Review" (stage code stays 'qualified') and logs
+        // the stage change to audit_logs so it appears in the lead Activity timeline.
+        let prev_stage: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(st.name, initcap(l.status))
+             FROM leads l
+             LEFT JOIN stages st ON st.id = l.stage_id
+             WHERE l.id = $1::uuid
+               AND l.branch_id = $2::uuid
+               AND l.status IN ('new', 'contacted')
+             FOR UPDATE OF l",
+        )
+        .bind(&id)
+        .bind(&caller.branch_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead stage read before proposal submit failed");
+            unexpected()
+        })?;
+        if let Some(from_stage) = prev_stage {
+            sqlx::query(
+                "UPDATE leads
+                 SET status = 'qualified',
+                     stage_id = (SELECT id FROM stages WHERE scope = 'lead' AND code = 'qualified')
+                 WHERE id = $1::uuid
+                   AND branch_id = $2::uuid",
+            )
+            .bind(&id)
+            .bind(&caller.branch_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead stage update after proposal submit failed");
+                unexpected()
+            })?;
+            let meta = serde_json::to_string(&serde_json::json!({
+                "reason": "Proposal submitted for internal approval",
+                "changes": { "stage": { "from": from_stage, "to": "Under Internal Review" } },
+            }))
+            .unwrap_or_else(|_| "{}".to_owned());
+            sqlx::query(
+                "INSERT INTO audit_logs (actor_type, actor_id, action, entity_type, entity_id, branch_id, meta)
+                 VALUES ('staff', $1::uuid, 'updated', 'lead', $2::uuid, $3::uuid, $4::jsonb)",
+            )
+            .bind(&caller.staff_id)
+            .bind(&id)
+            .bind(&caller.branch_id)
+            .bind(meta)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead stage audit after proposal submit failed");
+                unexpected()
+            })?;
+        }
+        tx.commit().await.map_err(|error| {
+            tracing::error!(%error, "lead proposal submit commit failed");
+            unexpected()
+        })?;
+    }
+
+    load_lead_proposal(&state.db, &caller.branch_id, &id)
+        .await?
+        .map(Json)
+        .ok_or_else(unexpected)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_lead_proposal(
+    db: &PgPool,
+    caller: &Caller,
+    lead_id: &str,
+    title: &str,
+    template: &str,
+    currency: &str,
+    price: i64,
+    discount_pct: i32,
+    summary: &str,
+) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let failed = |error: sqlx::Error, what: &str| {
+        tracing::error!(%error, "lead proposal {what} failed");
+        unexpected()
+    };
+    let mut tx = db
+        .begin()
+        .await
+        .map_err(|error| failed(error, "transaction"))?;
+    let client_id: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM clients WHERE lead_id = $1::uuid
+         UNION
+         SELECT converted_client_id::text FROM leads
+         WHERE id = $1::uuid AND converted_client_id IS NOT NULL
+         LIMIT 1",
+    )
+    .bind(lead_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| failed(error, "client lookup"))?;
+    let id: String = sqlx::query_scalar(
+        r#"
+        WITH next_no AS (
+          SELECT COALESCE(MAX(CAST(substring(proposal_no FROM '([0-9]+)$') AS int)), 0) + 1 AS n
+          FROM proposals
+          WHERE proposal_no LIKE 'PR-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-%'
+        )
+        INSERT INTO proposals (
+          proposal_no, client_id, lead_id, branch_id, template_id, owner_id, status, currency, total_minor
+        )
+        SELECT 'PR-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
+                 lpad(next_no.n::text, GREATEST(5, length(next_no.n::text)), '0'),
+               $1::uuid,
+               $2::uuid,
+               $3::uuid,
+               (SELECT id FROM proposal_templates WHERE name = $4 AND is_active LIMIT 1),
+               $5::uuid,
+               'draft',
+               $6,
+               $7
+        FROM next_no
+        RETURNING id::text
+        "#,
+    )
+    .bind(&client_id)
+    .bind(lead_id)
+    .bind(&caller.branch_id)
+    .bind(template)
+    .bind(&caller.staff_id)
+    .bind(currency)
+    .bind(price)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        if is_unique(&error) {
+            invalid("Could not save the proposal. Try again.".into())
+        } else {
+            failed(error, "insert")
+        }
+    })?;
+    let mut content = content_json(
+        title,
+        template,
+        discount_pct,
+        "",
+        "Created from lead profile.",
+    );
+    content["summary"] = serde_json::Value::String(summary.to_owned());
+    let version_id: String = sqlx::query_scalar(
+        r#"
+        INSERT INTO proposal_versions (
+          proposal_id, version_no, content, subtotal_minor, discount_minor, tax_minor,
+          total_minor, currency, is_locked, created_by
+        )
+        VALUES ($1::uuid, 1, $2, $3, 0, 0, $3, $4, FALSE, $5::uuid)
+        RETURNING id::text
+        "#,
+    )
+    .bind(&id)
+    .bind(&content)
+    .bind(price)
+    .bind(currency)
+    .bind(&caller.staff_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| failed(error, "version insert"))?;
+    sqlx::query(
+        r#"
+        INSERT INTO proposal_items (
+          version_id, kind, description, quantity, unit_price_minor, discount_minor, sort_order
+        )
+        VALUES ($1::uuid, 'fee', $2, 1, $3, 0, 0)
+        "#,
+    )
+    .bind(&version_id)
+    .bind(if template.is_empty() { title } else { template })
+    .bind(price)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| failed(error, "line insert"))?;
+    sqlx::query("UPDATE proposals SET current_version_id = $2::uuid WHERE id = $1::uuid")
+        .bind(&id)
+        .bind(&version_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "version link"))?;
+    tx.commit().await.map_err(|error| failed(error, "commit"))?;
+    Ok(id)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn update_lead_proposal(
+    db: &PgPool,
+    caller: &Caller,
+    proposal_id: &str,
+    title: &str,
+    template: &str,
+    currency: &str,
+    price: i64,
+    discount_pct: i32,
+    summary: &str,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let failed = |error: sqlx::Error, what: &str| {
+        if is_locked_edit(&error) {
+            return invalid("This proposal version is locked.".into());
+        }
+        tracing::error!(%error, "lead proposal {what} failed");
+        unexpected()
+    };
+    let mut tx = db
+        .begin()
+        .await
+        .map_err(|error| failed(error, "transaction"))?;
+    let Some(stored) = lock_proposal(&mut tx, proposal_id, &caller.branch_id).await? else {
+        return Err(not_found());
+    };
+    let line = if template.is_empty() { title } else { template };
+    let content = serde_json::json!({
+        "title": title,
+        "template": template,
+        "discount_pct": discount_pct,
+        "summary": summary,
+    });
+    if stored.is_locked || matches!(stored.status.as_str(), "rejected" | "negotiation") {
+        let version_no: i32 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(version_no), 0) + 1 FROM proposal_versions WHERE proposal_id = $1::uuid",
+        )
+        .bind(proposal_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "version number"))?;
+        let new_id: String = sqlx::query_scalar(
+            r#"
+            INSERT INTO proposal_versions (
+              proposal_id, version_no, content, subtotal_minor, discount_minor, tax_minor,
+              total_minor, currency, is_locked, created_by
+            )
+            SELECT $1::uuid, $2, v.content || $3, $4, 0, 0, $4, $5, FALSE, $6::uuid
+            FROM proposal_versions v WHERE v.id = $7::uuid
+            RETURNING id::text
+            "#,
+        )
+        .bind(proposal_id)
+        .bind(version_no)
+        .bind(&content)
+        .bind(price)
+        .bind(currency)
+        .bind(&caller.staff_id)
+        .bind(&stored.version_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "version insert"))?;
+        sqlx::query(
+            r#"
+            INSERT INTO proposal_items (
+              version_id, kind, description, quantity, unit_price_minor, discount_minor, sort_order
+            )
+            VALUES ($1::uuid, 'fee', $2, 1, $3, 0, 0)
+            "#,
+        )
+        .bind(&new_id)
+        .bind(line)
+        .bind(price)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "line insert"))?;
+        sqlx::query(
+            "UPDATE proposals SET current_version_id = $2::uuid, status = 'draft' WHERE id = $1::uuid",
+        )
+        .bind(proposal_id)
+        .bind(&new_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "version link"))?;
+    } else {
+        sqlx::query(
+            r#"
+            UPDATE proposal_versions
+            SET content = content || $2,
+                subtotal_minor = $3,
+                total_minor = $3,
+                currency = $4
+            WHERE id = $1::uuid AND is_locked = FALSE
+            "#,
+        )
+        .bind(&stored.version_id)
+        .bind(&content)
+        .bind(price)
+        .bind(currency)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "version update"))?;
+        sqlx::query(
+            "UPDATE proposal_items SET unit_price_minor = $2, description = $3 WHERE version_id = $1::uuid",
+        )
+        .bind(&stored.version_id)
+        .bind(price)
+        .bind(line)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| failed(error, "line update"))?;
+    }
+    sqlx::query(
+        r#"
+        UPDATE proposals
+        SET currency = $2,
+            total_minor = $3,
+            template_id = (SELECT id FROM proposal_templates WHERE name = $4 AND is_active LIMIT 1)
+        WHERE id = $1::uuid
+        "#,
+    )
+    .bind(proposal_id)
+    .bind(currency)
+    .bind(price)
+    .bind(template)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| failed(error, "total update"))?;
+    tx.commit().await.map_err(|error| failed(error, "commit"))?;
+    Ok(())
 }

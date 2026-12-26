@@ -8,6 +8,8 @@
 
 #[path = "../../crates/app/config.rs"]
 mod config;
+#[path = "../../crates/app/db_events.rs"]
+mod db_events;
 
 use std::error::Error;
 use std::time::Instant;
@@ -60,12 +62,41 @@ async fn run() -> Result<(), Box<dyn Error>> {
     // This seed truncates CRM tables. Require an explicit opt-in and reject production-like DB names.
     let db_name = cfg.database.name.to_ascii_lowercase();
     if db_name.contains("prod") || db_name.contains("live") {
-        return Err(format!("refusing to run destructive dev seed against database '{}'", cfg.database.name).into());
+        return Err(format!(
+            "refusing to run destructive dev seed against database '{}'",
+            cfg.database.name
+        )
+        .into());
     }
     if std::env::var("ALLOW_DESTRUCTIVE_DEV_SEED").as_deref() != Ok("1") {
         return Err("destructive dev seed blocked; set ALLOW_DESTRUCTIVE_DEV_SEED=1 only for a disposable development database".into());
     }
+    let started = Instant::now();
+    db_events::log("seed started");
+    db_events::log(&format!(
+        "target database: {}",
+        db_events::target(&cfg.database)
+    ));
 
+    let pool = connect(&cfg.database).await?;
+    let mut conn = pool.acquire().await?;
+
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations' ORDER BY tablename",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("cannot list tables: {e}"))?;
+    if tables.is_empty() {
+        return Err("no tables to seed; run migrations first".into());
+    }
+    db_events::log(&format!(
+        "WARNING: seed will TRUNCATE {} tables (all rows deleted, identities restarted): {}",
+        tables.len(),
+        tables.join(", ")
+    ));
+    db_events::confirm("truncate and reseed this database", &cfg.database.name)
+        .map_err(|e: String| -> Box<dyn Error> { e.into() })?;
     let pool = connect(&cfg.database).await?;
     let mut conn = pool.acquire().await?;
 
@@ -87,6 +118,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     seed_work(&mut conn).await?;
     seed_platform(&mut conn).await?;
     verify(&mut conn, through).await?;
+
+    db_events::log(&format!(
+        "seed finished on {} in {:.1}s",
+        db_events::target(&cfg.database),
+        started.elapsed().as_secs_f64()
+    ));
 
     println!("dev password for every account: {DEV_PASSWORD}");
     println!("super admins: admin_1@wizeworkspace.local, admin_2@wizeworkspace.local, admin_3@wizeworkspace.local");
@@ -169,55 +206,156 @@ fn add_staff(
 fn roster() -> Vec<Staff> {
     let mut out = Vec::with_capacity(19);
 
-    add_staff(&mut out, "Elena", "Cruz", "admin", "sales", "MNL", Some("admin_1@wizeworkspace.local"));
-    add_staff(&mut out, "Marco", "Santos", "admin", "sales", "MNL", Some("admin_2@wizeworkspace.local"));
-    add_staff(&mut out, "Amina", "Reyes", "admin", "sales", "MNL", Some("admin_3@wizeworkspace.local"));
+    add_staff(
+        &mut out,
+        "Elena",
+        "Cruz",
+        "admin",
+        "sales",
+        "MNL",
+        Some("admin_1@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Marco",
+        "Santos",
+        "admin",
+        "sales",
+        "MNL",
+        Some("admin_2@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Amina",
+        "Reyes",
+        "admin",
+        "sales",
+        "MNL",
+        Some("admin_3@wizeworkspace.local"),
+    );
 
-    add_staff(&mut out, "Nora", "Cruz", "marketing_manager", "marketing", "MNL", Some("manager_marketing@wizeworkspace.local"));
-    add_staff(&mut out, "Liza", "Bautista", "sales_manager", "sales", "MNL", Some("manager_sales@wizeworkspace.local"));
-    add_staff(&mut out, "Paolo", "Reyes", "accounting_manager", "accounting", "MNL", Some("manager_accounting@wizeworkspace.local"));
-    add_staff(&mut out, "Elena", "Santos", "documentation_manager", "documentation", "MNL", Some("manager_documentation@wizeworkspace.local"));
+    add_staff(
+        &mut out,
+        "Nora",
+        "Cruz",
+        "marketing_manager",
+        "marketing",
+        "MNL",
+        Some("manager_marketing@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Liza",
+        "Bautista",
+        "sales_manager",
+        "sales",
+        "MNL",
+        Some("manager_sales@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Paolo",
+        "Reyes",
+        "accounting_manager",
+        "accounting",
+        "MNL",
+        Some("manager_accounting@wizeworkspace.local"),
+    );
+    add_staff(
+        &mut out,
+        "Elena",
+        "Santos",
+        "documentation_manager",
+        "documentation",
+        "MNL",
+        Some("manager_documentation@wizeworkspace.local"),
+    );
 
     for (first, last, email) in [
         ("Maya", "Cruz", "marketing_1@wizeworkspace.local"),
         ("Ada", "Lim", "marketing_2@wizeworkspace.local"),
         ("Nico", "Mercado", "marketing_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "marketing_officer", "marketing", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "marketing_officer",
+            "marketing",
+            "MNL",
+            Some(email),
+        );
     }
     for (first, last, email) in [
         ("Luis", "Tan", "sales_1@wizeworkspace.local"),
         ("Rita", "Cruz", "sales_2@wizeworkspace.local"),
         ("Dante", "Flores", "sales_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "case_officer", "sales", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "case_officer",
+            "sales",
+            "MNL",
+            Some(email),
+        );
     }
     for (first, last, email) in [
         ("Mia", "Garcia", "accounting_1@wizeworkspace.local"),
         ("Cora", "Tan", "accounting_2@wizeworkspace.local"),
         ("Emilio", "Reyes", "accounting_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "accountant", "accounting", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "accountant",
+            "accounting",
+            "MNL",
+            Some(email),
+        );
     }
     for (first, last, email) in [
         ("Leo", "Flores", "documentation_1@wizeworkspace.local"),
         ("Yana", "Bautista", "documentation_2@wizeworkspace.local"),
         ("Lila", "Aquino", "documentation_3@wizeworkspace.local"),
     ] {
-        add_staff(&mut out, first, last, "documentation_officer", "documentation", "MNL", Some(email));
+        add_staff(
+            &mut out,
+            first,
+            last,
+            "documentation_officer",
+            "documentation",
+            "MNL",
+            Some(email),
+        );
     }
 
-    assert_eq!(out.len(), 19, "staff roster must contain exactly 19 accounts");
+    assert_eq!(
+        out.len(),
+        19,
+        "staff roster must contain exactly 19 accounts"
+    );
     let mut emails: Vec<_> = out.iter().map(|s| s.email.clone()).collect();
     emails.sort();
     let total = emails.len();
     emails.dedup();
     assert_eq!(emails.len(), total, "staff emails must be unique");
     assert_eq!(out.iter().filter(|s| s.role == "admin").count(), 3);
-    assert_eq!(out.iter().filter(|s| s.role.ends_with("_manager")).count(), 4);
-    assert_eq!(out.iter().filter(|s| matches!(
-        s.role, "marketing_officer" | "case_officer" | "accountant" | "documentation_officer"
-    )).count(), 12);
+    assert_eq!(
+        out.iter().filter(|s| s.role.ends_with("_manager")).count(),
+        4
+    );
+    assert_eq!(
+        out.iter()
+            .filter(|s| matches!(
+                s.role,
+                "marketing_officer" | "case_officer" | "accountant" | "documentation_officer"
+            ))
+            .count(),
+        12
+    );
     out
 }
 
@@ -335,6 +473,7 @@ async fn seed_leads_activity(conn: &mut PgConnection) -> Result<(), Box<dyn Erro
 async fn seed_proposals(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
     step(conn, "proposal templates", PROPOSAL_TEMPLATES).await?;
     step(conn, "proposals", PROPOSALS).await?;
+    step(conn, "lead proposal (sales pipeline)", LEAD_PROPOSALS).await?;
     step(conn, "proposal versions", PROPOSAL_VERSIONS).await?;
     step(conn, "proposal current version", PROPOSAL_CURRENT).await?;
     step(conn, "proposal items and milestones", PROPOSAL_LINES).await?;
@@ -360,9 +499,7 @@ async fn seed_finance(conn: &mut PgConnection) -> Result<i32, Box<dyn Error>> {
     } else if year > SEED_YEAR {
         12
     } else {
-        return Err(
-            format!("system clock year {year} is before the seed year {SEED_YEAR}").into(),
-        );
+        return Err(format!("system clock year {year} is before the seed year {SEED_YEAR}").into());
     };
 
     for month in 1..=through {
@@ -631,7 +768,7 @@ const STAGES_AND_SOURCES: &str = r#"
 INSERT INTO stages (scope, code, name, sort_order, department_id) VALUES
   ('lead', 'new', 'New', 10, (SELECT id FROM departments WHERE code = 'sales')),
   ('lead', 'contacted', 'Contacted', 20, (SELECT id FROM departments WHERE code = 'sales')),
-  ('lead', 'qualified', 'Qualified', 30, (SELECT id FROM departments WHERE code = 'sales')),
+  ('lead', 'qualified', 'Under Internal Review', 30, (SELECT id FROM departments WHERE code = 'sales')),
   ('lead', 'converted', 'Converted', 40, (SELECT id FROM departments WHERE code = 'sales')),
   ('lead', 'lost', 'Lost', 50, (SELECT id FROM departments WHERE code = 'sales')),
   ('client', 'intake', 'Intake', 10, (SELECT id FROM departments WHERE code = 'documentation')),
@@ -648,7 +785,10 @@ INSERT INTO lead_sources (code, name) VALUES
   ('tiktok', 'TikTok'),
   ('partner_school', 'Partner school'),
   ('seminar', 'Seminar'),
-  ('event_registration', 'Event Registration')
+  ('event_registration', 'Event Registration'),
+  ('social_media', 'Social media'),
+  ('instagram', 'Instagram'),
+  ('campaign', 'Campaign')
 "#;
 
 const SCHOOLS_AND_PROGRAMS: &str = r#"
@@ -1145,13 +1285,104 @@ JOIN proposal_templates t ON t.name = CASE
   ELSE 'FSW pathway' END
 "#;
 
+// Lead proposals for the sales pipeline (Open Pipeline, Pipeline by Stage, Open Pipeline by Product).
+// 18 proposals per month, January up to the current month (Asia/Manila). Each one belongs to a real
+// open lead (contacted/qualified, never converted) and uses that lead's branch and the branch sales manager as owner, a proposal template, and catalog packages/services. Per month: 6 to 12 stay open (at least one in each of
+// draft, pending_approval, approved, sent, viewed, negotiation; more in later months), the rest are
+// rejected or expired (recent ones whose 30-day validity has not passed yet are rejected).
+// client_id stays NULL, so contracts, invoices and payments (joined on client_id) are not affected.
+const LEAD_PROPOSALS: &str = r#"
+WITH clock AS (
+  SELECT (now() AT TIME ZONE 'Asia/Manila')::date AS today,
+         EXTRACT(MONTH FROM now() AT TIME ZONE 'Asia/Manila')::int AS cur_month
+),
+slots AS (
+  SELECT m.m, k.k, row_number() OVER (ORDER BY m.m, k.k) AS seq
+  FROM clock c
+  CROSS JOIN generate_series(1, c.cur_month) AS m(m)
+  CROSS JOIN generate_series(0, 17) AS k(k)
+),
+days AS (
+  SELECT s.*,
+         c.today,
+         -- varies the package mix and deal count from month to month
+         s.m * 5 + s.k * 7 AS h,
+         make_date(2026, s.m, 1)
+           + CASE WHEN s.m = c.cur_month
+                  THEN (s.k * (EXTRACT(DAY FROM c.today)::int - 1)) / 18
+                  ELSE (s.k * EXTRACT(DAY FROM (make_date(2026, s.m, 1) + INTERVAL '1 month' - INTERVAL '1 day'))::int) / 18
+             END AS day
+  FROM slots s CROSS JOIN clock c
+),
+picked AS (
+  SELECT d.*, l.id AS lead_id, l.branch_id, l.assigned_to
+  FROM days d
+  -- deterministic open lead: n > 500 is never converted, and n % 100 in 45..94 is contacted/qualified
+  JOIN leads l ON l.lead_no = 'LD-2026-' || lpad((700 * (100 + d.seq) + 45 + (d.seq * 7) % 50)::text, 7, '0')
+  WHERE l.status IN ('qualified', 'contacted')
+    AND l.converted_client_id IS NULL
+),
+plan AS (
+  SELECT p.seq, p.m, p.day, p.h, p.lead_id, p.branch_id,
+         -- k 0..5: one proposal in each open status; k 6..11: extra open proposals, more in later months;
+         -- the rest are rejected, or expired once their 30-day validity has passed
+         CASE WHEN p.k < 6 OR (p.k < 12 AND p.k - 6 < (p.m * 5) % 7)
+                THEN (ARRAY['draft','pending_approval','approved','sent','viewed','negotiation'])[1 + p.k % 6]
+              WHEN p.k < 15 OR p.day + 30 >= p.today THEN 'rejected'
+              ELSE 'expired' END AS status,
+         LEAST(
+           (p.day::timestamp + TIME '09:00' + ((p.seq * 37) % 480) * INTERVAL '1 minute') AT TIME ZONE 'Asia/Manila',
+           now() - INTERVAL '1 hour'
+         ) AS created_ts,
+         COALESCE(mgr.id, p.assigned_to) AS owner_id,
+         t.id AS template_id,
+         pk.price_minor + CASE WHEN (p.h / 2) % 3 <> 0 THEN sv.default_price_minor ELSE 0 END AS total_minor
+  FROM picked p
+  JOIN proposal_templates t
+    ON t.name = CASE WHEN p.seq % 3 = 1 THEN 'FSW pathway' ELSE 'Student pathway' END
+  JOIN packages pk
+    ON pk.code = (ARRAY['student_pathway','fsw_pathway','family_sponsorship'])[1 + p.h % 3]
+  JOIN LATERAL (
+    SELECT s.default_price_minor FROM services s
+    ORDER BY s.code
+    OFFSET ((p.h / 3) % (SELECT count(*)::int FROM services))
+    LIMIT 1
+  ) sv ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT s.id
+    FROM staff_assignments a
+    JOIN staff_users s ON s.id = a.staff_id
+    JOIN roles r ON r.id = a.role_id AND r.code = 'sales_manager'
+    WHERE a.branch_id = p.branch_id AND a.is_primary
+    ORDER BY s.email LIMIT 1
+  ) mgr ON TRUE
+)
+INSERT INTO proposals (
+  proposal_no, lead_id, client_id, branch_id, template_id, owner_id, status,
+  currency, total_minor, valid_until, sent_at, created_at, updated_at
+)
+SELECT
+  'PR-2026-' || lpad((500 + seq)::text, 5, '0'),
+  lead_id, NULL, branch_id, template_id, owner_id, status,
+  'PHP', total_minor,
+  day + 30,
+  CASE WHEN status IN ('sent','viewed','negotiation','expired')
+         OR (status = 'rejected' AND seq % 2 = 0)
+       THEN LEAST(created_ts + INTERVAL '1 day', now()) END,
+  created_ts, created_ts
+FROM plan
+"#;
+
 const PROPOSAL_VERSIONS: &str = r#"
 INSERT INTO proposal_versions (
   proposal_id, version_no, content, subtotal_minor, discount_minor, tax_minor,
-  total_minor, currency, is_locked, created_by
+  total_minor, currency, is_locked, created_by, created_at
 )
-SELECT id, 1, '{"title":"Accepted pathway"}'::jsonb,
-       5000000, 0, 0, 5000000, 'PHP', TRUE, owner_id
+SELECT id, 1,
+       CASE WHEN client_id IS NOT NULL THEN '{"title":"Accepted pathway"}'::jsonb
+            ELSE '{"title":"Pathway proposal"}'::jsonb END,
+       total_minor, 0, 0, total_minor, currency,
+       status NOT IN ('draft','pending_approval'), owner_id, created_at
 FROM proposals
 "#;
 
@@ -1168,17 +1399,57 @@ INSERT INTO proposal_items (
 )
 SELECT v.id, 'package', p.id, p.name, 1, 4500000, 0, 0
 FROM proposal_versions v
+JOIN proposals pr ON pr.id = v.proposal_id AND pr.client_id IS NOT NULL
 JOIN packages p ON p.code = 'student_pathway';
 INSERT INTO proposal_items (
   version_id, kind, service_id, description, quantity, unit_price_minor, discount_minor, sort_order
 )
 SELECT v.id, 'service', s.id, s.name, 1, 500000, 0, 1
 FROM proposal_versions v
+JOIN proposals pr ON pr.id = v.proposal_id AND pr.client_id IS NOT NULL
 JOIN services s ON s.code = 'initial_consultation';
 INSERT INTO proposal_payment_milestones (version_id, label, amount_minor, due_on, sort_order)
-SELECT id, 'Deposit', 2000000, DATE '2026-02-01', 0 FROM proposal_versions
+SELECT v.id, 'Deposit', 2000000, DATE '2026-02-01', 0
+FROM proposal_versions v JOIN proposals pr ON pr.id = v.proposal_id AND pr.client_id IS NOT NULL
 UNION ALL
-SELECT id, 'Balance', 3000000, DATE '2026-06-01', 1 FROM proposal_versions
+SELECT v.id, 'Balance', 3000000, DATE '2026-06-01', 1
+FROM proposal_versions v JOIN proposals pr ON pr.id = v.proposal_id AND pr.client_id IS NOT NULL;
+-- Lead proposals: package and optional add-on service chosen the same way as total_minor.
+INSERT INTO proposal_items (
+  version_id, kind, package_id, description, quantity, unit_price_minor, discount_minor, sort_order
+)
+SELECT v.id, 'package', pk.id, pk.name, 1, pk.price_minor, 0, 0
+FROM proposal_versions v
+JOIN proposals pr ON pr.id = v.proposal_id AND pr.lead_id IS NOT NULL
+CROSS JOIN LATERAL (
+  SELECT EXTRACT(MONTH FROM pr.created_at)::int * 5
+       + (((substring(pr.proposal_no FROM '([0-9]+)$'))::int - 501) % 18) * 7 AS h
+) h
+JOIN packages pk
+  ON pk.code = (ARRAY['student_pathway','fsw_pathway','family_sponsorship'])[1 + h.h % 3];
+INSERT INTO proposal_items (
+  version_id, kind, service_id, description, quantity, unit_price_minor, discount_minor, sort_order
+)
+SELECT v.id, 'service', sv.id, sv.name, 1, sv.default_price_minor, 0, 1
+FROM proposal_versions v
+JOIN proposals pr ON pr.id = v.proposal_id AND pr.lead_id IS NOT NULL
+CROSS JOIN LATERAL (
+  SELECT EXTRACT(MONTH FROM pr.created_at)::int * 5
+       + (((substring(pr.proposal_no FROM '([0-9]+)$'))::int - 501) % 18) * 7 AS h
+) h
+JOIN LATERAL (
+  SELECT s.id, s.name, s.default_price_minor FROM services s
+  ORDER BY s.code
+  OFFSET ((h.h / 3) % (SELECT count(*)::int FROM services))
+  LIMIT 1
+) sv ON TRUE
+WHERE (h.h / 2) % 3 <> 0;
+INSERT INTO proposal_payment_milestones (version_id, label, amount_minor, due_on, sort_order)
+SELECT v.id, 'Deposit', v.total_minor * 4 / 10, (pr.created_at AT TIME ZONE 'Asia/Manila')::date + 14, 0
+FROM proposal_versions v JOIN proposals pr ON pr.id = v.proposal_id AND pr.lead_id IS NOT NULL
+UNION ALL
+SELECT v.id, 'Balance', v.total_minor - v.total_minor * 4 / 10, (pr.created_at AT TIME ZONE 'Asia/Manila')::date + 60, 1
+FROM proposal_versions v JOIN proposals pr ON pr.id = v.proposal_id AND pr.lead_id IS NOT NULL
 "#;
 
 const PROPOSAL_ACTIVITY: &str = r#"
@@ -1186,19 +1457,64 @@ INSERT INTO proposal_approvals (
   proposal_id, version_id, level_no, approver_id, status, comment, decided_at
 )
 SELECT id, current_version_id, 1, owner_id, 'approved', 'Approved for sending', accepted_at
-FROM proposals WHERE current_version_id IS NOT NULL;
+FROM proposals WHERE current_version_id IS NOT NULL AND client_id IS NOT NULL;
 INSERT INTO proposal_events (proposal_id, version_id, event_type, actor_type, actor_id, occurred_at)
-SELECT id, current_version_id, 'sent', 'staff', owner_id, sent_at FROM proposals
+SELECT id, current_version_id, 'sent', 'staff', owner_id, sent_at FROM proposals WHERE client_id IS NOT NULL
 UNION ALL
 SELECT p.id, p.current_version_id, 'accepted', 'portal', pu.id, p.accepted_at
 FROM proposals p JOIN portal_users pu ON pu.client_id = p.client_id;
 INSERT INTO proposal_comments (proposal_id, version_id, author_type, author_id, body)
-SELECT id, current_version_id, 'staff', owner_id, 'Sent the accepted pathway proposal.' FROM proposals
+SELECT id, current_version_id, 'staff', owner_id, 'Sent the accepted pathway proposal.'
+FROM proposals WHERE client_id IS NOT NULL
 UNION ALL
 SELECT p.id, p.current_version_id, 'portal', pu.id, 'Please proceed with the pathway.'
 FROM proposals p
 JOIN portal_users pu ON pu.client_id = p.client_id
-WHERE (substring(p.proposal_no FROM '([0-9]+)$'))::int <= 50
+WHERE (substring(p.proposal_no FROM '([0-9]+)$'))::int <= 50;
+-- Lead proposals: approval state follows the proposal status.
+INSERT INTO proposal_approvals (
+  proposal_id, version_id, level_no, approver_id, status, comment, decided_at, created_at
+)
+SELECT p.id, p.current_version_id, 1, COALESCE(mgr.id, p.owner_id),
+       CASE p.status WHEN 'pending_approval' THEN 'pending'
+                     WHEN 'draft' THEN 'revision_requested'
+                     WHEN 'rejected' THEN 'rejected'
+                     ELSE 'approved' END,
+       CASE p.status WHEN 'pending_approval' THEN NULL
+                     WHEN 'draft' THEN 'Please revise the pricing before approval'
+                     WHEN 'rejected' THEN 'Discount too high'
+                     ELSE 'Approved for sending' END,
+       CASE WHEN p.status = 'pending_approval' THEN NULL
+            ELSE LEAST(p.created_at + INTERVAL '12 hours', now()) END,
+       p.created_at
+FROM proposals p
+LEFT JOIN LATERAL (
+  SELECT s.id
+  FROM staff_assignments a
+  JOIN staff_users s ON s.id = a.staff_id
+  JOIN roles r ON r.id = a.role_id AND r.code = 'sales_manager'
+  WHERE a.branch_id = p.branch_id AND a.is_primary
+  ORDER BY s.email LIMIT 1
+) mgr ON TRUE
+WHERE p.lead_id IS NOT NULL AND p.status <> 'draft';
+INSERT INTO proposal_events (proposal_id, version_id, event_type, actor_type, actor_id, occurred_at)
+SELECT id, current_version_id, 'created', 'staff', owner_id, created_at
+FROM proposals WHERE lead_id IS NOT NULL
+UNION ALL
+SELECT id, current_version_id, 'sent', 'staff', owner_id, sent_at
+FROM proposals WHERE lead_id IS NOT NULL AND sent_at IS NOT NULL
+UNION ALL
+SELECT id, current_version_id, status, 'staff', owner_id,
+       LEAST(COALESCE(sent_at, created_at) + INTERVAL '3 days', now())
+FROM proposals WHERE lead_id IS NOT NULL AND status IN ('viewed','negotiation','rejected','expired');
+INSERT INTO proposal_comments (proposal_id, version_id, author_type, author_id, body, created_at)
+SELECT id, current_version_id, 'staff', owner_id,
+       CASE status WHEN 'negotiation' THEN 'Lead asked for a lower package price.'
+                   WHEN 'rejected' THEN 'Lead chose another agency.'
+                   WHEN 'expired' THEN 'No reply from the lead before the proposal expired.'
+                   ELSE 'Pathway proposal prepared for the lead.' END,
+       created_at
+FROM proposals WHERE lead_id IS NOT NULL
 "#;
 
 const CONTRACTS: &str = r#"
@@ -1215,7 +1531,7 @@ SELECT
   'signed', 1, '{"title":"Memorandum of agreement"}'::jsonb,
   DATE '2026-01-15', DATE '2027-01-15', timestamptz '2026-01-15 04:00+00', p.owner_id
 FROM clients c
-JOIN proposals p ON p.client_id = c.id;
+JOIN proposals p ON p.client_id = c.id AND p.status = 'accepted';
 INSERT INTO contract_signatures (
   contract_id, signer_type, signer_id, signed_at, ip_address, user_agent, evidence_hash
 )

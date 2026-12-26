@@ -25,7 +25,7 @@ SELECT l.id::text AS id,
        COALESCE(l.timezone, '') AS timezone,
        COALESCE(src.name, '') AS source,
        COALESCE(l.interest, '') AS interest,
-       COALESCE(st.name, initcap(l.status)) AS stage,
+       COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
        l.status,
        l.is_fsw,
        l.rank_score AS score,
@@ -35,6 +35,10 @@ SELECT l.id::text AS id,
        COALESCE(c.client_no, '') AS client_no,
        COALESCE(partner.name, '') AS partner_name,
        COALESCE(partner.kind, '') AS partner_kind,
+       COALESCE(l.partner_institution_id::text, '') AS partner_institution_id,
+       COALESCE(l.nationality_country_id::text, '') AS nationality_country_id,
+       COALESCE(l.residence_country_id::text, '') AS residence_country_id,
+       COALESCE(l.home_address, '') AS home_address,
        to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
        to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
 FROM leads l
@@ -52,11 +56,16 @@ WHERE l.id = $1::uuid AND l.branch_id = $2::uuid
 pub(super) fn routes() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/check-unique", get(check_unique))
         .route("/{id}/comments", post(add_comment))
         .route("/{id}/assignments", post(reassign))
         .route("/{id}/schedules", post(add_schedule))
         .route("/{id}/engagements", post(add_engagement))
         .route("/{id}/convert", post(convert))
+        .route(
+            "/{id}/proposal",
+            get(super::proposals::lead_proposal).put(super::proposals::save_lead_proposal),
+        )
         .route("/{id}", get(one).patch(update).delete(remove))
 }
 
@@ -66,7 +75,7 @@ pub(super) fn client_routes() -> Router<Arc<ApiState>> {
         .route("/{id}", get(client_one))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub(super) struct CreateLead {
     #[serde(default)]
     pub(super) first_name: String,
@@ -89,9 +98,47 @@ pub(super) struct CreateLead {
     #[serde(default)]
     pub(super) starts_at: String,
     #[serde(default)]
+    #[allow(dead_code)]
     pub(super) confirm_duplicate: bool,
     #[serde(default)]
     pub(super) partner_institution_id: String,
+    // Web form details. Empty when the lead is captured from another screen.
+    #[serde(default)]
+    pub(super) middle_name: String,
+    #[serde(default)]
+    pub(super) home_address: String,
+    #[serde(default)]
+    pub(super) home_latitude: Option<f64>,
+    #[serde(default)]
+    pub(super) home_longitude: Option<f64>,
+    #[serde(default)]
+    pub(super) inquiry_type: String,
+    #[serde(default)]
+    pub(super) inquiry_other: String,
+    #[serde(default)]
+    pub(super) destination_country_id: String,
+    /// True when the lead comes from the web form capture card, which requires
+    /// a valid email, a phone with country code, an inquiry type and a destination.
+    #[serde(default)]
+    pub(super) webform: bool,
+    /// Birthday, `YYYY-MM-DD`. Empty when not given.
+    #[serde(default)]
+    pub(super) date_of_birth: String,
+    /// Social media accounts or links: facebook, instagram, tiktok, linkedin.
+    #[serde(default)]
+    pub(super) social_media: SocialMedia,
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct SocialMedia {
+    #[serde(default)]
+    facebook: String,
+    #[serde(default)]
+    instagram: String,
+    #[serde(default)]
+    tiktok: String,
+    #[serde(default)]
+    linkedin: String,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +163,22 @@ struct PatchLead {
     assigned_to: Option<Option<String>>,
     #[serde(default)]
     confirm_duplicate: bool,
+    #[serde(default)]
+    middle_name: Option<String>,
+    #[serde(default)]
+    partner_institution_id: Option<String>,
+    #[serde(default)]
+    nationality_country_id: Option<String>,
+    #[serde(default)]
+    residence_country_id: Option<String>,
+    #[serde(default)]
+    preferred_language: Option<String>,
+    #[serde(default)]
+    timezone: Option<String>,
+    #[serde(default)]
+    home_address: Option<String>,
+    #[serde(default)]
+    score: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -145,6 +208,10 @@ struct LeadRow {
     partner_kind: String,
     created_at: String,
     updated_at: String,
+    partner_institution_id: String,
+    nationality_country_id: String,
+    residence_country_id: String,
+    home_address: String,
 }
 
 #[derive(serde::Serialize)]
@@ -182,6 +249,21 @@ pub(super) struct LeadBody {
     schedules: Vec<LeadSchedule>,
     events: Vec<LeadEvent>,
     engagements: Vec<LeadEngagement>,
+    partner_institution_id: String,
+    nationality_country_id: String,
+    residence_country_id: String,
+    home_address: String,
+    stage_changes: Vec<LeadStageChange>,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct LeadStageChange {
+    id: String,
+    from_stage: String,
+    to_stage: String,
+    reason: String,
+    changed_by: String,
+    changed_at: String,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -296,7 +378,21 @@ pub(super) struct Draft {
     pub(super) schedule_on: Option<String>,
     pub(super) starts_at: String,
     pub(super) partner_institution_id: Option<String>,
+    pub(super) middle_name: Option<String>,
+    pub(super) home_address: String,
+    pub(super) home_pin: Option<(f64, f64)>,
+    pub(super) inquiry_type: String,
+    pub(super) inquiry_other: String,
+    pub(super) destination_country_id: Option<String>,
+    pub(super) date_of_birth: Option<String>,
+    pub(super) social_media: serde_json::Value,
 }
+
+/// Map pin of the home address: latitude and longitude.
+type Pin = (f64, f64);
+
+/// Inquiry types offered on the web form.
+const INQUIRY_TYPES: [&str; 5] = ["student", "tourist", "owp", "eeprofile", "other"];
 
 pub(super) enum WriteError {
     Http((StatusCode, Json<ErrorBody>)),
@@ -432,9 +528,8 @@ async fn list(
     let mut build_filters = |ts_col: &str, record_binds: bool| -> String {
         let mut clauses = Vec::new();
         clauses.push("l.branch_id = $1::uuid".to_owned());
-        clauses.push(
-            "($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned(),
-        );
+        clauses
+            .push("($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned());
         let mut idx = 4usize;
         if let Some(ref pat) = q_pattern {
             if record_binds {
@@ -450,7 +545,7 @@ async fn list(
                 binds.push(st.clone());
             }
             clauses.push(format!(
-                "lower(COALESCE(st.name, initcap(l.status))) = lower(${idx})"
+                "lower(COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END)) = lower(${idx})"
             ));
             idx += 1;
         }
@@ -494,7 +589,7 @@ async fn list(
                    COALESCE(l.email::text, '') AS email,
                    COALESCE(l.phone, '') AS phone,
                    COALESCE(src.name, '') AS source,
-                   COALESCE(st.name, initcap(l.status)) AS stage,
+                   COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
                    l.status,
                    l.rank_score AS score,
                    l.is_fsw,
@@ -568,7 +663,7 @@ async fn list(
                            COALESCE(l.email::text, '') AS email,
                            COALESCE(l.phone, '') AS phone,
                            COALESCE(src.name, '') AS source,
-                           COALESCE(st.name, initcap(l.status)) AS stage,
+                           COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
                            l.status,
                            l.rank_score AS score,
                            l.is_fsw,
@@ -609,7 +704,7 @@ async fn list(
                            COALESCE(l.email::text, '') AS email,
                            COALESCE(l.phone, '') AS phone,
                            COALESCE(src.name, '') AS source,
-                           COALESCE(st.name, initcap(l.status)) AS stage,
+                           COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
                            l.status,
                            l.rank_score AS score,
                            l.is_fsw,
@@ -683,16 +778,7 @@ async fn create(
         peer.ip(),
     );
     let draft = draft_from_create(&state.db, &caller, &body).await?;
-    if !body.confirm_duplicate {
-        reject_duplicates(
-            &state.db,
-            &caller.branch_id,
-            &draft.email,
-            draft.phone.as_deref(),
-            None,
-        )
-        .await?;
-    }
+    reject_duplicates(&state.db, &draft.email, draft.phone.as_deref(), None).await?;
     for attempt in 0..2 {
         match insert_lead(&state.db, &caller, &draft, &ip, None).await {
             Ok(lead) => {
@@ -770,7 +856,6 @@ async fn update(
     if !body.confirm_duplicate && (next.email != current.email || next.phone != current.phone) {
         reject_duplicates(
             &state.db,
-            &caller.branch_id,
             &next.email,
             empty_as_none(&next.phone),
             Some(&id),
@@ -1150,6 +1235,33 @@ pub(super) async fn draft_from_create(
     let first_name = required_name(&body.first_name, "First name")?;
     let last_name = required_name(&body.last_name, "Last name")?;
     let email = required_email(&body.email)?;
+    if body.webform && !email_looks_valid(&email) {
+        return Err(invalid("Enter a valid email address.".into()));
+    }
+    let phone = optional_phone(&body.phone)?;
+    let phone = match phone {
+        Some(phone) if body.webform => Some(phone_with_country_code(db, &phone).await?),
+        other => other,
+    };
+    if body.webform && phone.is_none() {
+        return Err(invalid(
+            "Phone is required and must start with a country code, for example +63.".into(),
+        ));
+    }
+    let middle_name = optional_label(&body.middle_name, "Middle name")?;
+    let home_address = optional_label(&body.home_address, "Home address")?;
+    let home_pin = home_pin(body.home_latitude, body.home_longitude)?;
+    let (inquiry_type, inquiry_other) =
+        inquiry(&body.inquiry_type, &body.inquiry_other, body.webform)?;
+    let destination_country_id = destination_country(
+        db,
+        &body.destination_country_id,
+        &inquiry_type,
+        body.webform,
+    )
+    .await?;
+    let date_of_birth = date_of_birth(db, &body.date_of_birth).await?;
+    let social_media = social_media(&body.social_media)?;
     let phone = optional_phone(&body.phone)?;
     let source_id = source_id(db, &body.source).await?;
     let interest = optional_label(&body.interest, "Interest")?;
@@ -1167,7 +1279,238 @@ pub(super) async fn draft_from_create(
         schedule_on,
         starts_at,
         partner_institution_id,
+        middle_name: empty_as_none(&middle_name).map(str::to_owned),
+        home_address,
+        home_pin,
+        inquiry_type,
+        inquiry_other,
+        destination_country_id,
+        date_of_birth,
+        social_media,
     })
+}
+
+/// Simple shape check: one `@`, something before it, and a dotted domain after it.
+fn email_looks_valid(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.contains('@')
+        && !email.chars().any(char::is_whitespace)
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
+}
+
+/// Keeps a leading `+` and the digits, dropping spaces, dashes and brackets.
+/// The number must start with a dial code stored in `countries`.
+async fn phone_with_country_code(
+    db: &PgPool,
+    raw: &str,
+) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let compact: String = raw
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '(' | ')' | '.'))
+        .collect();
+    let message =
+        "Phone must start with a valid country code, for example +63 for the Philippines.";
+    let Some(digits) = compact.strip_prefix('+') else {
+        return Err(invalid(message.into()));
+    };
+    if digits.len() < 8 || digits.len() > 15 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(message.into()));
+    }
+    let known: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+          SELECT 1 FROM countries
+          WHERE is_active
+            AND dial_code IS NOT NULL
+            AND $1 LIKE dial_code || '%'
+            AND length($1) > length(dial_code)
+        )
+        "#,
+    )
+    .bind(&compact)
+    .fetch_one(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "dial code lookup failed");
+        unexpected()
+    })?;
+    if !known {
+        return Err(invalid(message.into()));
+    }
+    Ok(compact)
+}
+
+fn home_pin(
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+) -> Result<Option<Pin>, (StatusCode, Json<ErrorBody>)> {
+    match (latitude, longitude) {
+        (None, None) => Ok(None),
+        (Some(lat), Some(lng))
+            if lat.is_finite()
+                && lng.is_finite()
+                && (-90.0..=90.0).contains(&lat)
+                && (-180.0..=180.0).contains(&lng) =>
+        {
+            Ok(Some((lat, lng)))
+        }
+        _ => Err(invalid("The home address pin is not valid.".into())),
+    }
+}
+
+fn inquiry(
+    raw_type: &str,
+    raw_other: &str,
+    required: bool,
+) -> Result<(String, String), (StatusCode, Json<ErrorBody>)> {
+    let kind = raw_type.trim().to_ascii_lowercase();
+    if kind.is_empty() {
+        if required {
+            return Err(invalid("Inquiry type is required.".into()));
+        }
+        return Ok((String::new(), String::new()));
+    }
+    if !INQUIRY_TYPES.contains(&kind.as_str()) {
+        return Err(invalid(
+            "Inquiry type must be Student, Tourist, OWP, EE Profile or Other.".into(),
+        ));
+    }
+    if kind != "other" {
+        return Ok((kind, String::new()));
+    }
+    let other = optional_label(raw_other, "Inquiry")?;
+    if other.is_empty() {
+        return Err(invalid("Please specify the inquiry type.".into()));
+    }
+    Ok((kind, other))
+}
+
+/// Birthday as `YYYY-MM-DD`. Optional; must be a real day from 1900 up to today (Asia/Manila).
+async fn date_of_birth(
+    db: &PgPool,
+    raw: &str,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let invalid_birthday = || invalid("Birthday must be a valid date, not in the future.".into());
+    let parts: Vec<&str> = raw.split('-').collect();
+    let [year, month, day] = parts.as_slice() else {
+        return Err(invalid_birthday());
+    };
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 {
+        return Err(invalid_birthday());
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        year.parse::<i32>(),
+        month.parse::<u32>(),
+        day.parse::<u32>(),
+    ) else {
+        return Err(invalid_birthday());
+    };
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    if year < 1900 || day == 0 || day > days_in_month {
+        return Err(invalid_birthday());
+    }
+    let value = format!("{year:04}-{month:02}-{day:02}");
+    let today: String = sqlx::query_scalar(
+        "SELECT to_char((now() AT TIME ZONE 'Asia/Manila')::date, 'YYYY-MM-DD')",
+    )
+    .fetch_one(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "birthday check failed");
+        unexpected()
+    })?;
+    if value > today {
+        return Err(invalid_birthday());
+    }
+    Ok(Some(value))
+}
+
+/// Social media accounts as a JSON object, keeping only the non-empty entries.
+fn social_media(input: &SocialMedia) -> Result<serde_json::Value, (StatusCode, Json<ErrorBody>)> {
+    let mut out = serde_json::Map::new();
+    for (key, raw) in [
+        ("facebook", &input.facebook),
+        ("instagram", &input.instagram),
+        ("tiktok", &input.tiktok),
+        ("linkedin", &input.linkedin),
+    ] {
+        let value = raw.trim();
+        if value.chars().count() > 200 {
+            return Err(invalid("A social media account is too long.".into()));
+        }
+        if !value.is_empty() {
+            out.insert(key.to_owned(), serde_json::Value::String(value.to_owned()));
+        }
+    }
+    Ok(serde_json::Value::Object(out))
+}
+
+/// Checks the destination is an active destination country. Student inquiries
+/// are limited to destination countries that have an active school.
+async fn destination_country(
+    db: &PgPool,
+    raw: &str,
+    inquiry_type: &str,
+    required: bool,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        if required {
+            return Err(invalid("Destination country is required.".into()));
+        }
+        return Ok(None);
+    }
+    let student = inquiry_type == "student";
+    let id: Option<String> = sqlx::query_scalar(
+        r#"
+        SELECT c.id::text
+        FROM countries c
+        WHERE c.id = $1::uuid
+          AND c.is_active
+          AND c.is_destination
+          AND (NOT $2 OR EXISTS (
+                SELECT 1 FROM schools s WHERE s.country_id = c.id AND s.is_active))
+        "#,
+    )
+    .bind(raw)
+    .bind(student)
+    .fetch_optional(db)
+    .await
+    .map_err(|error| {
+        if error
+            .as_database_error()
+            .and_then(|db| db.code())
+            .is_some_and(|code| code == "22P02")
+        {
+            return invalid("Unknown destination country.".into());
+        }
+        tracing::error!(%error, "destination lookup failed");
+        unexpected()
+    })?;
+    match id {
+        Some(id) => Ok(Some(id)),
+        None if student => Err(invalid(
+            "This destination country is not available for student inquiries.".into(),
+        )),
+        None => Err(invalid("Unknown destination country.".into())),
+    }
 }
 
 async fn active_partner(
@@ -1210,68 +1553,14 @@ struct Patched {
     is_fsw: bool,
     interest: String,
     assigned_to: Option<String>,
-}
-
-async fn apply_patch(
-    db: &PgPool,
-    caller: &Caller,
-    current: &LeadRow,
-    body: &PatchLead,
-) -> Result<Patched, (StatusCode, Json<ErrorBody>)> {
-    let first_name = match &body.first_name {
-        Some(value) => required_name(value, "First name")?,
-        None => current.first_name.clone(),
-    };
-    let last_name = match &body.last_name {
-        Some(value) => required_name(value, "Last name")?,
-        None => current.last_name.clone(),
-    };
-    let email = match &body.email {
-        Some(value) => required_email(value)?,
-        None => current.email.clone(),
-    };
-    let phone = match &body.phone {
-        Some(value) => optional_phone(value)?.unwrap_or_default(),
-        None => current.phone.clone(),
-    };
-    let source_id = match &body.source {
-        Some(value) => source_id(db, value).await?,
-        None => current_source_id(db, &current.id).await?,
-    };
-    let (stage_id, status) = match &body.stage {
-        Some(value) => {
-            let (stage_id, status) = stage_for_name(db, value).await?;
-            // A folio is created only by POST /convert. A stage patch must not
-            // mark the lead converted on its own.
-            if status == "converted" && current.status != "converted" {
-                return Err(convert_required());
-            }
-            (stage_id, status)
-        }
-        None => current_stage(db, &current.id).await?,
-    };
-    let is_fsw = body.is_fsw.unwrap_or(current.is_fsw);
-    let interest = match &body.interest {
-        Some(value) => optional_label(value, "Interest")?,
-        None => current.interest.clone(),
-    };
-    let assigned_to = match &body.assigned_to {
-        None => current.assigned_to.clone(),
-        Some(None) => None,
-        Some(Some(value)) => optional_officer(db, &caller.branch_id, Some(value)).await?,
-    };
-    Ok(Patched {
-        first_name,
-        last_name,
-        email,
-        phone,
-        source_id,
-        stage_id,
-        status,
-        is_fsw,
-        interest,
-        assigned_to,
-    })
+    middle_name: String,
+    partner_institution_id: Option<String>,
+    nationality_country_id: Option<String>,
+    residence_country_id: Option<String>,
+    preferred_language: String,
+    timezone: String,
+    home_address: String,
+    score: i32,
 }
 
 pub(super) async fn insert_lead(
@@ -1298,25 +1587,38 @@ pub(super) async fn insert_lead(
         })?,
     };
     let assignee = pick_officer(&mut tx, &caller.branch_id, "case_officer", &day).await?;
+    // Serialize lead_no generation so concurrent captures always get last + 1 without collisions.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('leads_lead_no'))")
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead number lock failed");
+            WriteError::Http(unexpected())
+        })?;
     let id: String = sqlx::query_scalar(
         r#"
         WITH next_no AS (
-          SELECT COALESCE(MAX(CAST(substring(lead_no FROM '([0-9]+)$') AS int)), 0) + 1 AS n
+          SELECT COALESCE(MAX(CAST(substring(lead_no FROM '([0-9]+)$') AS bigint)), 0) + 1 AS n
           FROM leads
-          WHERE lead_no LIKE 'LD-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-%'
+          WHERE lead_no ~ '^LD-[0-9]{4}-[0-9]+$'
         )
         INSERT INTO leads (
           branch_id, lead_no, first_name, last_name, email, phone,
           source_id, interest, stage_id, status, is_fsw, rank_score, assigned_to, created_by,
-          partner_institution_id
+          partner_institution_id,
+          middle_name, home_address, home_latitude, home_longitude,
+          inquiry_type, inquiry_other, destination_country_id,
+          date_of_birth, social_media
         )
         SELECT $1::uuid,
                'LD-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-' ||
-                 lpad(next_no.n::text, GREATEST(5, length(next_no.n::text)), '0'),
+                 lpad(next_no.n::text, GREATEST(7, length(next_no.n::text)), '0'),
                $2, $3, $4, $5,
                $6::uuid, $7,
                (SELECT id FROM stages WHERE scope = 'lead' AND code = 'new'),
-               'new', $8, 0, $9::uuid, $10::uuid, $11::uuid
+               'new', $8, 0, $9::uuid, $10::uuid, $11::uuid,
+               $12, $13, $14, $15, $16, $17, $18::uuid,
+               $19::date, $20::jsonb
         FROM next_no
         RETURNING id::text
         "#,
@@ -1332,9 +1634,21 @@ pub(super) async fn insert_lead(
     .bind(&assignee)
     .bind(&caller.staff_id)
     .bind(&draft.partner_institution_id)
+    .bind(&draft.middle_name)
+    .bind(&draft.home_address)
+    .bind(draft.home_pin.map(|pin| pin.0))
+    .bind(draft.home_pin.map(|pin| pin.1))
+    .bind(&draft.inquiry_type)
+    .bind(&draft.inquiry_other)
+    .bind(&draft.destination_country_id)
+    .bind(&draft.date_of_birth)
+    .bind(&draft.social_media)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
+        if let Some(conflict) = unique_conflict(&error) {
+            return WriteError::Http(conflict);
+        }
         if is_unique(&error) {
             return WriteError::Unique;
         }
@@ -1403,122 +1717,145 @@ pub(super) async fn insert_lead(
     Ok(body)
 }
 
-async fn save_patch(
-    db: &PgPool,
-    caller: &Caller,
-    id: &str,
-    current: &LeadRow,
-    next: &Patched,
-    meta: &serde_json::Value,
-    ip: &str,
-) -> Result<(), (StatusCode, Json<ErrorBody>)> {
-    let mut tx = db.begin().await.map_err(|error| {
-        tracing::error!(%error, "lead update transaction failed");
-        unexpected()
-    })?;
-    let phone = empty_as_none(&next.phone).map(str::to_owned);
-    sqlx::query(
-        r#"
-        UPDATE leads
-        SET first_name = $1,
-            last_name = $2,
-            email = $3,
-            phone = $4,
-            source_id = $5::uuid,
-            interest = $6,
-            stage_id = $7::uuid,
-            status = $8,
-            is_fsw = $9,
-            assigned_to = $10::uuid
-        WHERE id = $11::uuid AND branch_id = $12::uuid
-        "#,
-    )
-    .bind(&next.first_name)
-    .bind(&next.last_name)
-    .bind(&next.email)
-    .bind(&phone)
-    .bind(&next.source_id)
-    .bind(&next.interest)
-    .bind(&next.stage_id)
-    .bind(&next.status)
-    .bind(next.is_fsw)
-    .bind(&next.assigned_to)
-    .bind(id)
-    .bind(&caller.branch_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "lead update failed");
-        unexpected()
-    })?;
-    if next.assigned_to != current.assigned_to {
-        if let Some(officer) = &next.assigned_to {
-            sqlx::query(
-                r#"
-                INSERT INTO lead_assignments (lead_id, from_staff_id, to_staff_id, assigned_by)
-                VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)
-                "#,
-            )
-            .bind(id)
-            .bind(&current.assigned_to)
-            .bind(officer)
-            .bind(&caller.staff_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "lead assignment insert failed");
-                unexpected()
-            })?;
-        }
-    }
-    write_audit(&mut tx, caller, "updated", id, meta.clone(), ip).await?;
-    sync_lead_event(&mut tx, id, next).await?;
-    tx.commit().await.map_err(|error| {
-        tracing::error!(%error, "lead update commit failed");
-        unexpected()
-    })?;
-    Ok(())
+#[derive(Deserialize, Default)]
+struct CheckUniqueQuery {
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    phone: String,
+    #[serde(default)]
+    exclude_id: String,
 }
 
-pub(super) async fn reject_duplicates(
+#[derive(serde::Serialize)]
+struct UniqueCheckBody {
+    email_taken: bool,
+    phone_taken: bool,
+}
+
+async fn check_unique(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<CheckUniqueQuery>,
+) -> Result<Json<UniqueCheckBody>, (StatusCode, Json<ErrorBody>)> {
+    let _caller = authorize(&state, &headers).await?;
+    let email = query.email.trim();
+    let phone = empty_as_none(&query.phone);
+    let exclude_id = if query.exclude_id.trim().is_empty() {
+        None
+    } else {
+        match staff_id(&query.exclude_id) {
+            Some(id) => Some(id),
+            None => return Err(invalid("Invalid lead id.".into())),
+        }
+    };
+    let (email_taken, phone_taken) =
+        lead_contact_taken(&state.db, email, phone, exclude_id.as_deref()).await?;
+    Ok(Json(UniqueCheckBody {
+        email_taken,
+        phone_taken,
+    }))
+}
+
+async fn lead_contact_taken(
     db: &PgPool,
-    branch_id: &str,
     email: &str,
     phone: Option<&str>,
     except_id: Option<&str>,
-) -> Result<(), (StatusCode, Json<ErrorBody>)> {
-    let phone = phone.unwrap_or("");
-    let numbers: Vec<String> = sqlx::query_scalar(
+) -> Result<(bool, bool), (StatusCode, Json<ErrorBody>)> {
+    let email = email.trim();
+    let phone = phone.unwrap_or("").trim();
+    let row: (bool, bool) = sqlx::query_as(
         r#"
-        SELECT lead_no
-        FROM leads
-        WHERE branch_id = $1::uuid
-          AND ($4::uuid IS NULL OR id <> $4::uuid)
-          AND (
-            ($2::text <> '' AND lower(email::text) = lower($2))
-            OR ($3::text <> '' AND phone = $3)
-          )
-        ORDER BY lead_no
+        SELECT
+          EXISTS (
+            SELECT 1
+            FROM leads
+            WHERE ($3::uuid IS NULL OR id <> $3::uuid)
+              AND $1::text <> ''
+              AND email IS NOT NULL
+              AND btrim(email::text) <> ''
+              AND lower(btrim(email::text)) = lower(btrim($1))
+          ) AS email_taken,
+          EXISTS (
+            SELECT 1
+            FROM leads
+            WHERE ($3::uuid IS NULL OR id <> $3::uuid)
+              AND regexp_replace(btrim($2), '[^0-9+]', '', 'g') <> ''
+              AND phone IS NOT NULL
+              AND btrim(phone) <> ''
+              AND regexp_replace(btrim(phone), '[^0-9+]', '', 'g')
+                = regexp_replace(btrim($2), '[^0-9+]', '', 'g')
+          ) AS phone_taken
         "#,
     )
-    .bind(branch_id)
     .bind(email)
     .bind(phone)
     .bind(except_id)
-    .fetch_all(db)
+    .fetch_one(db)
     .await
     .map_err(|error| {
         tracing::error!(%error, "lead duplicate lookup failed");
         unexpected()
     })?;
-    if numbers.is_empty() {
+    Ok(row)
+}
+
+pub(super) async fn reject_duplicates(
+    db: &PgPool,
+    email: &str,
+    phone: Option<&str>,
+    except_id: Option<&str>,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let (email_taken, phone_taken) = lead_contact_taken(db, email, phone, except_id).await?;
+    if !email_taken && !phone_taken {
         return Ok(());
     }
+    let (code, message) = match (email_taken, phone_taken) {
+        (true, true) => (
+            "duplicate_email_phone",
+            "This email address and phone number are already used by another lead.",
+        ),
+        (true, false) => (
+            "duplicate_email",
+            "This email address is already used by another lead.",
+        ),
+        (false, true) => (
+            "duplicate_phone",
+            "This phone number is already used by another lead.",
+        ),
+        (false, false) => unreachable!(),
+    };
     Err((
         StatusCode::CONFLICT,
         Json(ErrorBody {
-            error: "duplicate_lead".into(),
-            message: format!("Possible duplicate: {}.", numbers.join(", ")),
+            error: code.into(),
+            message: message.into(),
+        }),
+    ))
+}
+
+fn unique_conflict(error: &sqlx::Error) -> Option<(StatusCode, Json<ErrorBody>)> {
+    let db = error.as_database_error()?;
+    if db.code().as_deref() != Some("23505") {
+        return None;
+    }
+    let (code, message) = match db.constraint() {
+        Some("uq_leads_email_ci") => (
+            "duplicate_email",
+            "This email address is already used by another lead.",
+        ),
+        Some("uq_leads_phone_norm") => (
+            "duplicate_phone",
+            "This phone number is already used by another lead.",
+        ),
+        _ => return None,
+    };
+    Some((
+        StatusCode::CONFLICT,
+        Json(ErrorBody {
+            error: code.into(),
+            message: message.into(),
         }),
     ))
 }
@@ -1667,6 +2004,7 @@ async fn load_related(
         Vec<LeadSchedule>,
         Vec<LeadEvent>,
         Vec<LeadEngagement>,
+        Vec<LeadStageChange>,
     ),
     (StatusCode, Json<ErrorBody>),
 > {
@@ -1779,7 +2117,41 @@ async fn load_related(
         tracing::error!(%error, "lead engagements read failed");
         unexpected()
     })?;
-    Ok((comments, assignments, schedules, events, engagements))
+    let stage_changes = sqlx::query_as(
+        r#"
+        SELECT a.id::text AS id,
+               COALESCE(a.meta->'changes'->'stage'->>'from', '') AS from_stage,
+               COALESCE(a.meta->'changes'->'stage'->>'to', '') AS to_stage,
+               COALESCE(a.meta->>'reason', '') AS reason,
+               COALESCE(NULLIF(trim(u.first_name || ' ' || u.last_name), ''), 'System') AS changed_by,
+               to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS changed_at
+        FROM audit_logs a
+        JOIN leads l ON l.id = a.entity_id
+        LEFT JOIN staff_users u ON u.id = a.actor_id
+        WHERE a.entity_type = 'lead'
+          AND a.entity_id = $1::uuid
+          AND l.branch_id = $2::uuid
+          AND a.meta->'changes' ? 'stage'
+        ORDER BY a.created_at DESC, a.id DESC
+        "#,
+    )
+    .bind(id)
+    .bind(branch_id)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead stage changes read failed");
+        unexpected()
+    })?;
+
+    Ok((
+        comments,
+        assignments,
+        schedules,
+        events,
+        engagements,
+        stage_changes,
+    ))
 }
 
 async fn load_lead(
@@ -2172,9 +2544,19 @@ async fn convert_once(
     let created: Option<(String, String)> = sqlx::query_as(
         r#"
         WITH next_no AS (
-          SELECT COALESCE(MAX(CAST(substring(client_no FROM '([0-9]+)$') AS int)), 0) + 1 AS n
-          FROM clients
-          WHERE client_no LIKE 'CL-' || to_char(now() AT TIME ZONE 'UTC', 'YYYY') || '-%'
+          SELECT GREATEST(
+            COALESCE((
+              SELECT MAX(CAST(substring(lead_no FROM '([0-9]+)$') AS bigint))
+              FROM leads
+              WHERE lead_no ~ '^LD-[0-9]{4}-[0-9]+$'
+            ), 0),
+            COALESCE((
+              SELECT MAX(CAST(substring(payload->>'lead_no' FROM '([0-9]+)$') AS bigint))
+              FROM archive_records
+              WHERE source_table = 'leads'
+                AND payload->>'lead_no' ~ '^LD-[0-9]{4}-[0-9]+$'
+            ), 0)
+          ) + 1 AS n
         )
         INSERT INTO clients (
           branch_id, client_no, lead_id, first_name, last_name, email, phone,
@@ -2213,6 +2595,20 @@ async fn convert_once(
     let Some((client_id, client_no)) = created else {
         return Err(WriteError::Http(not_found()));
     };
+    let prev_stage: String = sqlx::query_scalar(
+        "SELECT COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END)
+         FROM leads l
+         LEFT JOIN stages st ON st.id = l.stage_id
+         WHERE l.id = $1::uuid AND l.branch_id = $2::uuid",
+    )
+    .bind(id)
+    .bind(&caller.branch_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead convert prior stage read failed");
+        WriteError::Http(unexpected())
+    })?;
     sqlx::query(
         r#"
         UPDATE leads
@@ -2229,6 +2625,17 @@ async fn convert_once(
     .await
     .map_err(|error| {
         tracing::error!(%error, "lead convert update failed");
+        WriteError::Http(unexpected())
+    })?;
+    sqlx::query(
+        "UPDATE proposals SET client_id = $1::uuid WHERE lead_id = $2::uuid AND client_id IS NULL",
+    )
+    .bind(&client_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead proposal link failed");
         WriteError::Http(unexpected())
     })?;
     sqlx::query(
@@ -2268,7 +2675,12 @@ async fn convert_once(
         caller,
         "converted",
         id,
-        serde_json::json!({ "client_id": client_id, "client_no": client_no }),
+        serde_json::json!({
+            "client_id": client_id,
+            "client_no": client_no,
+            "reason": "Converted to client",
+            "changes": { "stage": { "from": prev_stage, "to": "Converted" } },
+        }),
         ip,
     )
     .await
@@ -2364,6 +2776,7 @@ async fn present(
     body.schedules = related.2;
     body.events = related.3;
     body.engagements = related.4;
+    body.stage_changes = related.5;
     Ok(body)
 }
 
@@ -2437,6 +2850,14 @@ fn patched_from(row: &LeadRow) -> Patched {
         is_fsw: row.is_fsw,
         interest: row.interest.clone(),
         assigned_to: row.assigned_to.clone(),
+        middle_name: row.middle_name.clone(),
+        partner_institution_id: empty_as_none(&row.partner_institution_id).map(str::to_owned),
+        nationality_country_id: empty_as_none(&row.nationality_country_id).map(str::to_owned),
+        residence_country_id: empty_as_none(&row.residence_country_id).map(str::to_owned),
+        preferred_language: row.preferred_language.clone(),
+        timezone: row.timezone.clone(),
+        home_address: row.home_address.clone(),
+        score: row.score,
     }
 }
 
@@ -2590,6 +3011,11 @@ impl LeadRow {
             schedules: Vec::new(),
             events: Vec::new(),
             engagements: Vec::new(),
+            stage_changes: Vec::new(),
+            partner_institution_id: self.partner_institution_id,
+            nationality_country_id: self.nationality_country_id,
+            residence_country_id: self.residence_country_id,
+            home_address: self.home_address,
         }
     }
 }
@@ -3022,4 +3448,264 @@ pub(super) fn unexpected() -> (StatusCode, Json<ErrorBody>) {
             message: "Something went wrong.".into(),
         }),
     )
+}
+
+/// Optional profile text, trimmed and length checked.
+fn profile_text(
+    raw: &str,
+    label: &str,
+    max: usize,
+) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let value = raw.trim();
+    if value.chars().count() > max {
+        return Err(invalid(format!(
+            "{label} must be {max} characters or fewer."
+        )));
+    }
+    Ok(value.to_owned())
+}
+
+/// Optional country id. Empty clears it; otherwise it must be an active country.
+async fn profile_country(
+    db: &PgPool,
+    raw: &str,
+    label: &str,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let unknown = || invalid(format!("Unknown {label} country."));
+    if staff_id(raw).is_none() {
+        return Err(unknown());
+    }
+    let id: Option<String> =
+        sqlx::query_scalar("SELECT id::text FROM countries WHERE id = $1::uuid AND is_active")
+            .bind(raw)
+            .fetch_optional(db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead country lookup failed");
+                unexpected()
+            })?;
+    id.map(Some).ok_or_else(unknown)
+}
+
+/// Current profile columns that LEAD_SQL does not return.
+async fn current_profile(
+    db: &PgPool,
+    id: &str,
+) -> Result<(String, String, String), (StatusCode, Json<ErrorBody>)> {
+    sqlx::query_as(
+        "SELECT COALESCE(middle_name, ''), COALESCE(preferred_language, ''), COALESCE(timezone, '')
+         FROM leads WHERE id = $1::uuid",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead profile read failed");
+        unexpected()
+    })
+}
+
+async fn apply_patch(
+    db: &PgPool,
+    caller: &Caller,
+    current: &LeadRow,
+    body: &PatchLead,
+) -> Result<Patched, (StatusCode, Json<ErrorBody>)> {
+    let first_name = match &body.first_name {
+        Some(value) => required_name(value, "First name")?,
+        None => current.first_name.clone(),
+    };
+    let last_name = match &body.last_name {
+        Some(value) => required_name(value, "Last name")?,
+        None => current.last_name.clone(),
+    };
+    let email = match &body.email {
+        Some(value) => required_email(value)?,
+        None => current.email.clone(),
+    };
+    let phone = match &body.phone {
+        Some(value) => optional_phone(value)?.unwrap_or_default(),
+        None => current.phone.clone(),
+    };
+    let source_id = match &body.source {
+        Some(value) => source_id(db, value).await?,
+        None => current_source_id(db, &current.id).await?,
+    };
+    let (stage_id, status) = match &body.stage {
+        Some(value) => {
+            let (stage_id, status) = stage_for_name(db, value).await?;
+            if status == "converted" && current.status != "converted" {
+                return Err(convert_required());
+            }
+            (stage_id, status)
+        }
+        None => current_stage(db, &current.id).await?,
+    };
+    let is_fsw = body.is_fsw.unwrap_or(current.is_fsw);
+    let interest = match &body.interest {
+        Some(value) => optional_label(value, "Interest")?,
+        None => current.interest.clone(),
+    };
+    let assigned_to = match &body.assigned_to {
+        None => current.assigned_to.clone(),
+        Some(None) => None,
+        Some(Some(value)) => optional_officer(db, &caller.branch_id, Some(value)).await?,
+    };
+    let (current_middle, current_language, current_timezone) =
+        current_profile(db, &current.id).await?;
+    let middle_name = match &body.middle_name {
+        Some(value) => profile_text(value, "Middle name", 200)?,
+        None => current_middle,
+    };
+    let preferred_language = match &body.preferred_language {
+        Some(value) => profile_text(value, "Language", 100)?,
+        None => current_language,
+    };
+    let timezone = match &body.timezone {
+        Some(value) => profile_text(value, "Timezone", 100)?,
+        None => current_timezone,
+    };
+    let home_address = match &body.home_address {
+        Some(value) => profile_text(value, "Home address", 500)?,
+        None => current.home_address.clone(),
+    };
+    let partner_institution_id = match &body.partner_institution_id {
+        Some(value) => active_partner(db, value).await?,
+        None => empty_as_none(&current.partner_institution_id).map(str::to_owned),
+    };
+    let nationality_country_id = match &body.nationality_country_id {
+        Some(value) => profile_country(db, value, "nationality").await?,
+        None => empty_as_none(&current.nationality_country_id).map(str::to_owned),
+    };
+    let residence_country_id = match &body.residence_country_id {
+        Some(value) => profile_country(db, value, "residence").await?,
+        None => empty_as_none(&current.residence_country_id).map(str::to_owned),
+    };
+    let score = match body.score {
+        Some(value) if !(0..=100).contains(&value) => {
+            return Err(invalid("Lead rating must be between 0 and 100.".into()));
+        }
+        Some(value) => value,
+        None => current.score,
+    };
+    Ok(Patched {
+        first_name,
+        last_name,
+        email,
+        phone,
+        source_id,
+        stage_id,
+        status,
+        is_fsw,
+        interest,
+        assigned_to,
+        middle_name,
+        partner_institution_id,
+        nationality_country_id,
+        residence_country_id,
+        preferred_language,
+        timezone,
+        home_address,
+        score,
+    })
+}
+
+async fn save_patch(
+    db: &PgPool,
+    caller: &Caller,
+    id: &str,
+    current: &LeadRow,
+    next: &Patched,
+    meta: &serde_json::Value,
+    ip: &str,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let mut tx = db.begin().await.map_err(|error| {
+        tracing::error!(%error, "lead update transaction failed");
+        unexpected()
+    })?;
+    let phone = empty_as_none(&next.phone).map(str::to_owned);
+    sqlx::query(
+        r#"
+        UPDATE leads
+        SET first_name = $1,
+            last_name = $2,
+            email = $3,
+            phone = $4,
+            source_id = $5::uuid,
+            interest = $6,
+            stage_id = $7::uuid,
+            status = $8,
+            is_fsw = $9,
+            assigned_to = $10::uuid,
+            middle_name = NULLIF($13, ''),
+            partner_institution_id = $14::uuid,
+            nationality_country_id = $15::uuid,
+            residence_country_id = $16::uuid,
+            preferred_language = NULLIF($17, ''),
+            timezone = NULLIF($18, ''),
+            home_address = $19,
+            rank_score = $20
+        WHERE id = $11::uuid AND branch_id = $12::uuid
+        "#,
+    )
+    .bind(&next.first_name)
+    .bind(&next.last_name)
+    .bind(&next.email)
+    .bind(&phone)
+    .bind(&next.source_id)
+    .bind(&next.interest)
+    .bind(&next.stage_id)
+    .bind(&next.status)
+    .bind(next.is_fsw)
+    .bind(&next.assigned_to)
+    .bind(id)
+    .bind(&caller.branch_id)
+    .bind(&next.middle_name)
+    .bind(&next.partner_institution_id)
+    .bind(&next.nationality_country_id)
+    .bind(&next.residence_country_id)
+    .bind(&next.preferred_language)
+    .bind(&next.timezone)
+    .bind(&next.home_address)
+    .bind(next.score)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        if let Some(conflict) = unique_conflict(&error) {
+            return conflict;
+        }
+        tracing::error!(%error, "lead update failed");
+        unexpected()
+    })?;
+    if next.assigned_to != current.assigned_to {
+        if let Some(officer) = &next.assigned_to {
+            sqlx::query(
+                r#"
+                INSERT INTO lead_assignments (lead_id, from_staff_id, to_staff_id, assigned_by)
+                VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)
+                "#,
+            )
+            .bind(id)
+            .bind(&current.assigned_to)
+            .bind(officer)
+            .bind(&caller.staff_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead assignment insert failed");
+                unexpected()
+            })?;
+        }
+    }
+    write_audit(&mut tx, caller, "updated", id, meta.clone(), ip).await?;
+    sync_lead_event(&mut tx, id, next).await?;
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "lead update commit failed");
+        unexpected()
+    })?;
+    Ok(())
 }

@@ -7,13 +7,48 @@ edition = "2021"
 dioxus = { version = "=0.7.9", features = ["web", "router"] }
 futures = "0.3"
 reqwest = { version = "0.12", features = ["json"] }
-shared = { path = "../shared"}
+shared = { path = "../shared" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gloo-timers = { version = "0.3", features = ["futures"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Location", "Storage", "Document", "HtmlDocument", "Element", "HtmlElement", "HtmlAnchorElement", "IdbFactory", "IdbDatabase", "IdbObjectStore", "IdbTransaction", "IdbRequest", "IdbOpenDbRequest", "IdbTransactionMode", "Event", "EventTarget", "DomStringList", "Headers", "Request", "RequestInit", "Response", "ReadableStream", "ReadableStreamDefaultReader", "WebSocket", "MessageEvent"] }
+web-sys = { version = "0.3", features = [
+    "Window",
+    "DomRect",
+    "Location",
+    "Storage",
+    "Document",
+    "HtmlDocument",
+    "Element",
+    "HtmlElement",
+    "HtmlAnchorElement",
+    "IdbFactory",
+    "IdbDatabase",
+    "IdbObjectStore",
+    "IdbTransaction",
+    "IdbRequest",
+    "IdbOpenDbRequest",
+    "IdbTransactionMode",
+    "Event",
+    "EventTarget",
+    "DomStringList",
+    "Headers",
+    "Request",
+    "RequestInit",
+    "Response",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+    "Navigator",
+    "Geolocation",
+    "Position",
+    "Coordinates",
+    "PositionError",
+    "PositionOptions",
+    "WebSocket",
+    "MessageEvent",
+    "BroadcastChannel",
+] }
 sha2 = "0.10"
 js-sys = "0.3"
 calamine = "0.40"

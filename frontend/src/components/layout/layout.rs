@@ -265,7 +265,13 @@ pub(super) fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Rou
     }
 }
 
-pub(super) fn group(id: &str, label: &str, icon: &'static str, open: bool, children: Vec<NavItem>) -> NavItem {
+pub(super) fn group(
+    id: &str,
+    label: &str,
+    icon: &'static str,
+    open: bool,
+    children: Vec<NavItem>,
+) -> NavItem {
     NavItem {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -959,16 +965,31 @@ pub fn AuthenticatedLayout() -> Element {
             if !toast_rows.is_empty() {
                 div {
                     class: "note-toasts",
-                    role: "status",
-                    aria_live: "polite",
+                    role: "region",
+                    aria_label: "Notifications",
                     for toast in toast_rows {
                         {
                             let id = toast.id.clone();
                             let link = toast.link.clone();
                             let title = toast.title.clone();
                             let body = toast.body.clone();
+                            let tone = crate::live::toast_tone(&title);
+                            let tone_label = crate::live::toast_tone_label(tone);
+                            let has_link = crate::live::note_has_link(&link);
+                            let icon = match tone {
+                                "success" => icons::CHECK,
+                                "error" | "warning" => icons::CIRCLE_ALERT,
+                                _ => icons::BELL,
+                            };
                             rsx! {
-                                div { key: "{id}", class: "note-toast",
+                                div {
+                                    key: "{id}",
+                                    class: "note-toast note-toast-{tone}",
+                                    role: if tone == "error" { "alert" } else { "status" },
+                                    aria_live: if tone == "error" { "assertive" } else { "polite" },
+                                    span { class: "note-toast-icon", "aria-hidden": "true",
+                                        Icon { svg: icon, size: 18 }
+                                    }
                                     button {
                                         r#type: "button",
                                         class: "note-toast-open",
@@ -1004,23 +1025,32 @@ pub fn AuthenticatedLayout() -> Element {
                                                 }
                                             }
                                         },
-                                        strong { "{title}" }
+                                        span { class: "note-toast-kicker", "{tone_label}" }
+                                        strong { class: "note-toast-title", "{title}" }
                                         if !body.is_empty() {
-                                            span { "{body}" }
+                                            span { class: "note-toast-body", "{body}" }
+                                        }
+                                        if has_link {
+                                            span { class: "note-toast-action",
+                                                "View details"
+                                                Icon { svg: icons::CHEVRON_RIGHT, size: 14 }
+                                            }
                                         }
                                     }
                                     button {
                                         r#type: "button",
                                         class: "note-toast-close",
                                         aria_label: "Dismiss notification",
+                                        title: "Dismiss",
                                         onclick: {
                                             let id = id.clone();
                                             move |_| {
                                                 toasts.with_mut(|rows| rows.retain(|row| row.id != id));
                                             }
                                         },
-                                        "×"
+                                        Icon { svg: icons::X, size: 16 }
                                     }
+                                    span { class: "note-toast-progress", "aria-hidden": "true" }
                                 }
                             }
                         }

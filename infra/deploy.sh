@@ -88,6 +88,7 @@ on_failure() {
   log "DEPLOYMENT FAILED (exit code: ${exit_code})"
   log "Maintenance mode REMAINS ENABLED (${MAINT_FLAG})."
   log "Nginx is still serving HTTP 503 maintenance.html to users."
+  notify_clients maintenance || true
   log "Full log: ${LOG_FILE}"
   log ""
   log "To roll back to the last known working images:"
@@ -98,6 +99,44 @@ on_failure() {
   log "  rm -f ${MAINT_FLAG}"
   log "================================================================"
   exit "${exit_code}"
+}
+
+# Realtime maintenance signal for open browser tabs.
+# Publishes {"resource":"deploy","state":"maintenance"|"updated"} on the Redis
+# channel crm:refresh. api1/api2 already forward that channel to SSE clients,
+# and the frontend sends every tab to the real maintenance.html page.
+# Best effort: a failed publish never fails the deployment, because tabs that
+# miss the event still fall back to the 503 checks in the frontend.
+# The Redis password is read inside the redis container from config.toml
+# (/run/secrets/app_config) and is never printed.
+notify_clients() {
+  local state="$1"
+  local payload="{\"resource\":\"deploy\",\"state\":\"${state}\"}"
+  local receivers=""
+  if [ -z "$(compose ps -q redis 2>/dev/null || true)" ]; then
+    log "Redis is not running; skipped deploy event '${state}'."
+    return 0
+  fi
+  receivers="$(compose exec -T redis sh -c '
+    cfg() {
+      awk -v sec="[$1]" -v key="$2" '"'"'
+        { sub(/\r$/, "") }
+        /^\[/ { in_sec = ($0 == sec); next }
+        in_sec && $1 == key {
+          sub(/^[^=]*=[ \t]*"/, ""); sub(/"[ \t]*(#.*)?$/, ""); print; exit
+        }'"'"' /run/secrets/app_config
+    }
+    REDISCLI_AUTH="$(cfg redis password)" exec redis-cli --no-auth-warning PUBLISH crm:refresh "$1"
+  ' _ "${payload}" 2>/dev/null || true)"
+  case "${receivers}" in
+    ''|*[!0-9]*)
+      log "WARNING: could not publish deploy event '${state}' to Redis (clients fall back to 503 checks)."
+      ;;
+    *)
+      log "Published deploy event '${state}' on crm:refresh (${receivers} API subscriber(s))."
+      ;;
+  esac
+  return 0
 }
 
 trap on_failure ERR
@@ -137,6 +176,14 @@ main() {
   fi
   log "Verified: ${PUBLIC_URL}/ is serving HTTP 503 maintenance page."
 
+  # 2b. Tell every open tab, in realtime, to show the maintenance page.
+  #     api1/api2 are still the old, running containers here, so their SSE
+  #     streams are still open. Give the browsers a moment to navigate away
+  #     before anything else happens.
+  compose up -d --wait postgres redis
+  notify_clients maintenance
+  sleep "${MAINT_NOTIFY_WAIT_SECS:-2}"
+
   # 3. Preserve last known working images for rollback.
   if docker image inspect "${API_IMAGE}" >/dev/null 2>&1; then
     docker tag "${API_IMAGE}" "${API_ROLLBACK_IMAGE}"
@@ -147,8 +194,7 @@ main() {
     log "Tagged rollback image: ${WEB_ROLLBACK_IMAGE}"
   fi
 
-  # 4. Ensure database and cache are up (without touching nginx).
-  compose up -d --wait postgres redis
+  # 4. Database and cache were already started in step 2b (without touching nginx).
 
   # 5. Build new application images (Axum API + Dioxus web).
   if [ "${NO_CACHE:-0}" = "1" ]; then
@@ -198,8 +244,13 @@ main() {
   if [ "${live_web_code}" != "200" ] || [ "${live_api_code}" != "200" ]; then
     log "ERROR: Post-cutover check failed (web=${live_web_code}, api=${live_api_code}). Re-enabling maintenance!"
     printf 're_enabled_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "${MAINT_FLAG}"
+    notify_clients maintenance
     exit 1
   fi
+
+  # 11. Tell tabs that are still on the app (and did not get the maintenance page)
+  #     that the update finished. maintenance.html itself polls and returns on its own.
+  notify_clients updated
 
   log "Deployment succeeded! Public web=${live_web_code}, api=${live_api_code}. Nginx was not restarted."
 }

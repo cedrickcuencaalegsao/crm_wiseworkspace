@@ -7,6 +7,26 @@ use crate::hooks::use_auth::use_auth;
 use crate::leads_api::{self, BoardLead};
 use crate::state::LEAD_STAGES;
 
+/// Interest level label for a 0-100 lead rating (same thresholds as the lead profile).
+fn interest_level(score: i32) -> &'static str {
+    match score {
+        i32::MIN..=0 => "Not rated",
+        1..=39 => "Cold",
+        40..=69 => "Warm",
+        _ => "Hot",
+    }
+}
+
+/// Tone suffix for the interest level badge.
+fn interest_tone(score: i32) -> &'static str {
+    match score {
+        i32::MIN..=0 => "none",
+        1..=39 => "cold",
+        40..=69 => "warm",
+        _ => "hot",
+    }
+}
+
 fn move_lead_stage(
     token: String,
     counts: leads_api::NewLeadRefresh,
@@ -321,7 +341,17 @@ fn LeadCard(
         lead.source.clone()
     };
     let when = short_date(&lead.created_on);
-    let score_label = format!("Score {}", lead.score);
+    let rating_score = lead.score.clamp(0, 100);
+    let rating_label = interest_level(rating_score);
+    let rating_class = format!(
+        "lead-chip lead-card-rating lead-card-rating-{}",
+        interest_tone(rating_score)
+    );
+    let rating_title = if rating_score > 0 {
+        format!("Interest rating: {rating_score}%")
+    } else {
+        "Interest rating: not rated yet".to_owned()
+    };
     let fsw = lead.is_fsw;
     let captured = if lead.created_by_name.trim().is_empty() {
         "—".to_owned()
@@ -385,7 +415,7 @@ fn LeadCard(
                 }
             }
             div { class: "lead-card-chips",
-                span { class: "lead-chip", "{score_label}" }
+                span { class: "{rating_class}", title: "{rating_title}", "{rating_label}" }
                 span { class: "lead-chip", "{when}" }
             }
             p { class: "lead-card-meta", "Captured by: {captured}" }
