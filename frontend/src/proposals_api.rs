@@ -42,6 +42,9 @@ pub struct ProposalRecord {
     pub approvals_needed: u8,
     pub approvals_done: u8,
     pub confirmed: bool,
+    /// Set only on the approval response: "queued", "skipped_no_email", or none.
+    #[serde(default)]
+    pub approval_email_status: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

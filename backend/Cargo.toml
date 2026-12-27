@@ -15,6 +15,10 @@ path = "crates/app/main_migrate.rs"
 name = "seed"
 path = "database/seeds/seeds.rs"
 
+[[bin]]
+name = "worker"
+path = "crates/app/main_worker.rs"
+
 [dependencies]
 api = { path = "crates/api" }
 axum = "0.8"
@@ -25,5 +29,15 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
-sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "migrate", "macros"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = [
+	"json",
+	"rustls-tls",
+] }
+sqlx = { version = "0.9.1", features = [
+	"runtime-tokio",
+	"postgres",
+	"migrate",
+	"macros",
+] }
 redis = { version = "1.8.4", features = ["tokio-comp", "connection-manager"] }

@@ -110,6 +110,8 @@ struct ProposalBody {
     approvals_needed: u8,
     approvals_done: u8,
     confirmed: bool,
+    /// Set only on the approval response: "queued", "skipped_no_email", or null.
+    approval_email_status: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -283,20 +285,23 @@ async fn update(
     if let Some(status) = body.status.as_deref() {
         apply_status(&mut tx, &caller, &id, &mut stored, status).await?;
     }
+    let mut approval_email_status = None;
     if let Some(decision) = body.decision.as_deref() {
-        apply_decision(&mut tx, &caller, &id, &mut stored, decision).await?;
+        approval_email_status =
+            apply_decision(&mut tx, &caller, &id, &mut stored, decision).await?;
     }
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "proposal update commit failed");
         unexpected()
     })?;
     let heads = load_heads(&state.db, &caller.branch_id, Some(&id)).await?;
-    assemble(&state.db, heads)
+    let mut proposal = assemble(&state.db, heads)
         .await?
         .into_iter()
         .next()
-        .map(Json)
-        .ok_or_else(unexpected)
+        .ok_or_else(unexpected)?;
+    proposal.approval_email_status = approval_email_status;
+    Ok(Json(proposal))
 }
 
 async fn remove(
@@ -780,7 +785,9 @@ async fn apply_decision(
     proposal_id: &str,
     stored: &mut Stored,
     decision: &str,
-) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let prev_status = stored.status.clone();
+    let mut approval_email_status = None;
     match decision.trim() {
         "approve" => {
             if stored.status == "rejected" {
@@ -835,7 +842,86 @@ async fn apply_decision(
         }
         _ => return Err(invalid("Unknown decision.".into())),
     }
-    Ok(())
+    // Final approval: queue the client email in the same transaction, so the job
+    // exists only if the approval itself is committed. The worker sends it.
+    if prev_status != "approved" && stored.status == "approved" {
+        approval_email_status = Some(queue_approval_email(tx, proposal_id).await?);
+    }
+    Ok(approval_email_status)
+}
+
+/// Inserts a 'send_email' job for the approved proposal unless the client has no
+/// email or a job for this proposal is already queued, running or succeeded.
+/// Returns "queued" or "skipped_no_email".
+async fn queue_approval_email(
+    tx: &mut Transaction<'_, Postgres>,
+    proposal_id: &str,
+) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        r#"
+        SELECT COALESCE(p.client_id::text, ''), COALESCE(trim(c.email::text), '')
+        FROM proposals p
+        LEFT JOIN clients c ON c.id = p.client_id
+        WHERE p.id = $1::uuid
+        "#,
+    )
+    .bind(proposal_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal approval email client lookup failed");
+        unexpected()
+    })?;
+    let (client_id, email) = row.unwrap_or_default();
+    if email.is_empty() {
+        tracing::info!(proposal_id, "approval email skipped: client has no email");
+        return Ok("skipped_no_email".to_owned());
+    }
+
+    let existing: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM jobs
+            WHERE queue = 'mail'
+              AND kind = 'send_email'
+              AND payload->>'event' = 'proposal_approved'
+              AND payload->>'proposal_id' = $1
+              AND status IN ('queued', 'running', 'succeeded')
+        )
+        "#,
+    )
+    .bind(proposal_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal approval email job lookup failed");
+        unexpected()
+    })?;
+    if !existing {
+        sqlx::query(
+            r#"
+            INSERT INTO jobs (queue, kind, payload)
+            VALUES (
+                'mail',
+                'send_email',
+                jsonb_build_object(
+                    'event', 'proposal_approved',
+                    'proposal_id', $1::text,
+                    'client_id', $2::text
+                )
+            )
+            "#,
+        )
+        .bind(proposal_id)
+        .bind(&client_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "proposal approval email job insert failed");
+            unexpected()
+        })?;
+    }
+    Ok("queued".to_owned())
 }
 
 async fn ensure_approvals(
@@ -1287,6 +1373,7 @@ async fn assemble(
                 approvals_needed: needed,
                 approvals_done: done,
                 confirmed,
+                approval_email_status: None,
             }
         })
         .collect())

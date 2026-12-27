@@ -1274,6 +1274,8 @@ pub fn SalesLead(id: String) -> Element {
     let mut note = use_signal(String::new);
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
+    let toasts = crate::live::use_toasts();
+    let toast_seq = use_signal(|| 0u64);
     let record_id = use_signal(|| id.clone());
     let mut tab = use_signal(|| "proposal");
 
@@ -1767,8 +1769,37 @@ pub fn SalesLead(id: String) -> Element {
                                 spawn(async move {
                                     match crate::leads_api::convert_lead(&token, &id).await {
                                         Ok(client) => {
-                                            tone.set("ok");
-                                            notice.set(format!("Converted to client {}.", client.client_no));
+                                            let converted_text = format!("Converted to client {}.", client.client_no);
+                                            match client.welcome_email_status.as_deref() {
+                                                Some("queued") => {
+                                                    tone.set("ok");
+                                                    notice.set(format!("{converted_text} Welcome email queued for the client."));
+                                                    push_profile_toast(
+                                                        toasts,
+                                                        toast_seq,
+                                                        "Lead converted",
+                                                        format!("{converted_text} Welcome email queued for the client."),
+                                                    );
+                                                }
+                                                Some("skipped_no_email") => {
+                                                    tone.set("warn");
+                                                    notice.set(format!(
+                                                        "{converted_text} No welcome email was sent because this lead has no email address."
+                                                    ));
+                                                    push_profile_toast(
+                                                        toasts,
+                                                        toast_seq,
+                                                        "Warning: lead converted without email",
+                                                        format!(
+                                                            "{converted_text} No welcome email was sent because this lead has no email address."
+                                                        ),
+                                                    );
+                                                }
+                                                _ => {
+                                                    tone.set("ok");
+                                                    notice.set(converted_text);
+                                                }
+                                            }
                                             nav.push(Route::SalesClient {
                                                 id: client.id,
                                             });

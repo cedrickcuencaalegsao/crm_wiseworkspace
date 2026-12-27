@@ -317,10 +317,13 @@ pub struct AuditEntry {
     pub meta: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ConvertedLead {
     pub id: String,
     pub client_no: String,
+    /// Set on the conversion response: "queued", "skipped_no_email", or none.
+    #[serde(default)]
+    pub welcome_email_status: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

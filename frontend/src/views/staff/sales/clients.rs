@@ -766,12 +766,22 @@ fn save_proposal(
     spawn(async move {
         match crate::proposals_api::patch_proposal(&token, &id, body).await {
             Ok(row) => {
+                let mut approved_tone = "ok";
                 let message = match saved {
                     SaveNotice::Silent => String::new(),
                     SaveNotice::Text(text) => text.to_owned(),
                     SaveNotice::Approved => {
                         if row.approvals_done >= row.approvals_needed {
-                            "Approved.".to_owned()
+                            match row.approval_email_status.as_deref() {
+                                Some("queued") => {
+                                    "Approved. Approval email queued for the client.".to_owned()
+                                }
+                                Some("skipped_no_email") => {
+                                    approved_tone = "warn";
+                                    "Approved, but no email was sent because this client has no email address.".to_owned()
+                                }
+                                _ => "Approved.".to_owned(),
+                            }
                         } else {
                             "First approval recorded. A second approval is required because of the price or discount.".to_owned()
                         }
@@ -783,7 +793,7 @@ fn save_proposal(
                 if message.is_empty() {
                     notice.set(String::new());
                 } else {
-                    tone.set("ok");
+                    tone.set(approved_tone);
                     notice.set(message);
                 }
             }

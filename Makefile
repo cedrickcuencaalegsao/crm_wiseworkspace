@@ -16,14 +16,15 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
+.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra worker-restart docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
 
 help:
 	@echo "make init                - server setup: link config.toml, generate passwords, initialize and run infra/deploy.sh"
 	@echo "make deploy              - safe deploy via infra/deploy.sh (keeps nginx up with 503 maintenance page)"
-	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web) --no-cache; run make init first"
-	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web); run make init first"
-	@echo "make docker-rebuild-infra - apply nginx/compose changes (recreates nginx, no app build)"
+	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web, worker) --no-cache; run make init first"
+	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web, worker); run make init first"
+	@echo "make docker-rebuild-infra - apply nginx/compose changes (recreates nginx, repairs stale config mounts, no app build)"
+	@echo "make worker-restart      - recreate only the mail worker after editing [mail] in config.toml (zero downtime)"
 	@echo "make run                 - raw rebuild changed images and start, with tunnel (bypasses maintenance deploy)"
 	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
@@ -159,21 +160,33 @@ deploy: check-config
 	@echo "Running at http://localhost:8080"
 	@$(MAKE) --no-print-directory tunnel-url
 
-docker-rebuild:
+docker-rebuild: check-config
 	@APP_ONLY=1 NO_CACHE=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
 	@echo "Running at http://localhost:8080"
 
-docker-rebuild-app:
+docker-rebuild-app: check-config
 	@APP_ONLY=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
 	@echo "Running at http://localhost:8080"
 
 # Apply infra changes (nginx.conf, compose) without rebuilding the app images.
+# Also recreates postgres/redis if their /run/secrets/app_config mount went stale (e.g. after Vim replaced config.toml).
 docker-rebuild-infra: check-config
 	@echo "[infra] testing the Nginx config"
 	$(COMPOSE) run --rm --no-deps nginx nginx -t
+	@for svc in postgres redis; do \
+	    cid="$$($(COMPOSE) ps -q $$svc 2>/dev/null || true)"; \
+	    if [ -n "$$cid" ] && ! $(COMPOSE) exec -T $$svc test -s /run/secrets/app_config 2>/dev/null; then \
+	        echo "[infra] $$svc lost its config.toml mount; recreating $$svc..."; \
+	        $(COMPOSE) up -d --wait --no-deps --force-recreate $$svc; \
+	    fi; \
+	done
 	$(COMPOSE) up -d --wait postgres redis
 	$(COMPOSE) up -d --wait --no-deps --force-recreate nginx
 	@curl -fsS http://127.0.0.1:8080/nginx-health >/dev/null && echo "[infra] HTTP OK:  http://localhost:8080"
+
+# Reload [mail] config.toml changes with zero downtime for users.
+worker-restart: check-config
+	$(COMPOSE) up -d --no-deps --force-recreate worker
 
 run: check-config
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \
@@ -198,7 +211,7 @@ docker-migrate-refresh: check-config
 	@echo "[db] docker-migrate-refresh: building the api image and starting postgres"
 	$(COMPOSE) build api1
 	$(COMPOSE) up -d --wait postgres redis
-	-$(COMPOSE) stop api1 api2
+	-$(COMPOSE) stop api1 api2 worker
 	@echo "[db] docker-migrate-refresh: dropping and recreating schema public"
 	$(COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
 	@echo "[db] docker-migrate-refresh: schema public recreated, re-applying all migrations"

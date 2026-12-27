@@ -307,6 +307,8 @@ struct EngagementBody {
 struct ConvertedBody {
     id: String,
     client_no: String,
+    /// "queued", "skipped_no_email", or null when no welcome email applies.
+    welcome_email_status: Option<String>,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -2685,6 +2687,9 @@ async fn convert_once(
     )
     .await
     .map_err(WriteError::Http)?;
+    // Queue the welcome email in the same transaction, so the job exists only if
+    // the conversion itself is committed. The mail worker sends it.
+    let welcome_email_status = queue_welcome_email(&mut tx, &client_id, id).await?;
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "lead convert commit failed");
         WriteError::Http(unexpected())
@@ -2692,7 +2697,99 @@ async fn convert_once(
     Ok(ConvertedBody {
         id: client_id,
         client_no,
+        welcome_email_status: Some(welcome_email_status),
     })
+}
+
+/// Inserts a 'send_email' job ('lead_converted') for the new client unless there is
+/// no email address, or a job for this client is already queued, running or succeeded.
+/// Uses the converted client's email, falling back to the lead's email (and copying
+/// it onto the client so the worker, which reads clients.email, can send it).
+/// Returns "queued" or "skipped_no_email".
+async fn queue_welcome_email(
+    tx: &mut Transaction<'_, Postgres>,
+    client_id: &str,
+    lead_id: &str,
+) -> Result<String, WriteError> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        r#"
+        SELECT COALESCE(trim(c.email::text), ''), COALESCE(trim(l.email::text), '')
+        FROM clients c
+        LEFT JOIN leads l ON l.id = $2::uuid
+        WHERE c.id = $1::uuid
+        "#,
+    )
+    .bind(client_id)
+    .bind(lead_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead convert welcome email lookup failed");
+        WriteError::Http(unexpected())
+    })?;
+    let (client_email, lead_email) = row.unwrap_or_default();
+    if client_email.is_empty() {
+        if lead_email.is_empty() {
+            tracing::info!(
+                client_id,
+                lead_id,
+                "welcome email skipped: no email address"
+            );
+            return Ok("skipped_no_email".to_owned());
+        }
+        sqlx::query(
+            "UPDATE clients SET email = $2::citext WHERE id = $1::uuid AND COALESCE(trim(email::text), '') = ''",
+        )
+        .bind(client_id)
+        .bind(&lead_email)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead convert welcome email copy failed");
+            WriteError::Http(unexpected())
+        })?;
+    }
+
+    let existing: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM jobs
+            WHERE queue = 'mail'
+              AND kind = 'send_email'
+              AND payload->>'event' = 'lead_converted'
+              AND payload->>'client_id' = $1
+              AND status IN ('queued', 'running', 'succeeded')
+        )
+        "#,
+    )
+    .bind(client_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead convert welcome email job lookup failed");
+        WriteError::Http(unexpected())
+    })?;
+    if !existing {
+        sqlx::query(
+            r#"
+            INSERT INTO jobs (queue, kind, payload)
+            VALUES (
+                'mail',
+                'send_email',
+                jsonb_build_object('event', 'lead_converted', 'client_id', $1::text, 'lead_id', $2::text)
+            )
+            "#,
+        )
+        .bind(client_id)
+        .bind(lead_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead convert welcome email job insert failed");
+            WriteError::Http(unexpected())
+        })?;
+    }
+    Ok("queued".to_owned())
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]

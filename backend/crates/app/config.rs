@@ -9,6 +9,10 @@ pub struct Config {
     pub auth: AuthConfig,
     pub database: DatabaseConfig,
     pub redis: RedisConfig,
+    /// Mailtrap settings. Optional so the API, migrate and seed still start
+    /// without a [mail] section; only the mail worker requires it.
+    #[serde(default)]
+    pub mail: Option<MailConfig>,
 }
 
 #[derive(Deserialize)]
@@ -17,6 +21,13 @@ pub struct AppConfig {
     pub name: String,
     #[allow(dead_code)]
     pub env: String,
+    /// Public address of the CRM, used for links inside emails. Never built from request headers.
+    #[serde(default = "default_public_base_url")]
+    pub public_base_url: String,
+}
+
+fn default_public_base_url() -> String {
+    "http://localhost:8080".to_owned()
 }
 
 #[derive(Deserialize)]
@@ -50,12 +61,39 @@ pub struct RedisConfig {
     pub password: String,
 }
 
+/// Mailtrap settings from [mail]. Deliberately has no `Debug` derive so
+/// `api_token` can never leak into logs or error output.
+#[derive(Deserialize)]
+#[allow(dead_code)]
+pub struct MailConfig {
+    /// "sandbox" (Mailtrap Email Sandbox, catches mail) or "live" (real delivery, production only).
+    pub mode: String,
+    pub api_token: String,
+    /// Required when mode = "sandbox".
+    #[serde(default)]
+    pub sandbox_inbox_id: String,
+    pub from_email: String,
+    #[serde(default = "default_from_name")]
+    pub from_name: String,
+}
+
+fn default_from_name() -> String {
+    "Wise Workspace".to_owned()
+}
+
+#[allow(dead_code)] // used by the worker binary only
+impl MailConfig {
+    pub fn is_sandbox(&self) -> bool {
+        self.mode == "sandbox"
+    }
+}
+
 impl Config {
     pub fn load() -> Result<Self, Box<dyn std::error::Error>> {
         let path = env::var("APP_CONFIG").unwrap_or_else(|_| "config.toml".into());
         let raw = fs::read_to_string(&path)
             .map_err(|e| format!("cannot read config file '{path}': {e}"))?;
-        let cfg: Config = toml::from_str(&raw)?;
+        let mut cfg: Config = toml::from_str(&raw)?;
 
         let secrets = [
             ("auth.jwt_secret", &cfg.auth.jwt_secret, 32),
@@ -69,6 +107,96 @@ impl Config {
                 );
             }
         }
+
+        cfg.app.env = cfg.app.env.trim().to_owned();
+        cfg.app.public_base_url = cfg
+            .app
+            .public_base_url
+            .trim()
+            .trim_end_matches('/')
+            .to_owned();
+        if cfg.app.public_base_url.is_empty() {
+            cfg.app.public_base_url = default_public_base_url();
+        }
+        if !(cfg.app.public_base_url.starts_with("http://")
+            || cfg.app.public_base_url.starts_with("https://"))
+        {
+            return Err("app.public_base_url must start with http:// or https://".into());
+        }
+
+        if let Some(mail) = cfg.mail.as_mut() {
+            mail.mode = mail.mode.trim().to_ascii_lowercase();
+            mail.api_token = mail.api_token.trim().to_owned();
+            mail.sandbox_inbox_id = mail.sandbox_inbox_id.trim().to_owned();
+            mail.from_email = mail.from_email.trim().to_owned();
+            mail.from_name = mail.from_name.trim().to_owned();
+
+            if mail.mode != "sandbox" && mail.mode != "live" {
+                return Err("mail.mode must be \"sandbox\" or \"live\"".into());
+            }
+            if mail.api_token.is_empty() || mail.api_token.starts_with("CHANGE_ME") {
+                return Err("mail.api_token must be a real Mailtrap API token".into());
+            }
+            if mail.mode == "live" && cfg.app.env != "production" {
+                return Err(
+                    "mail.mode = \"live\" is only allowed when app.env = \"production\"; use \"sandbox\" elsewhere"
+                        .into(),
+                );
+            }
+            if mail.mode == "sandbox"
+                && (mail.sandbox_inbox_id.is_empty()
+                    || !mail
+                        .sandbox_inbox_id
+                        .chars()
+                        .all(|c: char| c.is_ascii_digit()))
+            {
+                return Err(
+                    "mail.sandbox_inbox_id must be the numeric Sandbox ID when mail.mode = \"sandbox\""
+                        .into(),
+                );
+            }
+            if !is_simple_email(&mail.from_email) {
+                return Err("mail.from_email must be a valid email address".into());
+            }
+            if cfg.app.env == "production" && !cfg.app.public_base_url.starts_with("https://") {
+                return Err(
+                    "app.public_base_url must start with https:// when app.env = \"production\""
+                        .into(),
+                );
+            }
+        }
         Ok(cfg)
     }
+
+    /// Mail settings for the worker. Fails when [mail] is missing.
+    #[allow(dead_code)] // used by the worker binary only
+    pub fn require_mail(&self) -> Result<&MailConfig, Box<dyn std::error::Error>> {
+        self.mail.as_ref().ok_or_else(|| {
+            "missing [mail] section in config.toml (mode, api_token, sandbox_inbox_id, from_email, from_name)"
+                .into()
+        })
+    }
+}
+
+/// Basic single-address check: one "@", a dot in the domain, no spaces or header separators.
+pub fn is_simple_email(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 254 {
+        return false;
+    }
+    if value
+        .chars()
+        .any(|c: char| c.is_whitespace() || c.is_control() || "<>,;:\"()[]".contains(c))
+    {
+        return false;
+    }
+    let mut parts = value.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !local.is_empty()
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
 }

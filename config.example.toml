@@ -3,7 +3,9 @@
 
 [app]
 name = "Wise CRM"
-env  = "development"
+env = "development"
+# Public address of the CRM, used for links inside emails (production: https://your-crm-domain).
+public_base_url = "http://localhost:8080"
 
 [server]
 host = "0.0.0.0"
@@ -28,3 +30,11 @@ password = "CHANGE_ME"
 
 [cloudflare]
 tunnel_token = "paste-your-tunnel-token-here"
+
+# Mailtrap (used by the mail worker). Leave this section out to disable email.
+[mail]
+mode = "sandbox"                      # "sandbox" (Mailtrap Email Sandbox) or "live" (production only)
+api_token = "CHANGE_ME"               # Mailtrap API token; never commit the real value
+sandbox_inbox_id = "123456"           # required when mode = "sandbox"
+from_email = "noreply@yourdomain.com"
+from_name = "Wise Workspace"

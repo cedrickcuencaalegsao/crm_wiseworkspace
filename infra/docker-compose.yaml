@@ -146,6 +146,19 @@ services:
             RUST_LOG: info
             LOG_FORMAT: pretty
 
+    # Background mail worker: sends queued jobs (queue = 'mail') through Mailtrap.
+    # Serves no HTTP, so the port-3000 health check is disabled.
+    worker:
+        <<: *api
+        command: ["worker"]
+        environment:
+            APP_CONFIG: /run/secrets/app_config
+            INSTANCE_NAME: worker
+            RUST_LOG: info
+            LOG_FORMAT: pretty
+        healthcheck:
+            disable: true
+
     web:
         build:
             context: ..
