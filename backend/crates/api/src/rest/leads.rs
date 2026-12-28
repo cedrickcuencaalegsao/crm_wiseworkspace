@@ -2543,6 +2543,20 @@ async fn convert_once(
     if status == "converted" {
         return Err(WriteError::Http(already_converted()));
     }
+    // A lead can become a client only when its proposal is ready: past internal
+    // approval (approved) or already with the client (sent, viewed, accepted).
+    let proposal_status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM proposals WHERE lead_id = $1::uuid")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead convert proposal check failed");
+                WriteError::Http(unexpected())
+            })?;
+    if !proposal_ready_for_conversion(proposal_status.as_deref()) {
+        return Err(WriteError::Http(proposal_not_ready()));
+    }
     let created: Option<(String, String)> = sqlx::query_as(
         r#"
         WITH next_no AS (
@@ -3536,6 +3550,23 @@ fn forbidden() -> (StatusCode, Json<ErrorBody>) {
         Json(ErrorBody {
             error: "forbidden".into(),
             message: "You cannot change leads.".into(),
+        }),
+    )
+}
+
+/// True when the lead's proposal has passed internal approval and is still valid:
+/// approved, sent, viewed or accepted. No proposal, draft, pending approval,
+/// revision requested (negotiation), rejected or expired is not ready.
+fn proposal_ready_for_conversion(status: Option<&str>) -> bool {
+    matches!(status, Some("approved" | "sent" | "viewed" | "accepted"))
+}
+
+fn proposal_not_ready() -> (StatusCode, Json<ErrorBody>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorBody {
+            error: "proposal_not_ready".into(),
+            message: "A ready proposal is required before this lead can be converted to a client. The proposal must be approved first.".into(),
         }),
     )
 }

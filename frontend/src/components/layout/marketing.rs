@@ -13,7 +13,6 @@ pub(super) fn main_group() -> NavItem {
         icons::MEGAPHONE,
         false,
         vec![
-            leaf("mkt-leads", "Leads", None, Route::MarketingLeads {}),
             leaf("mkt-events", "Events", None, Route::MarketingEvents {}),
             leaf("mkt-fsw", "FSW leads", None, Route::MarketingFsw {}),
             leaf("mkt-forms", "Web forms", None, Route::MarketingForms {}),

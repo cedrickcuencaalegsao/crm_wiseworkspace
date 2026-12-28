@@ -21,6 +21,11 @@ pub fn Icon(
 
 pub const UPLOAD: &str = include_str!("../../../assets/icons/upload.svg");
 
+pub const WALLET: &str = include_str!("../../../assets/icons/wallet.svg");
+pub const LANDMARK: &str = include_str!("../../../assets/icons/landmark.svg");
+pub const SMARTPHONE: &str = include_str!("../../../assets/icons/smartphone.svg");
+pub const BANKNOTE: &str = include_str!("../../../assets/icons/banknote.svg");
+
 // ---- Icons added by `make add-icon` (don't edit below by hand) ----
 pub const EYE: &str = include_str!("../../../assets/icons/eye.svg");
 pub const EYE_OFF: &str = include_str!("../../../assets/icons/eye-off.svg");

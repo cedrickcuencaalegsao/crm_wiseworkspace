@@ -9,7 +9,6 @@ use super::layout::{group, leaf, NavItem};
 /// Sales group in the main (admin) sidebar.
 pub(super) fn main_group(access: &Access) -> NavItem {
     let mut children = vec![
-        leaf("sales-leads", "Leads", None, Route::SalesLeads {}),
         leaf("sales-pipeline", "Pipeline", None, Route::SalesPipeline {}),
         leaf("sales-clients", "Clients", None, Route::SalesClients {}),
         leaf(

@@ -52,6 +52,19 @@ struct SendBody<'a> {
     text: &'a str,
     html: &'a str,
     category: &'a str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<InlineAttachment>,
+}
+
+/// Inline image shown inside the HTML body through `cid:`.
+#[derive(Serialize)]
+struct InlineAttachment {
+    content: String,
+    filename: &'static str,
+    #[serde(rename = "type")]
+    content_type: &'static str,
+    disposition: &'static str,
+    content_id: &'static str,
 }
 
 impl MailtrapClient {
@@ -100,6 +113,7 @@ impl MailtrapClient {
             text: &email.text,
             html: &email.html,
             category: email.category,
+            attachments: logo_attachments(&email.html),
         };
 
         let response = self
@@ -231,7 +245,7 @@ fn render_portal_email(layout: PortalEmailLayout<'_>) -> (String, String) {
     if let Some((url, label)) = &layout.secondary {
         text.push_str(&format!("{label}:\n{url}\n\n"));
     }
-    text.push_str("If you have any questions, just reply to your consultant.\n\nWise Workspace\n");
+    text.push_str("If you have any questions, just reply to your consultant.\n\nWise Immigration and Study Services\nThink Visa. Think Wise.\n");
 
     let h_name = escape_html(layout.greeting_name);
     let h_subject = escape_html(&layout.subject);
@@ -264,25 +278,33 @@ fn render_portal_email(layout: PortalEmailLayout<'_>) -> (String, String) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{h_subject}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f9fafb;font-family:Arial,Helvetica,sans-serif;color:#101828;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f9fafb;padding:24px 12px;">
+<body style="margin:0;padding:0;background-color:#f4f7fc;font-family:Arial,Helvetica,sans-serif;color:#101828;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f7fc;padding:24px 12px;">
 <tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e4e7ec;border-radius:12px;overflow:hidden;">
-<tr><td style="background-color:#0f1b3d;padding:20px 28px;color:#ffffff;font-size:18px;font-weight:bold;">Wise Workspace</td></tr>
-<tr><td style="padding:28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #d9e2f3;border-radius:16px;overflow:hidden;">
+<tr><td style="height:6px;background-color:#264dcd;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td align="center" style="background-color:#ffffff;padding:28px 28px 8px 28px;">
+<img src="cid:wise-logo" width="188" alt="Wise Immigration and Study Services" style="display:block;width:188px;max-width:70%;height:auto;border:0;margin:0 auto;">
+</td></tr>
+<tr><td align="center" style="padding:4px 28px 18px 28px;font-size:13px;line-height:18px;color:#264dcd;font-weight:bold;">Wise Workspace</td></tr>
+<tr><td style="padding:8px 32px 28px 32px;">
 <p style="margin:0 0 16px 0;font-size:16px;line-height:24px;">Hello {h_name},</p>
-{paragraphs_html}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f9fafb;border:1px solid #e4e7ec;border-radius:8px;margin:0 0 24px 0;">
-<tr><td style="padding:14px 16px;font-size:14px;line-height:20px;color:#475467;">{info_box}</td></tr>
+{paragraphs_html}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f7fc;border:1px solid #d9e2f3;border-radius:12px;margin:0 0 24px 0;">
+<tr><td style="padding:14px 16px;font-size:14px;line-height:20px;color:#344054;">{info_box}</td></tr>
 </table>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">
-<tr><td align="center" style="background-color:#264dcd;border-radius:8px;">
+<tr><td align="center" style="background-color:#264dcd;border-radius:12px;">
 <a href="{h_primary}" style="display:inline-block;padding:12px 22px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">{primary_label}</a>
 </td></tr>
 </table>
-{secondary_html}<p style="margin:16px 0 0 0;font-size:12px;line-height:18px;color:#667085;">If the button does not work, copy this link into your browser:<br><a href="{h_primary}" style="color:#264dcd;word-break:break-all;">{h_primary}</a></p>
+{secondary_html}<p style="margin:16px 0 0 0;font-size:12px;line-height:18px;color:#475467;">If the button does not work, copy this link into your browser:<br><a href="{h_primary}" style="color:#264dcd;word-break:break-all;">{h_primary}</a></p>
 </td></tr>
-<tr><td style="border-top:1px solid #e4e7ec;padding:16px 28px;font-size:12px;line-height:18px;color:#667085;">This is an automated message from Wise Workspace.</td></tr>
+<tr><td align="center" style="background-color:#264dcd;padding:18px 28px;color:#ffffff;font-size:13px;line-height:20px;">
+<strong>Wise Immigration and Study Services</strong><br>
+<span style="color:#ffffff;">Think Visa. Think Wise.</span>
+</td></tr>
 </table>
+<p style="margin:16px 0 0 0;font-size:12px;line-height:18px;color:#475467;">This is an automated message from Wise Immigration and Study Services.</p>
 </td></tr>
 </table>
 </body>
@@ -298,7 +320,74 @@ fn greeting(client_first_name: &str) -> String {
         "there".to_owned()
     } else {
         first
+            .split_whitespace()
+            .map(capitalize_name_word)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
+}
+
+/// Capitalizes a stored first name for the greeting when it was saved in one case,
+/// so "ken" becomes "Ken". Names that already mix upper and lower case are kept.
+fn capitalize_name_word(word: &str) -> String {
+    let letters: Vec<char> = word.chars().filter(|c| c.is_alphabetic()).collect();
+    let uniform = !letters.is_empty()
+        && (letters.iter().all(|c| c.is_lowercase()) || letters.iter().all(|c| c.is_uppercase()));
+    if !uniform {
+        return word.to_owned();
+    }
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => {
+            let mut out = first.to_uppercase().collect::<String>();
+            out.push_str(&chars.as_str().to_lowercase());
+            out
+        }
+        None => String::new(),
+    }
+}
+
+/// Company logo used by the client portal, embedded so the email does not depend on a remote image.
+const WISE_LOGO_PNG: &[u8] =
+    include_bytes!("../../../frontend/assets/images/company_logo_blue.png");
+const WISE_LOGO_CID: &str = "wise-logo";
+
+fn logo_attachments(html: &str) -> Vec<InlineAttachment> {
+    if !html.contains("cid:wise-logo") {
+        return Vec::new();
+    }
+    vec![InlineAttachment {
+        content: base64_encode(WISE_LOGO_PNG),
+        filename: "wise-logo.png",
+        content_type: "image/png",
+        disposition: "inline",
+        content_id: WISE_LOGO_CID,
+    }]
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }
 
 const PORTAL_ACTIONS: &str =
@@ -755,5 +844,48 @@ fn approved_email_links_to_portal_only() {
             None,
         );
         assert!(mail.text.starts_with("Hello there,"));
+    }
+
+    #[test]
+    fn greeting_capitalizes_lowercase_first_name() {
+        let mail = build_lead_converted_email(
+            "http://localhost:8080",
+            "ken",
+            "ken flores",
+            "ken@example.com",
+            "CL-2026-1000006",
+            None,
+            None,
+        );
+        assert!(mail.text.starts_with("Hello Ken,"));
+        assert!(mail.html.contains("Hello Ken,"));
+        assert!(!mail.html.contains("Hello ken,"));
+    }
+
+    #[test]
+    fn welcome_email_carries_wise_branding_and_logo() {
+        let mail = build_lead_converted_email(
+            "http://localhost:8080",
+            "ken",
+            "ken flores",
+            "ken@example.com",
+            "CL-2026-1000006",
+            Some("tok123456"),
+            None,
+        );
+        assert!(mail.html.contains("cid:wise-logo"));
+        assert!(mail.html.contains("Wise Immigration and Study Services"));
+        assert!(mail.html.contains("Think Visa. Think Wise."));
+        assert!(mail.html.contains("#264dcd"));
+        assert!(!mail.html.contains("#0f1b3d"));
+        assert!(mail.text.contains("Wise Immigration and Study Services"));
+        let attached = logo_attachments(&mail.html);
+        assert_eq!(attached.len(), 1);
+        assert_eq!(attached[0].content_id, "wise-logo");
+        assert_eq!(attached[0].disposition, "inline");
+        assert!(!attached[0].content.is_empty());
+        assert_eq!(base64_encode(b"Wise"), "V2lzZQ==");
+        assert_eq!(base64_encode(b"Wi"), "V2k=");
+        assert_eq!(base64_encode(b"W"), "Vw==");
     }
 }

@@ -84,6 +84,133 @@ fn format_bytes(size: Option<i64>) -> String {
     }
 }
 
+/// Payment methods a client can choose on the payments page.
+struct PortalPayMethod {
+    id: &'static str,
+    label: &'static str,
+    hint: &'static str,
+    icon: &'static str,
+    /// True when the portal can complete the payment online by itself.
+    online: bool,
+}
+
+const PORTAL_PAY_METHODS: [PortalPayMethod; 5] = [
+    PortalPayMethod {
+        id: "paypal",
+        label: "PayPal",
+        hint: "Pay with your PayPal account",
+        icon: icons::WALLET,
+        online: false,
+    },
+    PortalPayMethod {
+        id: "stripe",
+        label: "Stripe",
+        hint: "Pay online by card",
+        icon: icons::CREDIT_CARD,
+        online: true,
+    },
+    PortalPayMethod {
+        id: "bank_transfer",
+        label: "Bank Transfer",
+        hint: "Transfer from your bank",
+        icon: icons::LANDMARK,
+        online: false,
+    },
+    PortalPayMethod {
+        id: "gcash",
+        label: "GCash",
+        hint: "Pay with the GCash app",
+        icon: icons::SMARTPHONE,
+        online: false,
+    },
+    PortalPayMethod {
+        id: "maya",
+        label: "Maya",
+        hint: "Pay with the Maya app",
+        icon: icons::BANKNOTE,
+        online: false,
+    },
+];
+
+fn pay_method(id: &str) -> &'static PortalPayMethod {
+    PORTAL_PAY_METHODS
+        .iter()
+        .find(|m| m.id == id)
+        .unwrap_or(&PORTAL_PAY_METHODS[1])
+}
+
+/// Next step for a method the portal cannot complete online. No account
+/// numbers are shown because none are stored in the system.
+fn manual_method_steps(id: &str) -> &'static str {
+    match id {
+        "paypal" => {
+            "PayPal checkout is not connected to the portal yet. Message your consultant to ask for the Wise PayPal payment details, then upload your PayPal receipt here."
+        }
+        "bank_transfer" => {
+            "Message your consultant for the Wise bank account details, make the transfer, then upload your deposit slip or transfer receipt here."
+        }
+        "gcash" => {
+            "Message your consultant for the Wise GCash details, send the payment, then upload your GCash receipt or screenshot here."
+        }
+        "maya" => {
+            "Message your consultant for the Wise Maya details, send the payment, then upload your Maya receipt or screenshot here."
+        }
+        _ => "Message your consultant for payment details, then upload your proof of payment here.",
+    }
+}
+
+/// Grid of the five payment methods. `scope` keeps element ids unique when the
+/// grid appears both in the Payment Options card and on an invoice.
+fn pay_method_grid(
+    scope: &str,
+    selected: &str,
+    stripe_enabled: bool,
+    mut chosen: Signal<String>,
+) -> Element {
+    rsx! {
+        div {
+            class: "portal-pay-methods",
+            role: "radiogroup",
+            aria_label: "Payment Options",
+            for method in PORTAL_PAY_METHODS.iter() {
+                {
+                    let id = method.id;
+                    let is_selected = selected == id;
+                    let class = if is_selected { "portal-pay-method is-selected" } else { "portal-pay-method" };
+                    let status = if method.online {
+                        if stripe_enabled { "Online Checkout" } else { "Checkout Unavailable" }
+                    } else {
+                        "Pay, Then Upload Proof"
+                    };
+                    rsx! {
+                        button {
+                            key: "{scope}-{id}",
+                            class: "{class}",
+                            r#type: "button",
+                            role: "radio",
+                            aria_checked: if is_selected { "true" } else { "false" },
+                            onclick: move |_| chosen.set(id.to_owned()),
+                            span { class: "portal-pay-method-icon",
+                                Icon { svg: method.icon, size: 22 }
+                            }
+                            span { class: "portal-pay-method-text",
+                                span { class: "portal-pay-method-name", "{method.label}" }
+                                span { class: "portal-pay-method-hint", "{method.hint}" }
+                            }
+                            span { class: "portal-pay-method-status",
+                                if is_selected {
+                                    Icon { svg: icons::CHECK, size: 14 }
+                                }
+                                span { "{status}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// C.6, C.10, C.11 — Invoices, payment status in own currency, Stripe Checkout, and official receipts.
 #[component]
 pub fn ClientPayments() -> Element {
@@ -97,6 +224,10 @@ pub fn ClientPayments() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut paying_invoice = use_signal(|| None::<String>);
+    let chosen_method = use_signal(|| "stripe".to_owned());
+    let mut proof_uploading = use_signal(|| false);
+    let mut proof_status = use_signal(|| None::<String>);
+    let mut proof_invoice_no = use_signal(|| None::<String>);
     let mut active_receipt = use_signal(|| None::<PaymentReceipt>);
     let mut reload = use_signal(|| 0u32);
 
@@ -124,6 +255,76 @@ pub fn ClientPayments() -> Element {
             }
         });
     });
+
+    // Upload proof of a manual payment (PayPal, bank transfer, GCash, Maya).
+    // The file is stored as a portal document for staff review. It never
+    // changes the invoice or records a payment.
+    let on_proof_selected = move |evt: Event<FormData>| {
+        let files = evt.files();
+        let Some(file) = files.into_iter().next() else {
+            return;
+        };
+        let Some(doc_type) = data().and_then(|ov| ov.proof_document_type_id.clone()) else {
+            proof_status.set(Some(
+                "Proof upload is not available right now. Please upload it from Documents or message your consultant.".to_owned(),
+            ));
+            return;
+        };
+        let method_label = pay_method(&chosen_method()).label;
+        let invoice_no = proof_invoice_no();
+        let Some(session) = auth.client() else {
+            return;
+        };
+        proof_uploading.set(true);
+        proof_status.set(None);
+        spawn(async move {
+            let original = file.name();
+            let mime_type = file.content_type();
+            match file.read_bytes().await {
+                Ok(bytes) => {
+                    if bytes.len() > 10 * 1024 * 1024 {
+                        proof_status.set(Some("File exceeds the 10 MB limit.".to_owned()));
+                        proof_uploading.set(false);
+                        return;
+                    }
+                    let prefix = match invoice_no.as_deref() {
+                        Some(no) => format!("{method_label} proof - Invoice {no} - "),
+                        None => format!("{method_label} proof - "),
+                    };
+                    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes.as_ref());
+                    let payload = UploadDocumentPayload {
+                        document_type_id: doc_type,
+                        file_name: format!("{prefix}{original}"),
+                        mime_type,
+                        content_base64: b64,
+                        expires_on: None,
+                        replaces_document_id: None,
+                    };
+                    match upload_document(&session.access_token, &payload).await {
+                        Ok(saved) => {
+                            proof_status.set(Some(format!(
+                                "Uploaded {} for review. Your invoice stays unpaid until staff confirms the payment.",
+                                saved.file_name
+                            )));
+                            proof_uploading.set(false);
+                        }
+                        Err(PortalApiError::Unauthorized) => {
+                            auth.sign_out();
+                            nav.replace(Route::ClientAuth {});
+                        }
+                        Err(err) => {
+                            proof_status.set(Some(err.message().to_owned()));
+                            proof_uploading.set(false);
+                        }
+                    }
+                }
+                Err(_) => {
+                    proof_status.set(Some("Could not read the selected file.".to_owned()));
+                    proof_uploading.set(false);
+                }
+            }
+        });
+    };
 
     rsx! {
         section { class: "portal-stack",
@@ -221,6 +422,100 @@ pub fn ClientPayments() -> Element {
                     }
                 }
 
+                // Payment options: always visible, even when there are no invoices.
+                {
+                    let selected = chosen_method();
+                    let method = pay_method(&selected);
+                    let stripe_enabled = ov.stripe_enabled;
+                    let proof_type = ov.proof_document_type_id.clone();
+                    let payable: Vec<(String, String)> = ov
+                        .invoices
+                        .iter()
+                        .filter(|inv| inv.balance_minor > 0 && matches!(inv.status.as_str(), "issued" | "partially_paid"))
+                        .map(|inv| (inv.id.clone(), inv.invoice_no.clone()))
+                        .collect();
+                    let has_payable = !payable.is_empty();
+                    let is_uploading = proof_uploading();
+                    let can_upload = proof_type.is_some();
+                    rsx! {
+                        div { id: "portal-payment-options", class: "card portal-pay-options",
+                            div { class: "portal-section-head",
+                                h2 { class: "card-title", "Payment Options" }
+                                span { class: "portal-profile-badge is-folio", "Selected: {method.label}" }
+                            }
+                            p { class: "page-sub portal-pay-options-sub",
+                                "Choose how you want to pay. Choosing a method does not mark an invoice as paid."
+                            }
+                            {pay_method_grid("options", &selected, stripe_enabled, chosen_method)}
+
+                            div { class: "portal-pay-detail", aria_live: "polite",
+                                div { class: "portal-pay-detail-head",
+                                    span { class: "portal-pay-method-icon",
+                                        Icon { svg: method.icon, size: 22 }
+                                    }
+                                    div {
+                                        h3 { class: "portal-pay-detail-title", "{method.label}" }
+                                        if method.online {
+                                            p { class: "portal-pay-detail-text",
+                                                if !stripe_enabled {
+                                                    "Online Stripe payments are not available yet. Please message your consultant to arrange payment."
+                                                } else if has_payable {
+                                                    "Pay securely by card through Stripe Checkout. Use Pay Online with Stripe on the invoice you want to pay below."
+                                                } else {
+                                                    "Pay securely by card through Stripe Checkout. When your consultant issues an invoice, Pay Online with Stripe appears on it."
+                                                }
+                                            }
+                                        } else {
+                                            p { class: "portal-pay-detail-text", "{manual_method_steps(method.id)}" }
+                                        }
+                                    }
+                                }
+                                if !method.online {
+                                    ol { class: "portal-pay-steps",
+                                        li { "Message your consultant to get the {method.label} payment details." }
+                                        li { "Send your payment and keep the receipt or screenshot." }
+                                        li { "Upload the proof of payment here. Staff will confirm it before the invoice is marked as paid." }
+                                    }
+                                    div { class: "portal-pay-detail-actions",
+                                        Link { class: "portal-btn portal-btn-secondary", to: Route::ClientMessages {},
+                                            Icon { svg: icons::MESSAGE_SQUARE, size: 16 }
+                                            span { "{text.message_consultant}" }
+                                        }
+                                        if can_upload {
+                                            label { class: "portal-btn portal-btn-primary portal-pay-upload",
+                                                Icon { svg: icons::UPLOAD, size: 16 }
+                                                span {
+                                                    if is_uploading {
+                                                        "Uploading…"
+                                                    } else {
+                                                        "Upload Proof of Payment"
+                                                    }
+                                                }
+                                                input {
+                                                    class: "portal-pay-file-input",
+                                                    r#type: "file",
+                                                    accept: ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.txt",
+                                                    disabled: is_uploading,
+                                                    aria_label: "Upload Proof of Payment",
+                                                    onchange: on_proof_selected,
+                                                }
+                                            }
+                                        } else {
+                                            Link { class: "portal-btn portal-btn-primary", to: Route::ClientDocuments {},
+                                                Icon { svg: icons::FILE_UP, size: 16 }
+                                                span { "Upload Proof in Documents" }
+                                            }
+                                        }
+                                    }
+                                    if let Some(msg) = proof_status() {
+                                        p { class: "portal-pay-proof-status", role: "status", "{msg}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Invoices section
                 div { class: "card",
                     div { class: "portal-section-head",
@@ -301,34 +596,71 @@ pub fn ClientPayments() -> Element {
                                                 }
                                             }
                                             if inv.balance_minor > 0 && matches!(inv.status.as_str(), "issued" | "partially_paid") {
-                                                div { class: "portal-invoice-actions",
-                                                    PrimaryButton {
-                                                        disabled: is_paying,
-                                                        onclick: move |_| {
-                                                            let id = inv_id.clone();
-                                                            if let Some(session) = auth.client() {
-                                                                paying_invoice.set(Some(id.clone()));
-                                                                notice.set(None);
-                                                                spawn(async move {
-                                                                    match create_stripe_checkout(&session.access_token, &id).await {
-                                                                        Ok(res) => {
-                                                                            if let Some(win) = web_sys::window() {
-                                                                                let _ = win.location().set_href(&res.checkout_url);
-                                                                            }
-                                                                            paying_invoice.set(None);
+                                                {
+                                                    let selected = chosen_method();
+                                                    let method = pay_method(&selected);
+                                                    let inv_no_for_method = inv.invoice_no.clone();
+                                                    rsx! {
+                                                        div { class: "portal-invoice-methods",
+                                                            span { class: "portal-invoice-methods-label", "Payment Method" }
+                                                            {pay_method_grid(&format!("inv-{}", inv.id), &selected, ov.stripe_enabled, chosen_method)}
+                                                        }
+                                                        div { class: "portal-invoice-actions",
+                                                            if method.online {
+                                                                PrimaryButton {
+                                                                    disabled: is_paying,
+                                                                    onclick: move |_| {
+                                                                        let id = inv_id.clone();
+                                                                        if let Some(session) = auth.client() {
+                                                                            paying_invoice.set(Some(id.clone()));
+                                                                            notice.set(None);
+                                                                            spawn(async move {
+                                                                                match create_stripe_checkout(&session.access_token, &id).await {
+                                                                                    Ok(res) => {
+                                                                                        if let Some(win) = web_sys::window() {
+                                                                                            let _ = win.location().set_href(&res.checkout_url);
+                                                                                        }
+                                                                                        paying_invoice.set(None);
+                                                                                    }
+                                                                                    Err(err) => {
+                                                                                        notice.set(Some(err.message().to_owned()));
+                                                                                        paying_invoice.set(None);
+                                                                                    }
+                                                                                }
+                                                                            });
                                                                         }
-                                                                        Err(err) => {
-                                                                            notice.set(Some(err.message().to_owned()));
-                                                                            paying_invoice.set(None);
-                                                                        }
+                                                                    },
+                                                                    if is_paying {
+                                                                        "Opening Stripe Checkout…"
+                                                                    } else {
+                                                                        "{text.pay_online_stripe}"
                                                                     }
-                                                                });
+                                                                }
+                                                            } else {
+                                                                SecondaryButton {
+                                                                    onclick: move |_| {
+                                                                        proof_invoice_no.set(Some(inv_no_for_method.clone()));
+                                                                        notice.set(Some(format!(
+                                                                            "{} selected for invoice {}. Follow the steps under Payment Options, then upload your proof of payment.",
+                                                                            pay_method(&chosen_method()).label,
+                                                                            inv_no_for_method
+                                                                        )));
+                                                                        if let Some(win) = web_sys::window() {
+                                                                            if let Some(doc) = win.document() {
+                                                                                if let Some(el) = doc.get_element_by_id("portal-payment-options") {
+                                                                                    el.scroll_into_view();
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    Icon { svg: method.icon, size: 16 }
+                                                                    "Pay with {method.label}"
+                                                                }
+                                                                Link { class: "portal-btn portal-btn-secondary", to: Route::ClientMessages {},
+                                                                    Icon { svg: icons::MESSAGE_SQUARE, size: 16 }
+                                                                    span { "{text.message_consultant}" }
+                                                                }
                                                             }
-                                                        },
-                                                        if is_paying {
-                                                            "Opening Stripe Checkout…"
-                                                        } else {
-                                                            "{text.pay_online_stripe}"
                                                         }
                                                     }
                                                 }

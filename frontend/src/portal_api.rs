@@ -521,6 +521,8 @@ pub async fn fetch_visa_files(access_token: &str) -> Result<VisaFilesData, Porta
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct PaymentsOverview {
     pub stripe_enabled: bool,
+    #[serde(default)]
+    pub proof_document_type_id: Option<String>,
     pub preferred_currency: Option<String>,
     #[serde(default)]
     pub exchange_rates: Vec<ExchangeRateItem>,

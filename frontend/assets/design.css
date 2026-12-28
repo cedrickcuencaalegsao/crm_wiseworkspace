@@ -10698,3 +10698,192 @@ button.cal-pill:disabled {
 		transform: none;
 	}
 }
+
+/* ---------------------------------------------------------------------
+   Client portal: payment options (PayPal, Stripe, Bank Transfer, GCash, Maya)
+   Light company-blue theme. Selected state uses a blue border, tint and a
+   check icon, so selection is not shown by color alone.
+   --------------------------------------------------------------------- */
+.portal-shell .portal-pay-options-sub {
+	margin: 4px 0 16px;
+}
+.portal-shell .portal-pay-methods {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+	gap: 12px;
+}
+.portal-shell .portal-pay-method {
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	align-items: center;
+	column-gap: 12px;
+	row-gap: 8px;
+	min-height: 88px;
+	padding: 14px;
+	text-align: left;
+	background: #ffffff;
+	border: 1.5px solid #d9e0f3;
+	border-radius: 14px;
+	color: #0f172a;
+	font-family: var(--portal-font);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition:
+		background-color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		border-color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		box-shadow 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.portal-shell .portal-pay-method:hover {
+	border-color: #3459d6;
+	background: #f7f9ff;
+}
+.portal-shell .portal-pay-method:focus-visible {
+	outline: 3px solid #264dcd;
+	outline-offset: 2px;
+}
+.portal-shell .portal-pay-method.is-selected {
+	border-color: #264dcd;
+	background: #eef2ff;
+	box-shadow: inset 0 0 0 1px #264dcd;
+}
+.portal-shell .portal-pay-method-icon {
+	grid-row: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 12px;
+	background: #eef2ff;
+	color: #264dcd;
+}
+.portal-shell .portal-pay-method.is-selected .portal-pay-method-icon {
+	background: #264dcd;
+	color: #ffffff;
+}
+.portal-shell .portal-pay-method-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.portal-shell .portal-pay-method-name {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.3;
+	color: #0f172a;
+}
+.portal-shell .portal-pay-method-hint {
+	font-size: 0.8125rem;
+	line-height: 1.35;
+	color: rgba(60, 60, 67, 0.78);
+}
+.portal-shell .portal-pay-method-status {
+	grid-column: 1 / -1;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: #2049cf;
+}
+.portal-shell .portal-pay-detail {
+	margin-top: 16px;
+	padding: 16px;
+	border-radius: 14px;
+	background: #f7f8fd;
+	border: 1px solid #e1e6f5;
+}
+.portal-shell .portal-pay-detail-head {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+.portal-shell .portal-pay-detail-head .portal-pay-method-icon {
+	flex: 0 0 auto;
+}
+.portal-shell .portal-pay-detail-title {
+	margin: 0 0 4px;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: #0f172a;
+}
+.portal-shell .portal-pay-detail-text {
+	margin: 0;
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	color: rgba(30, 41, 59, 0.9);
+}
+.portal-shell .portal-pay-steps {
+	margin: 12px 0 0;
+	padding-left: 22px;
+	display: grid;
+	gap: 6px;
+	font-size: 0.875rem;
+	line-height: 1.45;
+	color: rgba(30, 41, 59, 0.9);
+}
+.portal-shell .portal-pay-detail-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 14px;
+}
+.portal-shell .portal-pay-upload {
+	position: relative;
+	overflow: hidden;
+	cursor: pointer;
+}
+.portal-shell .portal-pay-file-input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+}
+.portal-shell .portal-pay-upload:focus-within {
+	outline: 3px solid #264dcd;
+	outline-offset: 2px;
+}
+.portal-shell .portal-pay-proof-status {
+	margin: 12px 0 0;
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: #2049cf;
+}
+.portal-shell .portal-invoice-methods {
+	display: grid;
+	gap: 8px;
+	margin-top: 12px;
+}
+.portal-shell .portal-invoice-methods-label {
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: rgba(60, 60, 67, 0.78);
+}
+.portal-shell .portal-invoice-methods .portal-pay-methods {
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.portal-shell .portal-invoice-methods .portal-pay-method {
+	min-height: 72px;
+	padding: 10px 12px;
+}
+@media (min-width: 1100px) {
+	.portal-shell .portal-pay-options .portal-pay-methods {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+	}
+}
+@media (max-width: 599px) {
+	.portal-shell .portal-pay-methods,
+	.portal-shell .portal-invoice-methods .portal-pay-methods {
+		grid-template-columns: 1fr;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.portal-shell .portal-pay-method {
+		transition: none;
+	}
+}

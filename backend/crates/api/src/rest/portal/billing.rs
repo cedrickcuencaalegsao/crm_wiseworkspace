@@ -30,6 +30,9 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Serialize)]
 pub(super) struct PaymentsOverviewBody {
     stripe_enabled: bool,
+    /// Document type used when a client uploads proof of a manual payment
+    /// (PayPal, bank transfer, GCash, Maya). Empty when the type is missing.
+    proof_document_type_id: Option<String>,
     preferred_currency: Option<String>,
     exchange_rates: Vec<ExchangeRateItem>,
     invoices: Vec<PortalInvoiceItem>,
@@ -222,8 +225,19 @@ pub(super) async fn list_payments(
     .await
     .unwrap_or_default();
 
+    // Prefer the dedicated payment proof type; fall back to bank statement if
+    // migration 0081 has not been applied yet.
+    let proof_document_type_id: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM document_types WHERE code IN ('payment_proof', 'bank_statement') AND is_active = TRUE ORDER BY (code = 'payment_proof') DESC LIMIT 1",
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
     Ok(Json(PaymentsOverviewBody {
         stripe_enabled: state.stripe.is_configured(),
+        proof_document_type_id,
         preferred_currency,
         exchange_rates,
         invoices,

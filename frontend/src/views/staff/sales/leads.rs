@@ -949,6 +949,7 @@ fn LeadProposalCard(
     interest: String,
     locked: bool,
     on_submitted: EventHandler<crate::leads_api::LeadRecord>,
+    on_changed: EventHandler<()>,
 ) -> Element {
     let auth = use_auth();
     let toasts = crate::live::use_toasts();
@@ -1097,6 +1098,7 @@ fn LeadProposalCard(
                         );
                     }
                     proposal.set(Some(saved));
+                    on_changed.call(());
                 }
                 Err(error) => {
                     push_profile_toast(toasts, toast_seq, "Proposal not saved", error.message);
@@ -1278,6 +1280,10 @@ pub fn SalesLead(id: String) -> Element {
     let toast_seq = use_signal(|| 0u64);
     let record_id = use_signal(|| id.clone());
     let mut tab = use_signal(|| "proposal");
+    // Proposal status of this lead (UI names), used to gate Convert to client.
+    // None until checked; Some("") when the lead has no proposal.
+    let mut proposal_status = use_signal(|| None::<String>);
+    let proposal_refresh = use_signal(|| 0u32);
 
     use_effect(use_reactive!(|id| {
         let ws = store.peek_clone();
@@ -1313,6 +1319,21 @@ pub fn SalesLead(id: String) -> Element {
             }
         });
     });
+
+    let proposal_refresh_now = proposal_refresh();
+    use_effect(use_reactive!(|(id, proposal_refresh_now)| {
+        let _ = proposal_refresh_now;
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            match crate::proposals_api::get_lead_proposal(&token, &id).await {
+                Ok(Some(found)) => proposal_status.set(Some(found.status)),
+                Ok(None) => proposal_status.set(Some(String::new())),
+                Err(_) => proposal_status.set(None),
+            }
+        });
+    }));
 
     let ws = store.snapshot();
     let remote_lead = remote();
@@ -1391,6 +1412,10 @@ pub fn SalesLead(id: String) -> Element {
         .as_ref()
         .is_some_and(|row| row.status == "converted" || row.stage == "Converted");
     let locked = converted && !access.manages_leads();
+    // Ready = approved, sent, viewed, or accepted ("confirmed" in the UI names).
+    let proposal_ready = proposal_status()
+        .as_deref()
+        .is_some_and(|status: &str| matches!(status, "approved" | "sent" | "viewed" | "confirmed"));
     let score_label = remote_lead
         .as_ref()
         .map(|row| row.score)
@@ -1754,9 +1779,9 @@ pub fn SalesLead(id: String) -> Element {
                     if !converted {
                         PrimaryButton {
                             class: "lw-btn".to_owned(),
-                            disabled: saving() || locked,
+                            disabled: saving() || locked || !proposal_ready,
                             onclick: move |_| {
-                                if locked {
+                                if locked || !proposal_ready {
                                     return;
                                 }
                                 let Some(token) = auth.session().map(|session| session.access_token) else {
@@ -1820,6 +1845,19 @@ pub fn SalesLead(id: String) -> Element {
             }
             if locked {
                 p { class: "lw-note lw-note-warn", "This converted lead is read-only." }
+            }
+            if !converted && !proposal_ready {
+                p { class: "lw-note lw-note-warn",
+                    match proposal_status().as_deref() {
+                        Some("") => "A ready proposal is required to convert this lead to a client. This lead has no proposal yet.",
+                        Some("draft") => "A ready proposal is required to convert this lead to a client. The proposal is still a draft.",
+                        Some("pending") => "A ready proposal is required to convert this lead to a client. The proposal is waiting for internal approval.",
+                        Some("revision") => "A ready proposal is required to convert this lead to a client. The proposal was sent back for revision.",
+                        Some("rejected") => "A ready proposal is required to convert this lead to a client. The proposal was rejected.",
+                        Some("expired") => "A ready proposal is required to convert this lead to a client. The proposal has expired.",
+                        _ => "A ready proposal is required to convert this lead to a client.",
+                    }
+                }
             }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
@@ -1980,6 +2018,11 @@ pub fn SalesLead(id: String) -> Element {
                                 on_submitted: move |saved: crate::leads_api::LeadRecord| {
                                     remote.set(Some(saved));
                                     counts.bump();
+                                },
+                                on_changed: move |_: ()| {
+                                    let mut proposal_refresh = proposal_refresh;
+                                    let next = proposal_refresh() + 1;
+                                    proposal_refresh.set(next);
                                 },
                             }
                         }
