@@ -11150,6 +11150,23 @@ button.cal-pill:disabled {
 	border-bottom: 0.5px solid var(--mkt-separator);
 }
 
+.shell--marketing .shell-user {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .shell-user:hover {
+	background: var(--mkt-fill);
+	color: var(--mkt-label);
+}
+
+.shell--marketing .shell-user-name {
+	color: var(--mkt-label);
+}
+
+.shell--marketing .shell-user-role {
+	color: var(--mkt-label-2);
+}
+
 .shell--marketing .shell-search input {
 	height: 38px;
 	border: 1px solid var(--mkt-separator);
@@ -12053,6 +12070,50 @@ button.cal-pill:disabled {
 	}
 }
 
+
+/* Marketing lead detail (/marketing/leads/:id) reuses the Sales lead workspace
+   (.lw). Keep the Sales card, title, and field styling so both pages match. */
+.shell--marketing .lw .card {
+	border: 1px solid var(--stat-card-border);
+	border-radius: var(--radius-xl);
+	background: var(--stat-card-bg);
+	box-shadow: var(--shadow-xs);
+	color: var(--navy);
+}
+.shell--marketing .lw .lw-topbar-title .page-title {
+	font-size: var(--fs-2xl);
+	font-weight: var(--fw-bold);
+	letter-spacing: normal;
+	color: inherit;
+}
+.shell--marketing .lw .page-sub {
+	color: var(--muted);
+}
+.shell--marketing .lw .portal-field {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2, #344054);
+}
+.shell--marketing .lw .portal-field input,
+.shell--marketing .lw .portal-field select,
+.shell--marketing .lw .portal-field textarea {
+	min-height: 0;
+	padding: 9px 11px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-family: inherit;
+	font-size: 14px;
+}
+.shell--marketing .lw .portal-field input:focus-visible,
+.shell--marketing .lw .portal-field select:focus-visible,
+.shell--marketing .lw .portal-field textarea:focus-visible {
+	outline: var(--ring-sm);
+	outline-offset: var(--ring-offset);
+	border-color: var(--border);
+	box-shadow: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
 	.portal-shell .portal-pay-method,

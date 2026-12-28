@@ -1258,6 +1258,17 @@ fn LeadProposalCard(
 
 #[component]
 pub fn SalesLead(id: String) -> Element {
+    rsx! {
+        LeadDetailWorkspace { id, marketing: false }
+    }
+}
+
+/// Shared lead detail workspace used by /sales/leads/:id and, with
+/// marketing: true, by /marketing/leads/:id so both pages share the same
+/// look, layout, and structure. Marketing keeps its own back route and its
+/// stage, FSW, comment, and reassign actions.
+#[component]
+pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
     let store = use_workspace();
     let nav = navigator();
     let access = use_access();
@@ -1284,6 +1295,10 @@ pub fn SalesLead(id: String) -> Element {
     // None until checked; Some("") when the lead has no proposal.
     let mut proposal_status = use_signal(|| None::<String>);
     let proposal_refresh = use_signal(|| 0u32);
+    // Marketing-only controls (stage, FSW flag, new comment).
+    let mut mkt_stage = use_signal(String::new);
+    let mut mkt_fsw = use_signal(|| false);
+    let mut mkt_comment = use_signal(String::new);
 
     use_effect(use_reactive!(|id| {
         let ws = store.peek_clone();
@@ -1301,6 +1316,8 @@ pub fn SalesLead(id: String) -> Element {
                     let assigned = row.assigned_to.clone().unwrap_or_default();
                     officer.set(assigned.clone());
                     next_officer.set(assigned);
+                    mkt_stage.set(row.stage.clone());
+                    mkt_fsw.set(row.is_fsw);
                     remote.set(Some(row));
                     missing.set(false);
                 }
@@ -1335,6 +1352,11 @@ pub fn SalesLead(id: String) -> Element {
         });
     }));
 
+    let back_route = if marketing {
+        Route::MarketingLeads {}
+    } else {
+        Route::SalesLeads {}
+    };
     let ws = store.snapshot();
     let remote_lead = remote();
     let local = ws.leads.iter().find(|lead| lead.id == record_id()).cloned();
@@ -1533,7 +1555,7 @@ pub fn SalesLead(id: String) -> Element {
                     "Save officer"
                 }
             }
-            if access.sales_manager {
+            if access.sales_manager || (marketing && access.marketing) {
                 div { class: "card",
                     h3 { class: "lw-card-name", "Reassign" }
                     div { class: "portal-form",
@@ -1550,7 +1572,16 @@ pub fn SalesLead(id: String) -> Element {
                         }
                     }
                     SecondaryButton {
+                        disabled: saving() || locked,
                         onclick: move |_| {
+                            if saving() || locked {
+                                return;
+                            }
+                            if marketing && reason().trim().is_empty() {
+                                tone.set("error");
+                                notice.set("Add a reason for the reassignment.".to_owned());
+                                return;
+                            }
                             let chosen = next_officer();
                             if !crate::leads_api::is_staff_id(&chosen) {
                                 tone.set("error");
@@ -1653,6 +1684,131 @@ pub fn SalesLead(id: String) -> Element {
         }
     };
 
+
+    let mkt_stages: Vec<(String, String)> = crate::state::LEAD_STAGES
+        .iter()
+        .filter(|s| **s != "Converted" || stage_label.eq_ignore_ascii_case("converted"))
+        .map(|s| (s.to_string(), s.to_string()))
+        .collect();
+    let marketing_cards = rsx! {
+        if marketing {
+            div { class: "card lw-card",
+                div { class: "lw-card-head",
+                    div { class: "lw-card-title",
+                        span { class: "lw-card-icon",
+                            icons::Icon { svg: icons::SLIDERS_HORIZONTAL, size: 16 }
+                        }
+                        div { class: "lw-card-copy",
+                            h3 { class: "lw-card-name", "Stage & FSW" }
+                            p { class: "lw-card-sub", "Move the lead to another stage or mark it as an FSW lead." }
+                        }
+                    }
+                }
+                fieldset { class: "portal-form", disabled: locked,
+                    SelectField {
+                        label: "Stage".to_owned(),
+                        value: mkt_stage(),
+                        options: mkt_stages,
+                        on_input: move |v: String| mkt_stage.set(v),
+                    }
+                    CheckField {
+                        label: "FSW lead".to_owned(),
+                        checked: mkt_fsw(),
+                        on_change: move |v: bool| mkt_fsw.set(v),
+                    }
+                }
+                SecondaryButton {
+                    class: "lw-btn".to_owned(),
+                    disabled: saving() || locked,
+                    onclick: move |_| {
+                        if saving() || locked {
+                            return;
+                        }
+                        let Some(token) = auth.session().map(|session: crate::hooks::use_auth::Session| session.access_token) else {
+                            tone.set("error");
+                            notice.set("Sign in to continue.".to_owned());
+                            return;
+                        };
+                        let id = record_id();
+                        let body = serde_json::json!({ "stage": mkt_stage(), "is_fsw": mkt_fsw() });
+                        saving.set(true);
+                        spawn(async move {
+                            match crate::leads_api::patch_lead(&token, &id, body).await {
+                                Ok(saved) => {
+                                    mkt_stage.set(saved.stage.clone());
+                                    mkt_fsw.set(saved.is_fsw);
+                                    remote.set(Some(saved));
+                                    counts.bump();
+                                    tone.set("ok");
+                                    notice.set("Lead updated.".to_owned());
+                                }
+                                Err(error) => {
+                                    tone.set("error");
+                                    notice.set(error.message);
+                                }
+                            }
+                            saving.set(false);
+                        });
+                    },
+                    "Save stage"
+                }
+            }
+            div { class: "card lw-card",
+                div { class: "lw-card-head",
+                    div { class: "lw-card-title",
+                        span { class: "lw-card-icon",
+                            icons::Icon { svg: icons::FILE_TEXT, size: 16 }
+                        }
+                        div { class: "lw-card-copy",
+                            h3 { class: "lw-card-name", "Comments" }
+                            p { class: "lw-card-sub", "Add a comment to this lead. Saved comments appear in Activity." }
+                        }
+                    }
+                }
+                fieldset { class: "portal-form", disabled: locked,
+                    AreaField {
+                        label: "New comment".to_owned(),
+                        value: mkt_comment(),
+                        on_input: move |v: String| mkt_comment.set(v),
+                    }
+                }
+                SecondaryButton {
+                    class: "lw-btn".to_owned(),
+                    disabled: saving() || locked,
+                    onclick: move |_| {
+                        if locked || saving() || mkt_comment().trim().is_empty() {
+                            return;
+                        }
+                        let Some(token) = auth.session().map(|session: crate::hooks::use_auth::Session| session.access_token) else {
+                            tone.set("error");
+                            notice.set("Sign in to continue.".to_owned());
+                            return;
+                        };
+                        let id = record_id();
+                        let note = mkt_comment().trim().to_owned();
+                        saving.set(true);
+                        spawn(async move {
+                            match crate::leads_api::comment_lead(&token, &id, &note).await {
+                                Ok(saved) => {
+                                    remote.set(Some(saved));
+                                    mkt_comment.set(String::new());
+                                    tone.set("ok");
+                                    notice.set("Comment saved.".to_owned());
+                                }
+                                Err(error) => {
+                                    tone.set("error");
+                                    notice.set(error.message);
+                                }
+                            }
+                            saving.set(false);
+                        });
+                    },
+                    "Add comment"
+                }
+            }
+        }
+    };
+
     let stored_score = score_label.clamp(0, 100);
     let rating_text = if stored_score > 0 {
         format!("{} · {}%", interest_level(stored_score), stored_score)
@@ -1660,6 +1816,7 @@ pub fn SalesLead(id: String) -> Element {
         "Not rated".to_owned()
     };
     let rating_class = format!("lw-pill lw-rating-{}", interest_tone(stored_score));
+    let back_route_top = back_route.clone();
     let tab_now = tab();
     let activity_count = profile.as_ref().map(|row| activity(row).len()).unwrap_or(0);
 
@@ -1671,7 +1828,7 @@ pub fn SalesLead(id: String) -> Element {
                         class: "lw-back",
                         r#type: "button",
                         onclick: move |_| {
-                            nav.push(Route::SalesLeads {});
+                            nav.push(back_route_top.clone());
                         },
                         icons::Icon { svg: icons::CHEVRON_LEFT, size: 16 }
                         "Back to leads"
@@ -1711,11 +1868,12 @@ pub fn SalesLead(id: String) -> Element {
                                 };
                                 let id = record_id();
                                 saving.set(true);
+                                let back_route = back_route.clone();
                                 spawn(async move {
                                     match crate::leads_api::delete_lead(&token, &id).await {
                                         Ok(()) => {
                                             counts.bump();
-                                            nav.push(Route::SalesLeads {});
+                                            nav.push(back_route);
                                         }
                                         Err(error) => {
                                             tone.set("error");
@@ -1776,7 +1934,7 @@ pub fn SalesLead(id: String) -> Element {
                             "Mark as contacted"
                         }
                     }
-                    if !converted {
+                    if !converted && !marketing {
                         PrimaryButton {
                             class: "lw-btn".to_owned(),
                             disabled: saving() || locked || !proposal_ready,
@@ -1846,7 +2004,7 @@ pub fn SalesLead(id: String) -> Element {
             if locked {
                 p { class: "lw-note lw-note-warn", "This converted lead is read-only." }
             }
-            if !converted && !proposal_ready {
+            if !converted && !proposal_ready && !marketing {
                 p { class: "lw-note lw-note-warn",
                     match proposal_status().as_deref() {
                         Some("") => "A ready proposal is required to convert this lead to a client. This lead has no proposal yet.",
@@ -2085,6 +2243,7 @@ pub fn SalesLead(id: String) -> Element {
                                 }
                             }
                             {manage_cards}
+                            {marketing_cards}
                             div { class: "card lw-card",
                                 div { class: "lw-card-head",
                                     div { class: "lw-card-title",
@@ -2136,7 +2295,10 @@ pub fn SalesLead(id: String) -> Element {
                     }
                 }
             } else {
-                div { class: "lw-pane", {manage_cards} }
+                div { class: "lw-pane",
+                    {manage_cards}
+                    {marketing_cards}
+                }
             }
         }
     }

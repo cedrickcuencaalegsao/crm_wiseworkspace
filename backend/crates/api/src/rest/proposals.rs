@@ -1552,14 +1552,17 @@ async fn authorize(
         JOIN roles r ON r.id = a.role_id
         WHERE a.staff_id = $1::uuid
           AND r.code IN (
-            'admin', 'sales_manager', 'case_officer', 'accountant', 'accounting_manager'
+            'admin', 'sales_manager', 'case_officer', 'accountant', 'accounting_manager',
+            'marketing_manager', 'marketing_officer'
           )
         ORDER BY CASE r.code
                    WHEN 'admin' THEN 0
                    WHEN 'sales_manager' THEN 1
                    WHEN 'accounting_manager' THEN 2
-                   WHEN 'case_officer' THEN 3
-                   ELSE 4
+                   WHEN 'marketing_manager' THEN 3
+                   WHEN 'case_officer' THEN 4
+                   WHEN 'marketing_officer' THEN 5
+                   ELSE 6
                  END,
                  a.is_primary DESC
         LIMIT 1
@@ -1583,7 +1586,10 @@ async fn authorize(
 }
 
 fn can_write(role: &str) -> bool {
-    matches!(role, "admin" | "sales_manager" | "case_officer")
+    matches!(
+        role,
+        "admin" | "sales_manager" | "case_officer" | "marketing_manager" | "marketing_officer"
+    )
 }
 
 fn can_approve(role: &str) -> bool {
