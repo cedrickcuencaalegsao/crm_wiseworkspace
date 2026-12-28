@@ -294,6 +294,7 @@ struct AgendaRowVm {
     time: String,
     title: String,
     detail: String,
+    lead_id: String,
 }
 
 #[derive(Clone)]
@@ -463,6 +464,11 @@ fn agenda_for(cursor: Ymd, today: Ymd, by_date: &BTreeMap<String, Vec<CalEvent>>
                     ),
                     title: event.title.clone(),
                     detail: event.detail.clone(),
+                    lead_id: if event.locked {
+                        String::new()
+                    } else {
+                        event.lead_id.clone()
+                    },
                 })
                 .collect();
             out.push(AgendaVm {
@@ -874,17 +880,32 @@ pub fn CalendarView(
     /// Signed-in officer, so their own column can show an absence.
     #[props(default)]
     viewer: String,
+    /// View the calendar opens on: "day", "week", "month", or "year". Empty keeps Week.
+    #[props(default)]
+    initial_mode: String,
+    /// `YYYY-MM-DD` the calendar opens on. Empty keeps today.
+    #[props(default)]
+    initial_date: String,
     children: Element,
 ) -> Element {
     let mut composer_open = composer_open;
-    let today = Ymd::parse(TODAY).unwrap_or(Ymd {
-        y: 2026,
-        m: 12,
-        d: 14,
-    });
-    let cursor = use_signal(move || today);
-    let mut mini = use_signal(move || (today.y, today.m));
-    let mut mode = use_signal(|| Mode::Week);
+    let today = Ymd::parse(&crate::leads_api::manila_today())
+        .or_else(|| Ymd::parse(TODAY))
+        .unwrap_or(Ymd {
+            y: 2026,
+            m: 12,
+            d: 14,
+        });
+    let start = Ymd::parse(&initial_date).unwrap_or(today);
+    let start_mode = match initial_mode.trim().to_ascii_lowercase().as_str() {
+        "day" => Mode::Day,
+        "month" => Mode::Month,
+        "year" => Mode::Year,
+        _ => Mode::Week,
+    };
+    let cursor = use_signal(move || start);
+    let mut mini = use_signal(move || (start.y, start.m));
+    let mut mode = use_signal(move || start_mode);
     let mut query = use_signal(String::new);
     let picks = use_signal(Vec::<(String, String)>::new);
 
@@ -1103,11 +1124,17 @@ pub fn CalendarView(
                                         r#type: "button",
                                         onclick: {
                                             let ymd = group.ymd;
+                                            let lead_id = row.lead_id.clone();
                                             let on_focus = on_focus.clone();
+                                            let on_open_lead = on_open_lead.clone();
                                             move |_| {
-                                                focus_day(cursor, mini, ymd, &on_focus);
-                                                if matches!(mode(), Mode::Month | Mode::Year) {
-                                                    mode.set(Mode::Week);
+                                                if !lead_id.is_empty() {
+                                                    on_open_lead.call(lead_id.clone());
+                                                } else {
+                                                    focus_day(cursor, mini, ymd, &on_focus);
+                                                    if matches!(mode(), Mode::Month | Mode::Year) {
+                                                        mode.set(Mode::Week);
+                                                    }
                                                 }
                                             }
                                         },
@@ -1386,7 +1413,7 @@ fn month_board(
                             class: if pill.locked { "cal-pill cal-tone-{pill.tone} is-locked" } else { "cal-pill cal-tone-{pill.tone}" },
                             r#type: "button",
                             disabled: pill.lead_id.is_empty(),
-                            title: if pill.locked { "Converted lead, read-only" } else { "" },
+                            title: if pill.locked { "Converted lead, read-only".to_owned() } else { pill.title.clone() },
                             onclick: {
                                 let lead_id = pill.lead_id.clone();
                                 let on_open_lead = on_open_lead.clone();

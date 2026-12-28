@@ -344,7 +344,7 @@ pub fn StaffCalendar() -> Element {
         .unwrap_or_default();
     let manages = access.manages_leads();
     let mut title = use_signal(|| "Follow-up".to_owned());
-    let mut date = use_signal(|| TODAY.to_owned());
+    let mut date = use_signal(crate::leads_api::manila_today);
     let mut start = use_signal(|| "11:00".to_owned());
     let mut end = use_signal(|| "11:30".to_owned());
     let mut kind = use_signal(|| "personal".to_owned());

@@ -626,61 +626,61 @@ fn lead_management_group(include_my_assigned: bool) -> NavItem {
         leaf(
             "lead-mgmt-leads",
             "Leads",
-            None,
+            Some(icons::USERS),
             Route::LeadManagementLeads {},
         ),
         leaf(
             "lead-mgmt-recently-encoded",
             "Recently encoded",
-            None,
+            Some(icons::CLOCK),
             Route::LeadManagementRecentlyEncoded {},
         ),
         leaf(
             "lead-mgmt-recently-assigned",
             "Recently assigned",
-            None,
+            Some(icons::USER),
             Route::LeadManagementRecentlyAssigned {},
         ),
         leaf(
             "lead-mgmt-co-assignment-count",
             "CO Assignment Count",
-            None,
+            Some(icons::CHART_COLUMN),
             Route::LeadManagementCoAssignmentCount {},
         ),
         leaf(
             "lead-mgmt-co-engagement-count",
             "CO Engagement Count",
-            None,
+            Some(icons::ACTIVITY),
             Route::LeadManagementCoEngagementCount {},
         ),
         leaf(
             "lead-mgmt-top-50",
             "Top-50 Leads",
-            None,
+            Some(icons::TRENDING_UP),
             Route::LeadManagementTop50 {},
         ),
         leaf(
             "lead-mgmt-my-top-50",
             "My Top-50 Leads",
-            None,
+            Some(icons::BADGE_CHECK),
             Route::LeadManagementMyTop50 {},
         ),
         leaf(
             "lead-mgmt-recent-engagement",
             "Recent Engagement",
-            None,
+            Some(icons::HISTORY),
             Route::LeadManagementRecentEngagement {},
         ),
         leaf(
             "lead-mgmt-my-recent-engagement",
             "My Recent Engagement",
-            None,
+            Some(icons::MESSAGE_SQUARE),
             Route::LeadManagementMyRecentEngagement {},
         ),
         leaf(
             "lead-mgmt-unassigned",
             "Unassigned Leads",
-            None,
+            Some(icons::INBOX),
             Route::LeadManagementUnassigned {},
         ),
     ];
@@ -688,14 +688,14 @@ fn lead_management_group(include_my_assigned: bool) -> NavItem {
         children.push(leaf(
             "lead-mgmt-my-assigned",
             "My Assigned Leads",
-            None,
+            Some(icons::BRIEFCASE),
             Route::LeadManagementMyAssigned {},
         ));
     }
     children.push(leaf(
         "lead-mgmt-reassignment",
         "Lead Reassignment",
-        None,
+        Some(icons::REFRESH_CW),
         Route::LeadManagementReassignment {},
     ));
     group(
@@ -718,13 +718,7 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
         menu.insert(at, lead_management_group(department == Department::Sales));
     }
 
-    menu.push(group(
-        "workspace",
-        "Workspace",
-        icons::BELL,
-        true,
-        workspace_links(),
-    ));
+    menu.extend(workspace_links());
     let switches = department_switches(department, access);
     if !switches.is_empty() {
         menu.push(group(

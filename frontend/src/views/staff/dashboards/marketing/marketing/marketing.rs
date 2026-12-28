@@ -11,7 +11,7 @@ use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
 use crate::components::area_chart::AreaChart;
 use crate::components::bar_chart::BarChart;
 use crate::components::funnel_chart::{FunnelChart, FunnelStage};
-use crate::components::icons;
+use crate::components::icons::{self, Icon};
 use crate::components::lead_conversions::{AgentConversions, LeadConversions};
 use crate::components::line_chart::{
     format_compact_currency, format_compact_number, format_currency, ChartSeries, LineChart,
@@ -988,12 +988,77 @@ pub fn MarketingDashboard() -> Element {
         true,
     );
 
+    let nav = navigator();
+    let total_leads_metric = stats[0].value.clone();
+    let fsw_metric = stats[1].value.clone();
+    let events_metric = stats[2].value.clone();
+    let reg_metric = stats[3].value.clone();
+
     rsx! {
-        section { class: "page page--marketing",
-            div { class: "page-header",
-                h1 { class: "page-title", "Marketing" }
-                p { class: "page-sub",
-                    "Leads, cost per lead, and campaign spend for the marketing team."
+        section { class: "page page--marketing mkt-page",
+            header { class: "mkt-hero",
+                div { class: "mkt-hero-main",
+                    p { class: "mkt-eyebrow", "Wise Immigration and Study Services · Marketing" }
+                    h1 { class: "page-title mkt-large-title", "Marketing" }
+                    p { class: "page-sub mkt-hero-sub",
+                        "Inbound leads, FSW qualification, events, and channel momentum in one workspace."
+                    }
+                }
+                div { class: "mkt-hero-actions", role: "group", "aria-label": "Quick marketing actions",
+                    button {
+                        r#type: "button",
+                        class: "mkt-action-btn is-primary",
+                        onclick: move |_: MouseEvent| {
+                            nav.push(Route::MarketingForms {});
+                        },
+                        Icon { svg: icons::PLUS, size: 16 }
+                        span { "Capture Web Lead" }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "mkt-action-btn",
+                        onclick: move |_: MouseEvent| {
+                            nav.push(Route::MarketingEvents {});
+                        },
+                        Icon { svg: icons::CALENDAR, size: 16 }
+                        span { "Events" }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "mkt-action-btn",
+                        onclick: move |_: MouseEvent| {
+                            nav.push(Route::MarketingWalkIn {});
+                        },
+                        Icon { svg: icons::PERSON_WALKING, size: 16 }
+                        span { "Walk-In" }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "mkt-action-btn",
+                        onclick: move |_: MouseEvent| {
+                            nav.push(Route::MarketingFsw {});
+                        },
+                        Icon { svg: icons::MEGAPHONE, size: 16 }
+                        span { "FSW Leads" }
+                    }
+                }
+                div { class: "mkt-hero-strip", "aria-label": "Snapshot totals",
+                    span { class: "mkt-hero-pill",
+                        strong { class: "mkt-tabular", "{total_leads_metric}" }
+                        span { "Leads" }
+                    }
+                    span { class: "mkt-hero-pill",
+                        strong { class: "mkt-tabular", "{fsw_metric}" }
+                        span { "FSW" }
+                    }
+                    span { class: "mkt-hero-pill",
+                        strong { class: "mkt-tabular", "{events_metric}" }
+                        span { "Events" }
+                    }
+                    span { class: "mkt-hero-pill",
+                        strong { class: "mkt-tabular", "{reg_metric}" }
+                        span { "Registrations" }
+                    }
                 }
             }
 

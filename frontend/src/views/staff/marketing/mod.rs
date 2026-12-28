@@ -2,13 +2,14 @@ use dioxus::prelude::*;
 
 use crate::access::use_access;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
+use crate::components::icons::{self, Icon};
 use crate::components::lead_board::LeadBoard;
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::partner_field::PartnerField;
 use crate::components::portal_form::{AreaField, CheckField, Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, LeadActionBar, RecordTable, TableRow};
 use crate::routes::Route;
-use crate::state::{use_audit_view, use_workspace, Lead, SCHEDULES, TODAY};
+use crate::state::{use_audit_view, use_workspace, Lead, SCHEDULES};
 
 fn schedules() -> Vec<(String, String)> {
     let mut rows = vec![("".to_owned(), "No schedule".to_owned())];
@@ -112,7 +113,7 @@ pub fn MarketingLeads() -> Element {
     .collect();
 
     rsx! {
-        section { class: "portal-stack lead-page",
+        section { class: "portal-stack lead-page mkt-page",
             PageToolbar {
                 title: "Leads".to_owned(),
                 subtitle: "Add, update, assign, and import leads. Tables show 50 rows at a time.".to_owned(),
@@ -843,16 +844,17 @@ pub fn MarketingLead(id: String) -> Element {
     };
 
     rsx! {
-        section { class: "portal-stack lead-detail",
-            header { class: "lead-detail-head",
+        section { class: "portal-stack lead-detail mkt-page",
+            header { class: "lead-detail-head mkt-detail-hero",
                 div { class: "lead-detail-id",
                     button {
-                        class: "card-link",
+                        class: "mkt-back-btn",
                         r#type: "button",
-                        onclick: move |_| {
+                        onclick: move |_: MouseEvent| {
                             nav.push(Route::MarketingLeads {});
                         },
-                        "Back to leads"
+                        Icon { svg: icons::CHEVRON_LEFT, size: 16 }
+                        span { "Back to Leads" }
                     }
                     h1 { class: "page-title", "{lead.name()}" }
                     div { class: "lead-card-chips",
@@ -1229,6 +1231,31 @@ pub fn MarketingLead(id: String) -> Element {
     }
 }
 
+/// True when the value is a real YYYY-MM-DD calendar day.
+fn valid_event_day(value: &str) -> bool {
+    let value = value.trim();
+    let parts: Vec<&str> = value.split('-').collect();
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
+        return false;
+    }
+    let (Ok(y), Ok(m), Ok(d)) = (
+        parts[0].parse::<i32>(),
+        parts[1].parse::<u32>(),
+        parts[2].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let max = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    d >= 1 && d <= max
+}
+
 #[component]
 pub fn MarketingEvents() -> Element {
     let nav = navigator();
@@ -1238,10 +1265,15 @@ pub fn MarketingEvents() -> Element {
     let mut reload = use_signal(|| 0u32);
     let mut saving = use_signal(|| false);
     let mut name = use_signal(String::new);
-    let mut when = use_signal(|| TODAY.to_owned());
+    let mut when = use_signal(crate::leads_api::manila_today);
     let mut place = use_signal(|| "Manila".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
+    let mut composer_open = use_signal(|| false);
+    let mut form_notice = use_signal(String::new);
+    // Bumped after a save so the shared calendar reopens on the new event's date.
+    let mut anchor = use_signal(String::new);
+    let mut anchor_tick = use_signal(|| 0u32);
 
     use_effect(move || {
         let _tick = reload();
@@ -1260,18 +1292,6 @@ pub fn MarketingEvents() -> Element {
     });
 
     let loaded = events();
-    let rows: Vec<TableRow> = loaded
-        .iter()
-        .map(|event| TableRow {
-            id: event.id.clone(),
-            cells: vec![
-                Cell::text(event.name.clone()),
-                Cell::text(event.starts_on.clone()),
-                Cell::text(event.venue.clone()),
-                Cell::text(event.registrations.to_string()),
-            ],
-        })
-        .collect();
     let export_rows: Vec<Vec<String>> = loaded
         .iter()
         .map(|event| {
@@ -1284,8 +1304,59 @@ pub fn MarketingEvents() -> Element {
         })
         .collect();
 
+    let event_count = loaded.len();
+    let total_registrations: i64 = loaded.iter().map(|event| event.registrations).sum();
+    let venue_count = {
+        let mut venues: Vec<&str> = loaded
+            .iter()
+            .map(|event| event.venue.trim())
+            .filter(|v| !v.is_empty())
+            .collect();
+        venues.sort_unstable();
+        venues.dedup();
+        venues.len()
+    };
+
+    // Marketing events are all-day dates; show them in the 9:00 AM slot the backend stores.
+    let cal_events: Vec<crate::components::calendar::CalEvent> = loaded
+        .iter()
+        .map(|event| {
+            let venue = event.venue.trim();
+            let registered = if event.registrations == 1 {
+                "1 registered".to_owned()
+            } else {
+                format!("{} registered", event.registrations)
+            };
+            let detail = if venue.is_empty() {
+                registered
+            } else {
+                format!("{venue} · {registered}")
+            };
+            crate::components::calendar::CalEvent {
+                id: event.id.clone(),
+                title: event.name.clone(),
+                date: event.starts_on.trim().chars().take(10).collect(),
+                start: "09:00".to_owned(),
+                end: "10:00".to_owned(),
+                detail,
+                officer: String::new(),
+                tone: "blue".to_owned(),
+                // Carries the marketing event id so a click opens the event page.
+                lead_id: event.id.clone(),
+                locked: false,
+            }
+        })
+        .collect();
+
+    let calendar_key = format!("mkt-events-{}", anchor_tick());
+    let initial_date = if anchor().is_empty() {
+        crate::leads_api::manila_today()
+    } else {
+        anchor()
+    };
+
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack mkt-page mkt-events-page",
             PageToolbar {
                 title: "Events".to_owned(),
                 subtitle: "Marketing events and the leads registered for them.".to_owned(),
@@ -1294,77 +1365,159 @@ pub fn MarketingEvents() -> Element {
                 export_rows,
                 show_exports: can_export,
             }
+            div { class: "mkt-kpi-strip", "aria-label": "Event summary",
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::CALENDAR, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "Total Events" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{event_count}" }
+                    }
+                }
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::USERS, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "Registrations" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{total_registrations}" }
+                    }
+                }
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::MAP_PIN, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "Venues" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{venue_count}" }
+                    }
+                }
+            }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            div { class: "card",
-                h3 { class: "card-title", "New event" }
-                div { class: "portal-form",
-                    TextField {
-                        label: "Name".to_owned(),
-                        value: name(),
-                        on_input: move |v| name.set(v),
-                    }
-                    TextField {
-                        label: "Date".to_owned(),
-                        value: when(),
-                        on_input: move |v| when.set(v),
-                    }
-                    TextField {
-                        label: "Place".to_owned(),
-                        value: place(),
-                        on_input: move |v| place.set(v),
-                    }
-                }
-                PrimaryButton {
-                    disabled: saving(),
+            div { class: "mkt-events-actions",
+                p { class: "mkt-card-sub", "Click an event to register leads and see attendees. Use + or New Event to schedule one; in Day or Week view, click an empty hour to add an event on that day." }
+                button {
+                    class: "mkt-action-btn is-primary",
+                    r#type: "button",
                     onclick: move |_| {
-                        if saving() {
-                            return;
-                        }
-                        if name().trim().is_empty() {
-                            tone.set("error");
-                            notice.set("Name the event.".to_owned());
-                            return;
-                        }
-                        let Some(token) = auth.session().map(|session| session.access_token) else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let body = serde_json::json!(
-                            { "name" : name().trim(), "date" : when().trim(), "place" : place().trim(), }
-                        );
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::leads_api::create_marketing_event(&token, body).await {
-                                Ok(_) => {
-                                    tone.set("ok");
-                                    notice.set("Event saved.".to_owned());
-                                    name.set(String::new());
-                                    reload.with_mut(|tick| *tick += 1);
-                                }
-                                Err(error) => {
-                                    tone.set("error");
-                                    notice.set(error.message);
-                                }
-                            }
-                            saving.set(false);
-                        });
+                        name.set(String::new());
+                        when.set(crate::leads_api::manila_today());
+                        place.set("Manila".to_owned());
+                        form_notice.set(String::new());
+                        composer_open.set(true);
                     },
-                    if saving() {
-                        "Saving..."
-                    } else {
-                        "Create event"
-                    }
+                    Icon { svg: icons::PLUS, size: 16 }
+                    span { "New Event" }
                 }
             }
-            RecordTable {
-                columns: vec!["Name".into(), "When".into(), "Place".into(), "Registrations".into()],
-                rows,
-                on_open: move |id: String| {
-                    nav.push(Route::MarketingEvent { id });
-                },
+            div { class: "mkt-events-calendar",
+                crate::components::calendar::CalendarView {
+                    key: "{calendar_key}",
+                    events: cal_events,
+                    composer_open,
+                    roster: Vec::new(),
+                    notices: Vec::new(),
+                    officers: Vec::new(),
+                    initial_mode: "month".to_owned(),
+                    initial_date,
+                    on_mark_absent: move |_: (String, String)| {},
+                    on_clear_absent: move |_: (String, String)| {},
+                    on_focus: move |_: String| {},
+                    on_open_lead: move |id: String| {
+                        if !id.is_empty() {
+                            nav.push(Route::MarketingEvent { id });
+                        }
+                    },
+                    on_open: move |slot: Option<(String, String)>| {
+                        form_notice.set(String::new());
+                        name.set(String::new());
+                        place.set("Manila".to_owned());
+                        match slot {
+                            Some((date, _start)) => when.set(date),
+                            None => when.set(crate::leads_api::manila_today()),
+                        }
+                    },
+                    div { class: "cal-form",
+                        if !form_notice().is_empty() {
+                            Notice { tone: "error", text: form_notice() }
+                        }
+                        p { class: "mkt-card-sub", "Schedule an event so staff can register leads directly into the funnel." }
+                        div { class: "portal-form",
+                            TextField {
+                                label: "Name".to_owned(),
+                                value: name(),
+                                on_input: move |v: String| name.set(v),
+                            }
+                            TextField {
+                                label: "Date (YYYY-MM-DD)".to_owned(),
+                                value: when(),
+                                on_input: move |v: String| when.set(v),
+                            }
+                            TextField {
+                                label: "Place".to_owned(),
+                                value: place(),
+                                on_input: move |v: String| place.set(v),
+                            }
+                        }
+                        div { class: "portal-inline mkt-events-form-actions",
+                            SecondaryButton {
+                                disabled: saving(),
+                                onclick: move |_| composer_open.set(false),
+                                "Cancel"
+                            }
+                            PrimaryButton {
+                                disabled: saving(),
+                                onclick: move |_| {
+                                    if saving() {
+                                        return;
+                                    }
+                                    if name().trim().is_empty() {
+                                        form_notice.set("Name the event.".to_owned());
+                                        return;
+                                    }
+                                    let date = when().trim().to_owned();
+                                    if !valid_event_day(&date) {
+                                        form_notice.set("Date must be YYYY-MM-DD.".to_owned());
+                                        return;
+                                    }
+                                    let Some(token) = auth.session().map(|session| session.access_token) else {
+                                        form_notice.set("Sign in to continue.".to_owned());
+                                        return;
+                                    };
+                                    let body = serde_json::json!(
+                                        { "name" : name().trim(), "date" : date.clone(), "place" : place().trim(), }
+                                    );
+                                    form_notice.set(String::new());
+                                    saving.set(true);
+                                    spawn(async move {
+                                        match crate::leads_api::create_marketing_event(&token, body).await {
+                                            Ok(saved) => {
+                                                tone.set("ok");
+                                                notice.set(format!("{} saved.", saved.name));
+                                                name.set(String::new());
+                                                let saved_day: String = if saved.starts_on.trim().is_empty() {
+                                                    date.clone()
+                                                } else {
+                                                    saved.starts_on.trim().chars().take(10).collect()
+                                                };
+                                                anchor.set(saved_day);
+                                                anchor_tick.with_mut(|tick| *tick += 1);
+                                                composer_open.set(false);
+                                                reload.with_mut(|tick| *tick += 1);
+                                            }
+                                            Err(error) => {
+                                                form_notice.set(error.message);
+                                            }
+                                        }
+                                        saving.set(false);
+                                    });
+                                },
+                                if saving() {
+                                    "Saving..."
+                                } else {
+                                    "Create event"
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1428,12 +1581,27 @@ pub fn MarketingEvent(id: String) -> Element {
 
     if missing() {
         return rsx! {
-            p { class: "page-sub", "Event not found." }
+            section { class: "portal-stack mkt-page",
+                div { class: "card mkt-empty-card",
+                    h2 { class: "card-title", "Event not found" }
+                    p { class: "page-sub", "This event may have been removed or the link is no longer valid." }
+                    SecondaryButton {
+                        onclick: move |_: MouseEvent| {
+                            nav.push(Route::MarketingEvents {});
+                        },
+                        "Back to Events"
+                    }
+                }
+            }
         };
     }
     let Some(event) = detail() else {
         return rsx! {
-            p { class: "page-sub", "Loading event." }
+            section { class: "portal-stack mkt-page",
+                div { class: "card mkt-loading-card", role: "status",
+                    p { class: "page-sub", "Loading event details..." }
+                }
+            }
         };
     };
     let place = if event.venue.is_empty() {
@@ -1442,23 +1610,50 @@ pub fn MarketingEvent(id: String) -> Element {
         event.venue.clone()
     };
     let registrants = event.registrants.clone();
+    let registrant_count = registrants.len();
 
     rsx! {
-        section { class: "portal-stack",
-            button {
-                class: "card-link",
-                r#type: "button",
-                onclick: move |_| {
-                    nav.push(Route::MarketingEvents {});
-                },
-                "Back to events"
+        section { class: "portal-stack mkt-page",
+            header { class: "mkt-detail-hero",
+                button {
+                    class: "mkt-back-btn",
+                    r#type: "button",
+                    onclick: move |_: MouseEvent| {
+                        nav.push(Route::MarketingEvents {});
+                    },
+                    Icon { svg: icons::CHEVRON_LEFT, size: 16 }
+                    span { "Back to Events" }
+                }
+                div { class: "mkt-detail-hero-row",
+                    div { class: "mkt-detail-hero-text",
+                        h1 { class: "page-title mkt-large-title", "{event.name}" }
+                        div { class: "mkt-meta-pills",
+                            span { class: "mkt-meta-pill",
+                                Icon { svg: icons::CALENDAR, size: 14 }
+                                span { "{event.starts_on}" }
+                            }
+                            span { class: "mkt-meta-pill",
+                                Icon { svg: icons::MAP_PIN, size: 14 }
+                                span { "{place}" }
+                            }
+                            span { class: "mkt-meta-pill is-accent",
+                                Icon { svg: icons::USERS, size: 14 }
+                                span { class: "mkt-tabular", "{registrant_count} registered" }
+                            }
+                        }
+                    }
+                }
             }
-            h1 { class: "page-title", "{event.name}" }
-            p { class: "page-sub", "{event.starts_on} · {place}" }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            div { class: "portal-form",
+            div { class: "mkt-event-grid",
+                div { class: "card mkt-form-card",
+                    div { class: "mkt-card-head",
+                        h2 { class: "card-title", "Register Attendee" }
+                        p { class: "mkt-card-sub", "New registrations are checked for duplicates and added directly to leads." }
+                    }
+                    div { class: "portal-form",
                 TextField {
                     label: "First name".to_owned(),
                     value: first(),
@@ -1584,30 +1779,45 @@ pub fn MarketingEvent(id: String) -> Element {
                         saving.set(false);
                     });
                 },
-                if saving() {
-                    "Saving..."
-                } else {
-                    "Register"
+                    if saving() {
+                        "Saving..."
+                    } else {
+                        "Register Attendee"
+                    }
                 }
-            }
-            if registrants.is_empty() {
-                p { class: "page-sub", "No one is registered yet." }
-            } else {
-                ul {
-                    for person in registrants.iter() {
-                        li { key: "{person.id}",
-                            button {
-                                class: "card-link",
-                                r#type: "button",
-                                onclick: {
-                                    let lead_id = person.id.clone();
-                                    move |_| {
-                                        nav.push(Route::MarketingLead {
-                                            id: lead_id.clone(),
-                                        });
+                }
+                div { class: "card mkt-registrants-card",
+                    div { class: "mkt-card-head",
+                        h2 { class: "card-title", "Registered Attendees" }
+                        p { class: "mkt-card-sub mkt-tabular", "{registrant_count} total" }
+                    }
+                    if registrants.is_empty() {
+                        div { class: "mkt-empty-inline",
+                            Icon { svg: icons::USERS, size: 20 }
+                            p { class: "page-sub", "No one is registered yet. Use the form beside this list to add the first attendee." }
+                        }
+                    } else {
+                        ul { class: "mkt-registrant-list",
+                            for person in registrants.iter() {
+                                li { key: "{person.id}", class: "mkt-registrant-item",
+                                    button {
+                                        class: "mkt-registrant-row",
+                                        r#type: "button",
+                                        onclick: {
+                                            let lead_id = person.id.clone();
+                                            move |_: MouseEvent| {
+                                                nav.push(Route::MarketingLead {
+                                                    id: lead_id.clone(),
+                                                });
+                                            }
+                                        },
+                                        div { class: "mkt-registrant-info",
+                                            span { class: "mkt-registrant-name", "{person.name}" }
+                                            span { class: "mkt-registrant-email", "{person.email}" }
+                                        }
+                                        Icon { svg: icons::CHEVRON_RIGHT, size: 16 }
                                     }
-                                },
-                                "{person.name} ({person.email})"
+                                }
                             }
                         }
                     }
@@ -1671,8 +1881,12 @@ pub fn MarketingFsw() -> Element {
             ]
         })
         .collect();
+    let fsw_total = loaded.len();
+    let fsw_assigned = loaded.iter().filter(|lead| !lead.assignee_name.is_empty()).count();
+    let fsw_unassigned = fsw_total.saturating_sub(fsw_assigned);
+
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack mkt-page",
             PageToolbar {
                 title: "FSW leads".to_owned(),
                 subtitle: "Federal Skilled Worker leads. Open a row to update the FSW flag.".to_owned(),
@@ -1681,13 +1895,36 @@ pub fn MarketingFsw() -> Element {
                 export_rows,
                 show_exports: can_export,
             }
+            div { class: "mkt-kpi-strip", "aria-label": "FSW lead summary",
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::MEGAPHONE, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "FSW Leads" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{fsw_total}" }
+                    }
+                }
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::BADGE_CHECK, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "Assigned" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{fsw_assigned}" }
+                    }
+                }
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::CLOCK, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "Unassigned" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{fsw_unassigned}" }
+                    }
+                }
+            }
             if !notice().is_empty() {
                 Notice { tone: "error", text: notice() }
             }
             RecordTable {
                 columns: headers_owned(),
                 rows,
-                empty: "No FSW leads.".to_owned(),
+                empty: "No FSW leads yet. Flag a lead as FSW from its detail view to track it here.".to_owned(),
                 on_open: move |id: String| {
                     nav.push(Route::MarketingLead { id });
                 },
@@ -1703,7 +1940,7 @@ pub fn MarketingForms() -> Element {
     let tone = use_signal(|| "ok");
 
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack mkt-page mkt-forms-page",
             PageToolbar {
                 title: "Web forms".to_owned(),
                 subtitle: "Capture a lead from a form. It lands in the same lead list.".to_owned(),
@@ -3172,8 +3409,11 @@ pub fn MarketingWalkIn() -> Element {
         })
         .collect();
 
+    let walkin_total = shown.len();
+    let walkin_new = shown.iter().filter(|lead| lead.stage.eq_ignore_ascii_case("new")).count();
+
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack mkt-page",
             PageToolbar {
                 title: "Walk-in".to_owned(),
                 subtitle: "Register a walk-in. It lands in the same lead list.".to_owned(),
@@ -3181,6 +3421,22 @@ pub fn MarketingWalkIn() -> Element {
                 export_headers: vec!["Name".into(), "Email".into(), "Phone".into(), "Stage".into()],
                 export_rows,
                 show_exports: can_export,
+            }
+            div { class: "mkt-kpi-strip", "aria-label": "Walk-in summary",
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::PERSON_WALKING, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "Walk-In Leads" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{walkin_total}" }
+                    }
+                }
+                div { class: "mkt-kpi-card",
+                    span { class: "mkt-kpi-icon", "aria-hidden": "true", Icon { svg: icons::USERS, size: 18 } }
+                    div { class: "mkt-kpi-body",
+                        span { class: "mkt-kpi-label", "New Stage" }
+                        strong { class: "mkt-kpi-value mkt-tabular", "{walkin_new}" }
+                    }
+                }
             }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
@@ -3226,8 +3482,11 @@ fn WalkInRegister(
     let mut partner_label = use_signal(String::new);
 
     rsx! {
-        div { class: "card",
-            h3 { class: "card-title", "Register" }
+        div { class: "card mkt-form-card",
+            div { class: "mkt-card-head",
+                h3 { class: "card-title", "Register Walk-In" }
+                p { class: "mkt-card-sub", "Capture a front-desk visitor directly into the shared lead pipeline." }
+            }
             div { class: "portal-form",
                 TextField {
                     label: "First name".to_owned(),
