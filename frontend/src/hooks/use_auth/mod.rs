@@ -9,6 +9,7 @@ use crate::routes::Route;
 const ACTIVE_KEY: &str = "wise.active";
 const LEGACY_SESSION_KEY: &str = "wise.session";
 const LEGACY_WORKSPACE_KEY: &str = "wise.workspace";
+const PORTAL_NEXT_KEY: &str = "wise.portal.next";
 /// Refresh this long before the access token expires.
 const REFRESH_SKEW_MS: i64 = 30_000;
 /// Retry a refresh that failed because the server could not be reached.
@@ -57,12 +58,49 @@ pub struct Assignment {
     pub is_primary: bool,
 }
 
-/// Portal account remembered in this tab. The client door is still mocked, so this
-/// holds the email only.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClientSession {
+/// Signed-in client portal user details returned by `/api/auth/client/*`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalUserProfile {
     pub id: String,
+    pub client_id: String,
     pub email: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub client_no: String,
+    #[serde(default)]
+    pub preferred_language: Option<String>,
+}
+
+impl PortalUserProfile {
+    pub fn full_name(&self) -> String {
+        let name = format!("{} {}", self.first_name.trim(), self.last_name.trim())
+            .trim()
+            .to_owned();
+        if name.is_empty() {
+            self.email.clone()
+        } else {
+            name
+        }
+    }
+}
+
+/// Real portal session returned by `POST /api/auth/client/login`, `refresh`, or `set-password`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientSession {
+    pub access_token: String,
+    pub token_type: String,
+    pub expires_in: i64,
+    pub refresh_token: String,
+    pub portal_user: PortalUserProfile,
+    /// Unix time in milliseconds when `access_token` expires.
+    #[serde(default)]
+    pub expires_at: i64,
+}
+
+impl ClientSession {
+    pub fn storage_id(&self) -> String {
+        client_user_id(&self.portal_user.id)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -103,7 +141,7 @@ enum StoredAccount {
     #[serde(rename = "staff")]
     Staff { session: Session },
     #[serde(rename = "client")]
-    Client { email: String },
+    Client { session: ClientSession },
 }
 
 struct LoadedAccount {
@@ -122,7 +160,7 @@ pub enum AuthStatus {
     SignedOut,
 }
 
-/// Why `POST /api/auth/refresh` did not return a session.
+/// Why a refresh endpoint did not return a session.
 enum RefreshFailure {
     /// The server rejected the refresh token.
     Rejected,
@@ -154,6 +192,7 @@ pub fn use_auth_provider() -> Auth {
         AuthStatus::SignedOut
     };
     let pending = loaded.session.clone();
+    let pending_client = loaded.client.clone();
     let auth = use_context_provider(|| Auth {
         session: Signal::new(loaded.session),
         client: Signal::new(loaded.client),
@@ -167,6 +206,8 @@ pub fn use_auth_provider() -> Auth {
         booted.set(true);
         if let Some(session) = pending {
             auth.arm_refresh(session);
+        } else if let Some(client_session) = pending_client {
+            auth.arm_client_refresh(client_session);
         }
     }
     auth
@@ -180,6 +221,44 @@ pub fn use_auth() -> Auth {
 /// `wise.workspace.{user_id}` for the signed-in person.
 pub fn workspace_storage_key(user_id: &str) -> String {
     format!("wise.workspace.{user_id}")
+}
+
+/// Remember a portal route (such as `/portal/profile`) before redirecting to `/auth/client`.
+pub fn remember_portal_redirect(path: &str) {
+    if !path.starts_with("/portal") {
+        return;
+    }
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(PORTAL_NEXT_KEY, path);
+    }
+}
+
+/// Take and clear any remembered portal destination after client sign-in.
+pub fn take_portal_redirect() -> Option<Route> {
+    let storage = storage()?;
+    let path = storage.get_item(PORTAL_NEXT_KEY).ok().flatten()?;
+    let _ = storage.remove_item(PORTAL_NEXT_KEY);
+    match path.as_str() {
+        "/portal/profile" => Some(Route::ClientProfile {}),
+        "/portal/updates" => Some(Route::ClientUpdates {}),
+        "/portal/proposals" => Some(Route::ClientProposals {}),
+        "/portal/contracts" => Some(Route::ClientContracts {}),
+        "/portal/payments" => Some(Route::ClientPayments {}),
+        "/portal/documents" => Some(Route::ClientDocuments {}),
+        "/portal/applications" => Some(Route::ClientApplications {}),
+        "/portal/visa" => Some(Route::ClientVisa {}),
+        "/portal/messages" => Some(Route::ClientMessages {}),
+        "/portal/reminders" => Some(Route::ClientReminders {}),
+        _ => path
+            .strip_prefix("/portal/proposals/")
+            .filter(|id| !id.is_empty())
+            .map(|id| Route::ClientProposal { id: id.to_owned() })
+            .or_else(|| {
+                path.strip_prefix("/portal/contracts/")
+                    .filter(|id| !id.is_empty())
+                    .map(|id| Route::ClientContract { id: id.to_owned() })
+            }),
+    }
 }
 
 impl Auth {
@@ -198,19 +277,18 @@ impl Auth {
         *self.status.read()
     }
 
-    /// Storage id of whoever is signed in: `staff:{id}` or `client:{email}`.
+    /// Storage id of whoever is signed in: `staff:{id}` or `client:{id}`.
     pub fn user_id(&self) -> Option<String> {
         if let Some(session) = self.session.read().as_ref() {
             return Some(staff_user_id(&session.staff.id));
         }
-        self.client.read().as_ref().map(|client| client.id.clone())
+        self.client
+            .read()
+            .as_ref()
+            .map(|client| client.storage_id())
     }
 
     /// Post email and password to `POST /api/auth/login` and keep the session.
-    ///
-    /// Staff open their department dashboard and admin opens the overview
-    /// (`Session::home`). When this returns invalid credentials, the sign-in
-    /// doors try the client portal.
     pub async fn sign_in(&self, email: String, password: String) -> Result<Session, AuthError> {
         let mut session = post_login(email, password).await?;
         crate::state::idb::allow();
@@ -233,44 +311,76 @@ impl Auth {
         Ok(session)
     }
 
-    /// Remember a client portal sign-in in this tab. The server door is still mocked.
-    pub fn sign_in_client(&self, email: String) {
-        let email = email.trim().to_lowercase();
-        if email.is_empty() {
-            return;
-        }
-        let id = client_user_id(&email);
+    /// Post email and password to `POST /api/auth/client/login` and keep the portal session.
+    pub async fn sign_in_client(
+        &self,
+        email: String,
+        password: String,
+    ) -> Result<ClientSession, AuthError> {
+        let session = post_client_login(email, password).await?;
+        self.apply_client_session(session.clone());
+        Ok(session)
+    }
+
+    /// Store a freshly issued client portal session (from login or set-password) and arm refresh.
+    pub fn apply_client_session(&self, mut session: ClientSession) {
+        crate::state::idb::allow();
+        stamp_client_expiry(&mut session);
+        let id = session.storage_id();
         store_account(
             &id,
             &StoredAccount::Client {
-                email: email.clone(),
+                session: session.clone(),
             },
         );
         set_active(&id);
-        self.cancel_refresh();
         let mut slot = self.session;
         slot.set(None);
         let mut client = self.client;
-        client.set(Some(ClientSession { id, email }));
+        client.set(Some(session.clone()));
         let mut status = self.status;
         status.set(AuthStatus::SignedOut);
+        self.arm_client_refresh(session);
+    }
+
+    /// Update the signed-in client's preferred language in memory and sessionStorage.
+    pub fn set_client_language(&self, lang: &str) {
+        let Some(mut current) = self.client.read().clone() else {
+            return;
+        };
+        current.portal_user.preferred_language = Some(lang.to_owned());
+        let id = current.storage_id();
+        store_account(
+            &id,
+            &StoredAccount::Client {
+                session: current.clone(),
+            },
+        );
+        let mut client = self.client;
+        client.set(Some(current));
     }
 
     /// Drop this person's session and sign them out.
-    ///
-    /// A staff refresh token is revoked on the server. IndexedDB, sessionStorage,
-    /// localStorage, and page cookies are cleared even when that request fails.
-    /// A client portal sign-in has nothing to revoke.
     pub fn sign_out(&self) {
-        let refresh = self
+        let staff_refresh = self
             .session
             .read()
             .as_ref()
             .map(|session| session.refresh_token.clone())
             .filter(|token| !token.is_empty());
-        if let Some(refresh_token) = refresh {
+        let client_refresh = self
+            .client
+            .read()
+            .as_ref()
+            .map(|session| session.refresh_token.clone())
+            .filter(|token| !token.is_empty());
+        if let Some(refresh_token) = staff_refresh {
             spawn(async move {
-                let _ = post_logout(&refresh_token).await;
+                let _ = post_logout("/api/auth/logout", &refresh_token).await;
+            });
+        } else if let Some(refresh_token) = client_refresh {
+            spawn(async move {
+                let _ = post_logout("/api/auth/client/logout", &refresh_token).await;
             });
         }
         self.clear_local();
@@ -296,13 +406,27 @@ impl Auth {
     fn arm_refresh(&self, session: Session) {
         let generation = self.cancel_refresh();
         let auth = *self;
-        let delay = refresh_delay_ms(&session);
+        let delay = refresh_delay_ms(session.expires_at);
         let refresh_token = session.refresh_token;
         spawn(async move {
             if delay > 0 {
                 TimeoutFuture::new(delay).await;
             }
             refresh_if_current(auth, refresh_token, generation).await;
+        });
+    }
+
+    /// Schedule a refresh for a client portal session.
+    fn arm_client_refresh(&self, session: ClientSession) {
+        let generation = self.cancel_refresh();
+        let auth = *self;
+        let delay = refresh_delay_ms(session.expires_at);
+        let refresh_token = session.refresh_token;
+        spawn(async move {
+            if delay > 0 {
+                TimeoutFuture::new(delay).await;
+            }
+            refresh_client_if_current(auth, refresh_token, generation).await;
         });
     }
 
@@ -349,6 +473,40 @@ async fn post_login(email: String, password: String) -> Result<Session, AuthErro
     Err(AuthError::Rejected { message })
 }
 
+async fn post_client_login(email: String, password: String) -> Result<ClientSession, AuthError> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/auth/client/login"))
+        .json(&serde_json::json!({
+            "email": email.trim(),
+            "password": password,
+        }))
+        .send()
+        .await
+        .map_err(|_| AuthError::Unreachable)?;
+
+    let status = response.status();
+    if status.is_success() {
+        return response
+            .json::<ClientSession>()
+            .await
+            .map_err(|_| AuthError::Rejected {
+                message: "Login failed.".to_owned(),
+            });
+    }
+
+    let message = response
+        .json::<ErrorBody>()
+        .await
+        .ok()
+        .map(|body| body.message)
+        .filter(|message| !message.trim().is_empty())
+        .unwrap_or_else(|| fallback_message(status));
+    if status.as_u16() == 401 {
+        return Err(AuthError::InvalidCredentials { message });
+    }
+    Err(AuthError::Rejected { message })
+}
+
 async fn post_refresh(refresh_token: &str) -> Result<Session, RefreshFailure> {
     let response = reqwest::Client::new()
         .post(crate::api_url("/api/auth/refresh"))
@@ -369,9 +527,29 @@ async fn post_refresh(refresh_token: &str) -> Result<Session, RefreshFailure> {
         .map_err(|_| RefreshFailure::Unreachable)
 }
 
-async fn post_logout(refresh_token: &str) -> Result<(), ()> {
+async fn post_client_refresh(refresh_token: &str) -> Result<ClientSession, RefreshFailure> {
+    let response = reqwest::Client::new()
+        .post(crate::api_url("/api/auth/client/refresh"))
+        .json(&serde_json::json!({ "refresh_token": refresh_token }))
+        .send()
+        .await
+        .map_err(|_| RefreshFailure::Unreachable)?;
+    let status = response.status();
+    if status.as_u16() == 401 || status.as_u16() == 403 {
+        return Err(RefreshFailure::Rejected);
+    }
+    if !status.is_success() {
+        return Err(RefreshFailure::Unreachable);
+    }
+    response
+        .json::<ClientSession>()
+        .await
+        .map_err(|_| RefreshFailure::Unreachable)
+}
+
+async fn post_logout(path: &str, refresh_token: &str) -> Result<(), ()> {
     reqwest::Client::new()
-        .post(crate::api_url("/api/auth/logout"))
+        .post(crate::api_url(path))
         .json(&serde_json::json!({ "refresh_token": refresh_token }))
         .send()
         .await
@@ -429,6 +607,56 @@ async fn refresh_if_current(auth: Auth, refresh_token: String, generation: u64) 
     }
 }
 
+async fn refresh_client_if_current(auth: Auth, refresh_token: String, generation: u64) {
+    if !generation_is(auth, generation) || !client_session_is(auth, &refresh_token) {
+        return;
+    }
+    match post_client_refresh(&refresh_token).await {
+        Ok(mut session) => {
+            if !generation_is(auth, generation) || !client_session_is(auth, &refresh_token) {
+                return;
+            }
+            crate::state::idb::allow();
+            stamp_client_expiry(&mut session);
+            let id = session.storage_id();
+            store_account(
+                &id,
+                &StoredAccount::Client {
+                    session: session.clone(),
+                },
+            );
+            set_active(&id);
+            let mut client = auth.client;
+            client.set(Some(session.clone()));
+            auth.arm_client_refresh(session);
+        }
+        Err(RefreshFailure::Rejected) => {
+            if generation_is(auth, generation) && client_session_is(auth, &refresh_token) {
+                auth.clear_local();
+            }
+        }
+        Err(RefreshFailure::Unreachable) => {
+            if !generation_is(auth, generation) || !client_session_is(auth, &refresh_token) {
+                return;
+            }
+            let expired = auth
+                .client
+                .peek()
+                .as_ref()
+                .is_some_and(|c| c.expires_at == 0 || c.expires_at <= now_ms());
+            if expired {
+                auth.clear_local();
+                return;
+            }
+            let refresh_token = refresh_token.clone();
+            spawn(async move {
+                TimeoutFuture::new(REFRESH_RETRY_MS).await;
+                refresh_client_if_current(auth, refresh_token, generation).await;
+            });
+        }
+    }
+}
+
 fn logout_if_current(auth: Auth, refresh_token: &str, generation: u64) {
     if generation_is(auth, generation) && session_is(auth, refresh_token) {
         auth.clear_local();
@@ -446,13 +674,19 @@ fn session_is(auth: Auth, refresh_token: &str) -> bool {
         .is_some_and(|current| current.refresh_token == refresh_token)
 }
 
+fn client_session_is(auth: Auth, refresh_token: &str) -> bool {
+    auth.client
+        .peek()
+        .as_ref()
+        .is_some_and(|current| current.refresh_token == refresh_token)
+}
+
 fn access_token_expired(session: &Session) -> bool {
     session.expires_at == 0 || session.expires_at <= now_ms()
 }
 
-fn refresh_delay_ms(session: &Session) -> u32 {
-    let remaining = session
-        .expires_at
+fn refresh_delay_ms(expires_at: i64) -> u32 {
+    let remaining = expires_at
         .saturating_sub(now_ms())
         .saturating_sub(REFRESH_SKEW_MS);
     if remaining <= 0 {
@@ -463,6 +697,10 @@ fn refresh_delay_ms(session: &Session) -> u32 {
 }
 
 fn stamp_expiry(session: &mut Session) {
+    session.expires_at = now_ms().saturating_add(session.expires_in.saturating_mul(1000));
+}
+
+fn stamp_client_expiry(session: &mut ClientSession) {
     session.expires_at = now_ms().saturating_add(session.expires_in.saturating_mul(1000));
 }
 
@@ -482,8 +720,8 @@ fn staff_user_id(staff_id: &str) -> String {
     format!("staff:{staff_id}")
 }
 
-fn client_user_id(email: &str) -> String {
-    format!("client:{}", email.trim().to_lowercase())
+fn client_user_id(portal_user_id: &str) -> String {
+    format!("client:{}", portal_user_id.trim())
 }
 
 fn session_storage_key(user_id: &str) -> String {
@@ -552,9 +790,9 @@ fn load_account() -> LoadedAccount {
             session: Some(session),
             client: None,
         },
-        Ok(StoredAccount::Client { email }) => LoadedAccount {
+        Ok(StoredAccount::Client { session }) => LoadedAccount {
             session: None,
-            client: Some(ClientSession { id: active, email }),
+            client: Some(session),
         },
         Err(_) => LoadedAccount {
             session: None,

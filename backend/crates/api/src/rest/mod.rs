@@ -8,6 +8,7 @@ mod leads;
 mod maintenance;
 mod partners;
 mod payments;
+mod portal;
 mod proposals;
 mod system;
 
@@ -39,6 +40,8 @@ pub fn router() -> Router<Arc<ApiState>> {
             .nest("/proposals", proposals::routes())
             .nest("/invoices", invoices::routes())
             .nest("/payments", payments::routes())
+            .nest("/portal", portal::routes())
+            .nest("/webhooks", portal::webhook_routes())
             .nest("/calendar", calendar::routes()),
     )
 }

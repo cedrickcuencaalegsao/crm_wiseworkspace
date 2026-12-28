@@ -89,6 +89,10 @@ struct CommentBody {
     author: String,
     body: String,
     at: String,
+    /// True when the client asked for a revision with this comment.
+    is_revision_request: bool,
+    /// Proposal section the client asked to revise, if the request names one.
+    section: Option<String>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -153,6 +157,8 @@ struct CommentRow {
     author: String,
     body: String,
     at: String,
+    is_revision_request: bool,
+    section: Option<String>,
 }
 
 struct Caller {
@@ -282,13 +288,17 @@ async fn update(
         return Err(not_found());
     };
     stored = apply_fields(&mut tx, &id, &stored, &body).await?;
-    if let Some(status) = body.status.as_deref() {
-        apply_status(&mut tx, &caller, &id, &mut stored, status).await?;
-    }
     let mut approval_email_status = None;
+    if let Some(status) = body.status.as_deref() {
+        approval_email_status = apply_status(&mut tx, &caller, &id, &mut stored, status).await?;
+    }
+    let mut approval_email_status_decision = None;
     if let Some(decision) = body.decision.as_deref() {
-        approval_email_status =
+        approval_email_status_decision =
             apply_decision(&mut tx, &caller, &id, &mut stored, decision).await?;
+    }
+    if approval_email_status_decision.is_some() {
+        approval_email_status = approval_email_status_decision;
     }
     tx.commit().await.map_err(|error| {
         tracing::error!(%error, "proposal update commit failed");
@@ -709,7 +719,8 @@ async fn apply_status(
     proposal_id: &str,
     stored: &mut Stored,
     status: &str,
-) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let mut sent_email_status = None;
     let db_status = db_status(status)?;
     if db_status == "approved" {
         let done = approved_count(tx, proposal_id).await?;
@@ -747,6 +758,10 @@ async fn apply_status(
             lock_version(tx, &stored.version_id).await?;
             insert_event(tx, caller, proposal_id, &stored.version_id, "sent").await?;
             stored.is_locked = true;
+            // Marked sent: queue the client email (proposal_sent) in the same
+            // transaction. Re-sending a revised proposal queues a fresh email
+            // unless one for this proposal is still queued or running.
+            sent_email_status = Some(queue_sent_email(tx, proposal_id).await?);
         }
         "viewed" => {
             set_status(tx, proposal_id, "viewed").await?;
@@ -776,7 +791,7 @@ async fn apply_status(
         other => set_status(tx, proposal_id, other).await?,
     }
     stored.status = db_status.to_owned();
-    Ok(())
+    Ok(sent_email_status)
 }
 
 async fn apply_decision(
@@ -850,6 +865,116 @@ async fn apply_decision(
     Ok(approval_email_status)
 }
 
+/// Provisions an 'invited' client portal login for the proposal's client if one
+/// does not exist yet (and the email is not already claimed by another portal
+/// user), so the client can activate the portal from the emailed setup link.
+/// The '!invited' password hash cannot verify, so the account stays locked
+/// until the client chooses a password. Lead-only proposals (no client yet)
+/// are skipped; conversion provisions the login instead.
+async fn ensure_portal_login(
+    tx: &mut Transaction<'_, Postgres>,
+    proposal_id: &str,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    sqlx::query(
+        r#"
+        INSERT INTO portal_users (client_id, email, password_hash, preferred_language, status)
+        SELECT c.id, c.email, '!invited', c.preferred_language, 'invited'
+        FROM proposals p
+        JOIN clients c ON c.id = p.client_id
+        WHERE p.id = $1::uuid
+          AND c.email IS NOT NULL
+          AND trim(c.email::text) != ''
+          AND NOT EXISTS (SELECT 1 FROM portal_users pu WHERE pu.client_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM portal_users pu WHERE pu.email = c.email)
+        "#,
+    )
+    .bind(proposal_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal portal user provision failed");
+        unexpected()
+    })?;
+    Ok(())
+}
+
+/// Inserts a 'send_email' job ('proposal_sent') for a proposal marked sent, unless
+/// the proposal has no client with an email or a job for this proposal is still
+/// queued or running. A job that already succeeded does not block a new one, so a
+/// revised or updated proposal that is sent again reaches the client again.
+/// Returns "queued" or "skipped_no_email".
+async fn queue_sent_email(
+    tx: &mut Transaction<'_, Postgres>,
+    proposal_id: &str,
+) -> Result<String, (StatusCode, Json<ErrorBody>)> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        r#"
+        SELECT COALESCE(p.client_id::text, ''), COALESCE(trim(c.email::text), '')
+        FROM proposals p
+        LEFT JOIN clients c ON c.id = p.client_id
+        WHERE p.id = $1::uuid
+        "#,
+    )
+    .bind(proposal_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal sent email client lookup failed");
+        unexpected()
+    })?;
+    let (client_id, email) = row.unwrap_or_default();
+    if client_id.is_empty() || email.is_empty() {
+        tracing::info!(proposal_id, "sent email skipped: proposal has no client email yet");
+        return Ok("skipped_no_email".to_owned());
+    }
+    ensure_portal_login(tx, proposal_id).await?;
+
+    let existing: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM jobs
+            WHERE queue = 'mail'
+              AND kind = 'send_email'
+              AND payload->>'event' = 'proposal_sent'
+              AND payload->>'proposal_id' = $1
+              AND status IN ('queued', 'running')
+        )
+        "#,
+    )
+    .bind(proposal_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal sent email job lookup failed");
+        unexpected()
+    })?;
+    if !existing {
+        sqlx::query(
+            r#"
+            INSERT INTO jobs (queue, kind, payload)
+            VALUES (
+                'mail',
+                'send_email',
+                jsonb_build_object(
+                    'event', 'proposal_sent',
+                    'proposal_id', $1::text,
+                    'client_id', $2::text
+                )
+            )
+            "#,
+        )
+        .bind(proposal_id)
+        .bind(&client_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "proposal sent email job insert failed");
+            unexpected()
+        })?;
+    }
+    Ok("queued".to_owned())
+}
+
 /// Inserts a 'send_email' job for the approved proposal unless the client has no
 /// email or a job for this proposal is already queued, running or succeeded.
 /// Returns "queued" or "skipped_no_email".
@@ -876,6 +1001,9 @@ async fn queue_approval_email(
     if email.is_empty() {
         tracing::info!(proposal_id, "approval email skipped: client has no email");
         return Ok("skipped_no_email".to_owned());
+    }
+    if !client_id.is_empty() {
+        ensure_portal_login(tx, proposal_id).await?;
     }
 
     let existing: bool = sqlx::query_scalar(
@@ -1289,7 +1417,9 @@ async fn assemble(
                  ELSE 'Portal'
                END AS author,
                c.body,
-               to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS at
+               to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS at,
+               c.is_revision_request,
+               c.section
         FROM proposal_comments c
         LEFT JOIN staff_users u ON c.author_type = 'staff' AND u.id = c.author_id
         WHERE c.proposal_id::text = ANY($1::text[])
@@ -1335,6 +1465,8 @@ async fn assemble(
                 author: row.author,
                 body: row.body,
                 at: row.at,
+                is_revision_request: row.is_revision_request,
+                section: row.section,
             });
     }
 

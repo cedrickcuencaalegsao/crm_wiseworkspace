@@ -1,12 +1,15 @@
+mod applications;
 mod chrome;
 mod locale;
 mod messages;
 mod payments;
+mod placeholders;
 mod portal;
 mod profile;
 mod proposals;
 mod reminders;
 
+pub use applications::{ClientApplications, ClientVisa};
 pub use chrome::PortalChrome;
 pub use locale::use_portal_locale_provider;
 pub use messages::ClientMessages;

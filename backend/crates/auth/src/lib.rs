@@ -5,7 +5,13 @@ pub(crate) mod infrastructure;
 use redis::aio::ConnectionManager;
 use shared_kernel::{StaffId, SystemClock};
 
+pub mod portal;
+
 pub use application::{LoginCommand, LoginFailure, LoginResponse, SessionFailure};
+pub use portal::{
+    PortalAuth, PortalAuthError, PortalIdentity, PortalInvitePreview, PortalLoginResponse,
+    PortalUserDto,
+};
 
 /// Staff member taken from a valid access token.
 #[derive(Clone, Debug)]

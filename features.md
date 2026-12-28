@@ -48,19 +48,19 @@ Mobile-friendly portal, separate login, multi-language.
 
 | # | Feature | Source | Pri | Migrations | Frontend | Backend | Status |
 |---|---|---|---|---|---|---|---|
-| C.1 | Journey dashboard: current stage and clear "what to do next" | R | H | Done | Partial | Missing | Partial |
-| C.2 | Notifications and updates | P, R | H | Done | Partial | Partial | Partial |
-| C.3 | Upload documents with a tap; see rejection reason; re-upload | R | H | Partial | Partial | Missing | Partial |
-| C.4 | Follow applications live (draft, offer, enrollment) | R | H | Partial | Missing | Missing | Not implemented |
-| C.5 | Follow visa progress | R | H | Partial | Missing | Missing | Not implemented |
-| C.6 | View payments, invoices and receipts | R | H | Done | Partial | Partial | Partial |
-| C.7 | Proposal and contract lookup and confirmation | P | H | Done | Partial | Partial | Partial |
-| C.8 | Profile with engagement, payment, document, proposal and contract history | P | H | Done | Partial | Missing | Partial |
-| C.9 | Chat with consultant | R | M | Done | Partial | Missing | Partial |
-| C.10 | Comment on proposals, request revisions; payment status in own currency | G | M | Done | Partial | Partial | Partial |
-| C.11 | Pay online from anywhere in the world through Stripe | D | M | Done | Partial | Partial | Partial |
-| C.12 | E-signature for contracts | G | M | Done | Partial | Missing | Partial |
-| C.13 | Portal language selection, regional date and phone formats | G | M | Partial | Partial | Missing | Partial |
+| C.1 | Journey dashboard: current stage and clear "what to do next" | R | H | Done | Done | Done | Implemented |
+| C.2 | Notifications and updates | P, R | H | Done | Done | Done | Implemented |
+| C.3 | Upload documents with a tap; see rejection reason; re-upload | R | H | Done | Done | Done | Implemented |
+| C.4 | Follow applications live (draft, offer, enrollment) | R | H | Done | Done | Done | Implemented |
+| C.5 | Follow visa progress | R | H | Done | Done | Done | Implemented |
+| C.6 | View payments, invoices and receipts | R | H | Done | Done | Done | Implemented |
+| C.7 | Proposal and contract lookup and confirmation | P | H | Done | Done | Done | Implemented |
+| C.8 | Profile with engagement, payment, document, proposal and contract history | P | H | Done | Done | Done | Implemented |
+| C.9 | Chat with consultant | R | M | Done | Done | Done | Implemented |
+| C.10 | Comment on proposals, request revisions; payment status in own currency | G | M | Done | Done | Done | Implemented |
+| C.11 | Pay online from anywhere in the world through Stripe | D | M | Done | Done | Done | Implemented |
+| C.12 | E-signature for contracts | G | M | Done | Done | Done | Implemented |
+| C.13 | Portal language selection, regional date and phone formats | G | M | Done | Done | Done | Implemented |
 
 ```mermaid
 flowchart TD

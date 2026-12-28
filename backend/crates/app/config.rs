@@ -13,6 +13,12 @@ pub struct Config {
     /// without a [mail] section; only the mail worker requires it.
     #[serde(default)]
     pub mail: Option<MailConfig>,
+    /// Optional Stripe settings for online client portal payments.
+    #[serde(default)]
+    pub stripe: Option<StripeConfig>,
+    /// Optional local file storage settings for client document uploads.
+    #[serde(default)]
+    pub storage: Option<StorageConfig>,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +81,30 @@ pub struct MailConfig {
     pub from_email: String,
     #[serde(default = "default_from_name")]
     pub from_name: String,
+}
+
+/// Optional Stripe settings from [stripe]. Deliberately has no `Debug` derive.
+#[derive(Deserialize, Default)]
+#[allow(dead_code)]
+pub struct StripeConfig {
+    #[serde(default)]
+    pub secret_key: Option<String>,
+    #[serde(default)]
+    pub publishable_key: Option<String>,
+    #[serde(default)]
+    pub webhook_secret: Option<String>,
+    #[serde(default)]
+    pub success_url: Option<String>,
+    #[serde(default)]
+    pub cancel_url: Option<String>,
+}
+
+/// Optional local document upload directory from [storage].
+#[derive(Deserialize, Default)]
+#[allow(dead_code)]
+pub struct StorageConfig {
+    #[serde(default)]
+    pub upload_dir: Option<String>,
 }
 
 fn default_from_name() -> String {
@@ -175,6 +205,17 @@ impl Config {
             "missing [mail] section in config.toml (mode, api_token, sandbox_inbox_id, from_email, from_name)"
                 .into()
         })
+    }
+
+    #[allow(dead_code)]
+    pub fn upload_dir(&self) -> String {
+        self.storage
+            .as_ref()
+            .and_then(|s| s.upload_dir.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| "/tmp/wise-uploads".to_owned())
     }
 }
 

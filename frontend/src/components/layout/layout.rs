@@ -7,7 +7,7 @@ use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::{provide_shell_search, Topbar};
-use crate::hooks::use_auth::{use_auth, AuthStatus};
+use crate::hooks::use_auth::{remember_portal_redirect, use_auth, AuthStatus};
 use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::routes::Route;
 use crate::views::portal::{use_portal_locale_provider, PortalChrome};
@@ -26,6 +26,7 @@ fn owly_greeting(route: &Route) -> &'static str {
         Route::ForgetPassword {} => "No worries, it happens! I'll help you get back in.",
         Route::ConfirmOTP { .. } => "I just sent a code to your inbox. Go check it!",
         Route::ResetPassword { .. } => "Almost there! Pick a strong new password.",
+        Route::ClientSetPassword { .. } => "Welcome! Choose a password to open your client portal.",
         _ => "Hi there!",
     }
 }
@@ -142,14 +143,25 @@ pub fn PortalLayout() -> Element {
         if let Some(session) = auth.session() {
             if session.is_workspace() {
                 nav.replace(session.home());
+                return;
             }
+        }
+        if auth.client().is_none() {
+            if let Some(path) = web_sys::window().and_then(|w| w.location().pathname().ok()) {
+                remember_portal_redirect(&path);
+            }
+            nav.replace(Route::ClientAuth {});
         }
     });
 
+    if auth.client().is_none() {
+        return rsx! {};
+    }
+
     rsx! {
-        div { class: "portal-layout",
-            header { class: "portal-bar", PortalChrome {} }
-            main { class: "portal-main", Outlet::<Route> {} }
+        div { class: "portal-layout portal-shell",
+            PortalChrome {}
+            main { class: "portal-main", id: "portal-main", Outlet::<Route> {} }
         }
     }
 }

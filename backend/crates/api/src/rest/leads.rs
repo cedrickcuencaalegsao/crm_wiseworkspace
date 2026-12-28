@@ -2561,7 +2561,9 @@ async fn convert_once(
           ) + 1 AS n
         )
         INSERT INTO clients (
-          branch_id, client_no, lead_id, first_name, last_name, email, phone,
+          branch_id, client_no, lead_id, first_name, middle_name, last_name, email, phone,
+          date_of_birth, nationality_country_id, residence_country_id, destination_country_id,
+          preferred_language, timezone,
           stage_id, status, case_officer_id, created_by
         )
         SELECT l.branch_id,
@@ -2569,9 +2571,16 @@ async fn convert_once(
                  lpad(next_no.n::text, GREATEST(5, length(next_no.n::text)), '0'),
                l.id,
                l.first_name,
+               NULLIF(TRIM(l.middle_name), ''),
                l.last_name,
                NULLIF(l.email::text, '')::citext,
                NULLIF(l.phone, ''),
+               l.date_of_birth,
+               l.nationality_country_id,
+               l.residence_country_id,
+               l.destination_country_id,
+               NULLIF(TRIM(l.preferred_language), ''),
+               NULLIF(TRIM(l.timezone), ''),
                (SELECT id FROM stages WHERE scope = 'client' AND code = 'intake'),
                'active',
                l.assigned_to,
@@ -2749,6 +2758,30 @@ async fn queue_welcome_email(
             WriteError::Http(unexpected())
         })?;
     }
+
+    // Provision an 'invited' client portal login if one does not already exist for this
+    // client (and the email is not already claimed by another portal user). The password
+    // hash sentinel ('!invited') cannot verify with Argon2, so the account stays locked
+    // until the client activates it through the emailed set-password link.
+    sqlx::query(
+        r#"
+        INSERT INTO portal_users (client_id, email, password_hash, preferred_language, status)
+        SELECT c.id, c.email, '!invited', c.preferred_language, 'invited'
+        FROM clients c
+        WHERE c.id = $1::uuid
+          AND c.email IS NOT NULL
+          AND trim(c.email::text) != ''
+          AND NOT EXISTS (SELECT 1 FROM portal_users pu WHERE pu.client_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM portal_users pu WHERE pu.email = c.email)
+        "#,
+    )
+    .bind(client_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead convert portal user provision failed");
+        WriteError::Http(unexpected())
+    })?;
 
     let existing: bool = sqlx::query_scalar(
         r#"

@@ -17,7 +17,8 @@ use tracing::{error, info, warn};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 use mail::{
-    build_lead_converted_email, build_proposal_approved_email, MailtrapClient, OutgoingEmail,
+    build_lead_converted_email, build_proposal_approved_email, build_proposal_sent_email,
+    MailtrapClient, OutgoingEmail, ProposalRef,
 };
 
 const QUEUE: &str = "mail";
@@ -55,6 +56,8 @@ struct ProposalMail {
     client_email: String,
     client_first_name: String,
     client_full_name: String,
+    client_id: String,
+    proposal_title: String,
 }
 
 /// Fresh client data loaded at send time.
@@ -263,7 +266,13 @@ async fn handle_job(
             let Some(proposal_id) = payload.get("proposal_id").and_then(|v| v.as_str()) else {
                 return Outcome::Permanent("job payload has no proposal_id".to_owned());
             };
-            send_proposal_approved(db, client, public_base_url, proposal_id).await
+            send_proposal_email(db, client, public_base_url, proposal_id, false).await
+        }
+        "proposal_sent" => {
+            let Some(proposal_id) = payload.get("proposal_id").and_then(|v| v.as_str()) else {
+                return Outcome::Permanent("job payload has no proposal_id".to_owned());
+            };
+            send_proposal_email(db, client, public_base_url, proposal_id, true).await
         }
         "lead_converted" => {
             let Some(client_id) = payload.get("client_id").and_then(|v| v.as_str()) else {
@@ -275,11 +284,16 @@ async fn handle_job(
     }
 }
 
-async fn send_proposal_approved(
+/// Sends the 'proposal_approved' (`sent == false`) or 'proposal_sent' email.
+/// When the client's portal account is still 'invited', a fresh 7-day setup
+/// token is minted so the email's main button sets the password and then opens
+/// the proposal; otherwise the button links straight to the proposal.
+async fn send_proposal_email(
     db: &PgPool,
     client: &MailtrapClient,
     public_base_url: &str,
     proposal_id: &str,
+    sent: bool,
 ) -> Outcome {
     let row: Result<Option<ProposalMail>, sqlx::Error> = sqlx::query_as(
         r#"
@@ -287,9 +301,12 @@ async fn send_proposal_approved(
                p.status,
                COALESCE(trim(c.email::text), '') AS client_email,
                COALESCE(trim(c.first_name), '') AS client_first_name,
-               COALESCE(trim(c.first_name || ' ' || c.last_name), '') AS client_full_name
+               COALESCE(trim(c.first_name || ' ' || c.last_name), '') AS client_full_name,
+               COALESCE(p.client_id::text, '') AS client_id,
+               COALESCE(NULLIF(trim(v.content->>'title'), ''), '') AS proposal_title
         FROM proposals p
         LEFT JOIN clients c ON c.id = p.client_id
+        LEFT JOIN proposal_versions v ON v.id = p.current_version_id
         WHERE p.id::text = $1
         "#,
     )
@@ -302,31 +319,65 @@ async fn send_proposal_approved(
         Ok(None) => return Outcome::Permanent("proposal no longer exists".to_owned()),
         Err(e) => return Outcome::Retry(format!("cannot load proposal: {e}")),
     };
-    if row.client_email.is_empty() {
-        return Outcome::Permanent("client has no email address".to_owned());
+    if row.client_id.is_empty() || row.client_email.is_empty() {
+        return Outcome::Permanent("proposal has no client email address".to_owned());
     }
-    if !matches!(
-        row.status.as_str(),
-        "approved" | "sent" | "viewed" | "negotiation" | "accepted"
-    ) {
+    let allowed: &[&str] = if sent {
+        &["sent", "viewed", "negotiation", "accepted"]
+    } else {
+        &["approved", "sent", "viewed", "negotiation", "accepted"]
+    };
+    if !allowed.contains(&row.status.as_str()) {
         return Outcome::Permanent(format!(
-            "proposal is '{}' and no longer approved; email not sent",
+            "proposal is '{}' and is not ready for the client; email not sent",
             row.status
         ));
     }
 
-    let email: OutgoingEmail = build_proposal_approved_email(
+    let setup_token = match invited_setup_token(db, &row.client_id).await {
+        Ok(token) => token,
+        Err(e) => return Outcome::Retry(e),
+    };
+
+    let build = if sent {
+        build_proposal_sent_email
+    } else {
+        build_proposal_approved_email
+    };
+    let email: OutgoingEmail = build(
         public_base_url,
         &row.client_first_name,
         &row.client_full_name,
         &row.client_email,
         &row.proposal_no,
+        &row.proposal_title,
         proposal_id,
+        setup_token.as_deref(),
     );
     match client.send(&email).await {
         Ok(()) => Outcome::Sent,
         Err(e) if e.permanent => Outcome::Permanent(e.message),
         Err(e) => Outcome::Retry(e.message),
+    }
+}
+
+/// If the client has an 'invited' portal account (no password yet), mint a
+/// single-use 7-day setup token (only its SHA-256 hash is persisted).
+async fn invited_setup_token(db: &PgPool, client_id: &str) -> Result<Option<String>, String> {
+    let portal_row: Option<(String, String)> =
+        sqlx::query_as("SELECT id::text, status FROM portal_users WHERE client_id::text = $1")
+            .bind(client_id)
+            .fetch_optional(db)
+            .await
+            .map_err(|e| format!("cannot load portal user: {e}"))?;
+    match portal_row {
+        Some((portal_user_id, status)) if status == "invited" => {
+            auth::portal::issue_invite_token(db, &portal_user_id)
+                .await
+                .map(Some)
+                .map_err(|e| format!("cannot issue portal invite: {e}"))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -359,12 +410,50 @@ async fn send_lead_converted(
         return Outcome::Permanent("client has no email address".to_owned());
     }
 
+    // If this client has a newly provisioned 'invited' portal account, mint a single-use
+    // 7-day setup token (only its SHA-256 hash is persisted) so the welcome email lets
+    // them choose their own password without ever emailing a plaintext password.
+    let setup_token = match invited_setup_token(db, client_id).await {
+        Ok(token) => token,
+        Err(e) => return Outcome::Retry(e),
+    };
+
+    // Latest proposal the client may see in the portal (never drafts or ones
+    // still waiting for internal approval), e.g. a proposal approved on the lead.
+    let proposal: Result<Option<(String, String, String)>, sqlx::Error> = sqlx::query_as(
+        r#"
+        SELECT p.id::text,
+               p.proposal_no,
+               COALESCE(NULLIF(trim(v.content->>'title'), ''), '')
+        FROM proposals p
+        LEFT JOIN proposal_versions v ON v.id = p.current_version_id
+        WHERE p.client_id::text = $1
+          AND p.status IN ('approved', 'sent', 'viewed', 'negotiation', 'accepted')
+        ORDER BY COALESCE(p.sent_at, p.updated_at, p.created_at) DESC, p.created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(client_id)
+    .fetch_optional(db)
+    .await;
+    let proposal = match proposal {
+        Ok(row) => row,
+        Err(e) => return Outcome::Retry(format!("cannot load client proposal: {e}")),
+    };
+    let proposal_ref = proposal.as_ref().map(|(id, proposal_no, title)| ProposalRef {
+        id,
+        proposal_no,
+        title,
+    });
+
     let email: OutgoingEmail = build_lead_converted_email(
         public_base_url,
         &row.client_first_name,
         &row.client_full_name,
         &row.client_email,
         &row.client_no,
+        setup_token.as_deref(),
+        proposal_ref.as_ref(),
     );
     match client.send(&email).await {
         Ok(()) => Outcome::Sent,

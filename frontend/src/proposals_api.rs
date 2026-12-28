@@ -20,6 +20,12 @@ pub struct ProposalComment {
     pub author: String,
     pub body: String,
     pub at: String,
+    /// True when the client asked for a revision with this comment.
+    #[serde(default)]
+    pub is_revision_request: bool,
+    /// Proposal section the client asked to revise (title, service, pricing, summary, items, milestones).
+    #[serde(default)]
+    pub section: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

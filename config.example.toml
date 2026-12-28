@@ -38,3 +38,16 @@ api_token = "CHANGE_ME"               # Mailtrap API token; never commit the rea
 sandbox_inbox_id = "123456"           # required when mode = "sandbox"
 from_email = "noreply@yourdomain.com"
 from_name = "Wise Workspace"
+
+# Optional Stripe Checkout settings for Client Portal online payments.
+# Leave commented out until you have Stripe keys.
+# [stripe]
+# secret_key = "sk_test_..."
+# publishable_key = "pk_test_..."
+# webhook_secret = "whsec_..."
+# success_url = "http://localhost:8080/portal/payments?checkout=success"
+# cancel_url = "http://localhost:8080/portal/payments?checkout=cancelled"
+
+# Optional local folder where client portal document uploads are stored.
+# [storage]
+# upload_dir = "/tmp/wise-uploads"

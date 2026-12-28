@@ -619,6 +619,26 @@ pub fn SalesProposal(id: String) -> Element {
                         li { key: "{version.version}", "v{version.version} · {version.at} · {version.note}" }
                     }
                 }
+                h3 { class: "card-title", "Client comments & revision requests" }
+                if record.comments.is_empty() {
+                    p { class: "page-sub", "No comments from the client yet." }
+                } else {
+                    ul { class: "staff-proposal-comments",
+                        for comment in record.comments.iter() {
+                            li { key: "{comment.id}",
+                                strong { "{comment.author}" }
+                                if comment.is_revision_request {
+                                    span { class: "staff-proposal-revision-badge", "Revision requested" }
+                                }
+                                if let Some(label) = comment.section.as_deref().and_then(proposal_section_label) {
+                                    span { class: "staff-proposal-section-badge", "Section: {label}" }
+                                }
+                                span { " · {comment.at}" }
+                                p { "{comment.body}" }
+                            }
+                        }
+                    }
+                }
                 div { class: "portal-inline",
                     SecondaryButton {
                         disabled: saving(),
@@ -804,4 +824,17 @@ fn save_proposal(
         }
         saving.set(false);
     });
+}
+
+/// Human label for a proposal section key sent by the client portal.
+fn proposal_section_label(section: &str) -> Option<&'static str> {
+    match section {
+        "title" => Some("Title"),
+        "service" => Some("Service"),
+        "pricing" => Some("Pricing"),
+        "summary" => Some("Summary"),
+        "items" => Some("Included Items"),
+        "milestones" => Some("Payment Milestones"),
+        _ => None,
+    }
 }

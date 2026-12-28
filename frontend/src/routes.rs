@@ -8,10 +8,12 @@ use crate::components::layout::{
     AuthenticatedLayout, ErrorLayout, NotFound, PortalLayout, PublicLayout,
 };
 use crate::views::auth::{
-    AdminAuth, AuthUI, ClientAuth, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword,
+    AdminAuth, AuthUI, ClientAuth, ClientSetPassword, ConfirmOTP, ForgetPassword, RequestAccess,
+    ResetPassword,
 };
 use crate::views::portal::{
-    ClientContract, ClientContracts, ClientDocuments, ClientHome, ClientMessages, ClientPayments,
+    ClientApplications, ClientContract, ClientContracts, ClientDocuments, ClientHome,
+    ClientMessages, ClientPayments, ClientVisa,
     ClientProfile, ClientProposal, ClientProposals, ClientReminders, ClientUpdates, Landing,
 };
 use crate::views::staff::admin::{
@@ -58,6 +60,9 @@ pub enum Route {
         #[route("/auth/client")]
         ClientAuth {},
 
+        #[route("/auth/client/set-password?:token&:next")]
+        ClientSetPassword { token: String, next: Option<String> },
+
         #[route("/auth/staff")]
         AuthUI {},
 
@@ -102,6 +107,12 @@ pub enum Route {
 
         #[route("/portal/documents")]
         ClientDocuments {},
+
+        #[route("/portal/applications")]
+        ClientApplications {},
+
+        #[route("/portal/visa")]
+        ClientVisa {},
 
         #[route("/portal/profile")]
         ClientProfile {},

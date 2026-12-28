@@ -5,6 +5,7 @@ mod finance_api;
 mod hooks;
 mod leads_api;
 mod live;
+mod portal_api;
 mod proposals_api;
 mod routes;
 mod state;
