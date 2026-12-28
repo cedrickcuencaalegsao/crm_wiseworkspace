@@ -2927,13 +2927,18 @@ pub fn SalesLeads(
                     ],
                     export_rows,
                     on_add: move |_| {
+                        // Lead management -> Leads: the + opens Web forms instead of the add-lead popup.
+                        if show_graphs && access.allows(&Route::MarketingForms {}) {
+                            nav.push(Route::MarketingForms {});
+                            return;
+                        }
                         notice.set(String::new());
                         force.set(false);
                         entry_open.set(true);
                     },
                 }
             }
-            if can_add && entry_open() {
+            if can_add && entry_open() && !(show_graphs && access.allows(&Route::MarketingForms {})) {
                 div {
                     class: "lead-modal-scrim",
                     onclick: move |_| {
