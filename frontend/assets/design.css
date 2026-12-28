@@ -6239,6 +6239,58 @@ button.cal-pill:disabled {
 .lead-mgmt-table .portal-table > .portal-pager {
 	display: none;
 }
+.lead-mgmt-stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: var(--space-3);
+}
+.lead-mgmt-stat {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	padding: var(--space-4);
+	background: var(--white);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+.lead-mgmt-stat-label {
+	font-size: var(--fs-xs);
+	font-weight: var(--fw-semibold);
+	color: var(--muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+.lead-mgmt-stat-value {
+	font-size: 1.5rem;
+	font-weight: 700;
+	color: var(--navy);
+	line-height: 1.2;
+}
+.lead-mgmt-reassign-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	padding: var(--space-4);
+	background: var(--white);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+.lead-mgmt-reassign-grid {
+	display: grid;
+	grid-template-columns: minmax(160px, 1fr) minmax(220px, 1.6fr) minmax(180px, 1.2fr) minmax(200px, 1.5fr) auto;
+	align-items: end;
+	gap: var(--space-3);
+}
+@media (max-width: 1024px) {
+	.lead-mgmt-reassign-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (max-width: 640px) {
+	.lead-mgmt-reassign-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
 
 /* ---------- Admin maintenance mode card ---------- */
 .maint-card {

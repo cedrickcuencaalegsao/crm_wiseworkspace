@@ -57,6 +57,10 @@ pub(super) fn routes() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/check-unique", get(check_unique))
+        .route("/co-assignment-counts", get(co_assignment_counts))
+        .route("/co-engagement-counts", get(co_engagement_counts))
+        .route("/engagements", get(list_engagements))
+        .route("/reassignments", get(list_reassignments))
         .route("/{id}/comments", post(add_comment))
         .route("/{id}/assignments", post(reassign))
         .route("/{id}/schedules", post(add_schedule))
@@ -406,6 +410,8 @@ struct LeadListQuery {
     #[serde(default)]
     sort: String,
     #[serde(default)]
+    scope: String,
+    #[serde(default)]
     q: String,
     #[serde(default)]
     stage: String,
@@ -487,12 +493,37 @@ async fn list(
     let sort = match query.sort.trim().to_ascii_lowercase().as_str() {
         "" | "encoded" => "encoded",
         "assigned" => "assigned",
+        "top50" => "top50",
         _ => {
-            return Err(invalid("Sort must be 'encoded' or 'assigned'.".to_owned()));
+            return Err(invalid(
+                "Sort must be 'encoded', 'assigned', or 'top50'.".to_owned(),
+            ));
         }
     };
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let scope = match query.scope.trim().to_ascii_lowercase().as_str() {
+        "" | "all" => "all",
+        "mine" => "mine",
+        "unassigned" => "unassigned",
+        "my_assigned" => "my_assigned",
+        _ => {
+            return Err(invalid(
+                "Scope must be 'all', 'mine', 'unassigned', or 'my_assigned'.".to_owned(),
+            ));
+        }
+    };
+    if scope == "my_assigned" && !has_sales_role(&state.db, &caller.staff_id).await? {
+        return Err(forbidden());
+    }
+    let page = if sort == "top50" {
+        1
+    } else {
+        query.page.unwrap_or(1).max(1)
+    };
+    let limit = if sort == "top50" {
+        query.limit.unwrap_or(50).clamp(1, 50)
+    } else {
+        query.limit.unwrap_or(50).clamp(1, 100)
+    };
     let offset = i64::from(page - 1) * i64::from(limit);
     let limit_plus_one = i64::from(limit) + 1;
 
@@ -532,6 +563,15 @@ async fn list(
         clauses.push("l.branch_id = $1::uuid".to_owned());
         clauses
             .push("($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned());
+        match scope {
+            "mine" => clauses.push("(l.assigned_to = $3::uuid OR l.created_by = $3::uuid)".to_owned()),
+            "unassigned" => clauses.push("l.assigned_to IS NULL".to_owned()),
+            "my_assigned" => clauses.push("l.assigned_to = $3::uuid".to_owned()),
+            _ => {}
+        }
+        if sort == "top50" {
+            clauses.push("l.status NOT IN ('converted', 'lost')".to_owned());
+        }
         let mut idx = 4usize;
         if let Some(ref pat) = q_pattern {
             if record_binds {
@@ -578,8 +618,13 @@ async fn list(
         clauses.join(" AND ")
     };
 
-    let mut rows: Vec<LeadListItem> = if sort == "encoded" {
+    let mut rows: Vec<LeadListItem> = if sort == "encoded" || sort == "top50" {
         let where_sql = build_filters("l.created_at", true);
+        let order_by = if sort == "top50" {
+            "l.rank_score DESC, l.created_at DESC, l.id DESC"
+        } else {
+            "l.created_at DESC, l.id DESC"
+        };
         let limit_slot = 4 + binds.len();
         let offset_slot = limit_slot + 1;
         let sql = format!(
@@ -608,7 +653,7 @@ async fn list(
             LEFT JOIN staff_users u ON u.id = l.assigned_to
             LEFT JOIN staff_users creator ON creator.id = l.created_by
             WHERE {where_sql}
-            ORDER BY l.created_at DESC, l.id DESC
+            ORDER BY {order_by}
             LIMIT ${limit_slot} OFFSET ${offset_slot}
             "#
         );
@@ -619,7 +664,12 @@ async fn list(
         for value in &binds {
             q = q.bind(value);
         }
-        q.bind(limit_plus_one)
+        let fetch_limit = if sort == "top50" {
+            i64::from(limit)
+        } else {
+            limit_plus_one
+        };
+        q.bind(fetch_limit)
             .bind(offset)
             .fetch_all(&state.db)
             .await
@@ -764,6 +814,653 @@ async fn list(
         limit,
         has_more,
     }))
+}
+
+
+#[derive(Deserialize)]
+struct CoCountQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    date_from: String,
+    #[serde(default)]
+    date_to: String,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct CoAssignmentCountItem {
+    staff_id: String,
+    officer_name: String,
+    email: String,
+    active_leads: i64,
+    converted_leads: i64,
+    total_assigned_leads: i64,
+    assignment_events: i64,
+    last_assigned_at: String,
+}
+
+#[derive(serde::Serialize)]
+struct CoAssignmentCountResponse {
+    items: Vec<CoAssignmentCountItem>,
+    total_officers: usize,
+    total_active_leads: i64,
+    total_assigned_leads: i64,
+    total_assignment_events: i64,
+}
+
+async fn co_assignment_counts(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<CoCountQuery>,
+) -> Result<Json<CoAssignmentCountResponse>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let q_trimmed = query.q.trim();
+    let q_pattern = if q_trimmed.is_empty() {
+        None
+    } else {
+        Some(escape_like(q_trimmed))
+    };
+    let date_from = optional_filter_day(&query.date_from, "Start date")?;
+    let date_to = optional_filter_day(&query.date_to, "End date")?;
+
+    let mut binds: Vec<String> = Vec::new();
+    let mut idx = 4usize;
+
+    let mut officer_clauses = vec![
+        "a.branch_id = $1::uuid".to_owned(),
+        "r.code = 'case_officer'".to_owned(),
+    ];
+    if let Some(ref pat) = q_pattern {
+        binds.push(pat.clone());
+        officer_clauses.push(format!(
+            "((u.first_name || ' ' || u.last_name) ILIKE ${idx} ESCAPE '\\' OR COALESCE(u.email::text, '') ILIKE ${idx} ESCAPE '\\')"
+        ));
+        idx += 1;
+    }
+
+    let mut event_date_clauses: Vec<String> = Vec::new();
+    if let Some(ref df) = date_from {
+        binds.push(df.clone());
+        event_date_clauses.push(format!(
+            "la.assigned_at >= (${idx}::date::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+        idx += 1;
+    }
+    if let Some(ref dt) = date_to {
+        binds.push(dt.clone());
+        event_date_clauses.push(format!(
+            "la.assigned_at < ((${idx}::date + 1)::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+    }
+    let event_date_sql = if event_date_clauses.is_empty() {
+        String::new()
+    } else {
+        format!("AND {}", event_date_clauses.join(" AND "))
+    };
+    let officer_where = officer_clauses.join(" AND ");
+
+    let sql = format!(
+        r#"
+        WITH officers AS (
+            SELECT DISTINCT u.id,
+                   trim(u.first_name || ' ' || u.last_name) AS officer_name,
+                   COALESCE(u.email::text, '') AS email
+            FROM staff_users u
+            JOIN staff_assignments a ON a.staff_id = u.id
+            JOIN roles r ON r.id = a.role_id
+            WHERE {officer_where}
+        ),
+        lead_stats AS (
+            SELECT l.assigned_to AS staff_id,
+                   COUNT(*) FILTER (WHERE l.status NOT IN ('converted', 'lost'))::bigint AS active_leads,
+                   COUNT(*) FILTER (WHERE l.status = 'converted')::bigint AS converted_leads,
+                   COUNT(*)::bigint AS total_assigned_leads
+            FROM leads l
+            WHERE l.branch_id = $1::uuid
+              AND l.assigned_to IS NOT NULL
+              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+            GROUP BY l.assigned_to
+        ),
+        event_stats AS (
+            SELECT la.to_staff_id AS staff_id,
+                   COUNT(*)::bigint AS assignment_events,
+                   MAX(la.assigned_at) AS last_assigned_at
+            FROM lead_assignments la
+            JOIN leads l ON l.id = la.lead_id
+            WHERE l.branch_id = $1::uuid
+              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid)
+              {event_date_sql}
+            GROUP BY la.to_staff_id
+        )
+        SELECT o.id::text AS staff_id,
+               o.officer_name,
+               o.email,
+               COALESCE(ls.active_leads, 0)::bigint AS active_leads,
+               COALESCE(ls.converted_leads, 0)::bigint AS converted_leads,
+               COALESCE(ls.total_assigned_leads, 0)::bigint AS total_assigned_leads,
+               COALESCE(es.assignment_events, 0)::bigint AS assignment_events,
+               COALESCE(to_char(es.last_assigned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS last_assigned_at
+        FROM officers o
+        LEFT JOIN lead_stats ls ON ls.staff_id = o.id
+        LEFT JOIN event_stats es ON es.staff_id = o.id
+        ORDER BY total_assigned_leads DESC, assignment_events DESC, o.officer_name ASC
+        "#
+    );
+
+    let mut q = sqlx::query_as::<_, CoAssignmentCountItem>(sqlx::AssertSqlSafe(sql))
+        .bind(&caller.branch_id)
+        .bind(caller.sees_all)
+        .bind(&caller.staff_id);
+    for value in &binds {
+        q = q.bind(value);
+    }
+    let items = q.fetch_all(&state.db).await.map_err(|error| {
+        tracing::error!(%error, "co assignment counts query failed");
+        unexpected()
+    })?;
+
+    let total_officers = items.len();
+    let total_active_leads = items.iter().map(|i| i.active_leads).sum();
+    let total_assigned_leads = items.iter().map(|i| i.total_assigned_leads).sum();
+    let total_assignment_events = items.iter().map(|i| i.assignment_events).sum();
+
+    Ok(Json(CoAssignmentCountResponse {
+        items,
+        total_officers,
+        total_active_leads,
+        total_assigned_leads,
+        total_assignment_events,
+    }))
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct CoEngagementCountItem {
+    staff_id: String,
+    officer_name: String,
+    email: String,
+    total_engagements: i64,
+    leads_engaged: i64,
+    calls: i64,
+    meetings: i64,
+    emails: i64,
+    chats: i64,
+    visits: i64,
+    other: i64,
+    last_engaged_at: String,
+}
+
+#[derive(serde::Serialize)]
+struct CoEngagementCountResponse {
+    items: Vec<CoEngagementCountItem>,
+    total_officers: usize,
+    total_engagements: i64,
+}
+
+async fn co_engagement_counts(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<CoCountQuery>,
+) -> Result<Json<CoEngagementCountResponse>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let q_trimmed = query.q.trim();
+    let q_pattern = if q_trimmed.is_empty() {
+        None
+    } else {
+        Some(escape_like(q_trimmed))
+    };
+    let kind_filter = {
+        let raw = query.kind.trim();
+        if raw.is_empty() || raw.eq_ignore_ascii_case("all") {
+            None
+        } else {
+            Some(engagement_kind(raw)?)
+        }
+    };
+    let date_from = optional_filter_day(&query.date_from, "Start date")?;
+    let date_to = optional_filter_day(&query.date_to, "End date")?;
+
+    let mut binds: Vec<String> = Vec::new();
+    let mut idx = 4usize;
+
+    let mut officer_clauses = vec![
+        "a.branch_id = $1::uuid".to_owned(),
+        "r.code = 'case_officer'".to_owned(),
+    ];
+    if let Some(ref pat) = q_pattern {
+        binds.push(pat.clone());
+        officer_clauses.push(format!(
+            "((u.first_name || ' ' || u.last_name) ILIKE ${idx} ESCAPE '\\' OR COALESCE(u.email::text, '') ILIKE ${idx} ESCAPE '\\')"
+        ));
+        idx += 1;
+    }
+
+    let mut eng_clauses: Vec<String> = Vec::new();
+    if let Some(ref kind) = kind_filter {
+        binds.push(kind.clone());
+        eng_clauses.push(format!("e.kind = ${idx}"));
+        idx += 1;
+    }
+    if let Some(ref df) = date_from {
+        binds.push(df.clone());
+        eng_clauses.push(format!(
+            "e.occurred_at >= (${idx}::date::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+        idx += 1;
+    }
+    if let Some(ref dt) = date_to {
+        binds.push(dt.clone());
+        eng_clauses.push(format!(
+            "e.occurred_at < ((${idx}::date + 1)::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+    }
+    let eng_where_extra = if eng_clauses.is_empty() {
+        String::new()
+    } else {
+        format!("AND {}", eng_clauses.join(" AND "))
+    };
+    let officer_where = officer_clauses.join(" AND ");
+
+    let sql = format!(
+        r#"
+        WITH officers AS (
+            SELECT DISTINCT u.id,
+                   trim(u.first_name || ' ' || u.last_name) AS officer_name,
+                   COALESCE(u.email::text, '') AS email
+            FROM staff_users u
+            JOIN staff_assignments a ON a.staff_id = u.id
+            JOIN roles r ON r.id = a.role_id
+            WHERE {officer_where}
+        ),
+        eng_stats AS (
+            SELECT e.staff_id,
+                   COUNT(*)::bigint AS total_engagements,
+                   COUNT(DISTINCT e.lead_id)::bigint AS leads_engaged,
+                   COUNT(*) FILTER (WHERE e.kind = 'call')::bigint AS calls,
+                   COUNT(*) FILTER (WHERE e.kind = 'meeting')::bigint AS meetings,
+                   COUNT(*) FILTER (WHERE e.kind = 'email')::bigint AS emails,
+                   COUNT(*) FILTER (WHERE e.kind = 'chat')::bigint AS chats,
+                   COUNT(*) FILTER (WHERE e.kind = 'visit')::bigint AS visits,
+                   COUNT(*) FILTER (WHERE e.kind = 'other')::bigint AS other,
+                   MAX(e.occurred_at) AS last_engaged_at
+            FROM lead_engagements e
+            JOIN leads l ON l.id = e.lead_id
+            WHERE l.branch_id = $1::uuid
+              AND ($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid OR e.staff_id = $3::uuid)
+              {eng_where_extra}
+            GROUP BY e.staff_id
+        )
+        SELECT o.id::text AS staff_id,
+               o.officer_name,
+               o.email,
+               COALESCE(es.total_engagements, 0)::bigint AS total_engagements,
+               COALESCE(es.leads_engaged, 0)::bigint AS leads_engaged,
+               COALESCE(es.calls, 0)::bigint AS calls,
+               COALESCE(es.meetings, 0)::bigint AS meetings,
+               COALESCE(es.emails, 0)::bigint AS emails,
+               COALESCE(es.chats, 0)::bigint AS chats,
+               COALESCE(es.visits, 0)::bigint AS visits,
+               COALESCE(es.other, 0)::bigint AS other,
+               COALESCE(to_char(es.last_engaged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS last_engaged_at
+        FROM officers o
+        LEFT JOIN eng_stats es ON es.staff_id = o.id
+        ORDER BY total_engagements DESC, leads_engaged DESC, o.officer_name ASC
+        "#
+    );
+
+    let mut q = sqlx::query_as::<_, CoEngagementCountItem>(sqlx::AssertSqlSafe(sql))
+        .bind(&caller.branch_id)
+        .bind(caller.sees_all)
+        .bind(&caller.staff_id);
+    for value in &binds {
+        q = q.bind(value);
+    }
+    let items = q.fetch_all(&state.db).await.map_err(|error| {
+        tracing::error!(%error, "co engagement counts query failed");
+        unexpected()
+    })?;
+
+    let total_officers = items.len();
+    let total_engagements = items.iter().map(|i| i.total_engagements).sum();
+
+    Ok(Json(CoEngagementCountResponse {
+        items,
+        total_officers,
+        total_engagements,
+    }))
+}
+
+#[derive(Deserialize)]
+struct EngagementFeedQuery {
+    #[serde(default)]
+    scope: String,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    date_from: String,
+    #[serde(default)]
+    date_to: String,
+    #[serde(default)]
+    page: Option<u32>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct EngagementFeedItem {
+    id: String,
+    lead_id: String,
+    lead_no: String,
+    lead_name: String,
+    stage: String,
+    staff_id: String,
+    staff_name: String,
+    assignee_name: String,
+    kind: String,
+    summary: String,
+    occurred_at: String,
+}
+
+#[derive(serde::Serialize)]
+struct EngagementFeedResponse {
+    items: Vec<EngagementFeedItem>,
+    page: u32,
+    limit: u32,
+    has_more: bool,
+}
+
+async fn list_engagements(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<EngagementFeedQuery>,
+) -> Result<Json<EngagementFeedResponse>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let scope = match query.scope.trim().to_ascii_lowercase().as_str() {
+        "" | "all" => "all",
+        "mine" => "mine",
+        _ => return Err(invalid("Scope must be 'all' or 'mine'.".to_owned())),
+    };
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let offset = i64::from(page - 1) * i64::from(limit);
+    let limit_plus_one = i64::from(limit) + 1;
+
+    let q_trimmed = query.q.trim();
+    let q_pattern = if q_trimmed.is_empty() {
+        None
+    } else {
+        Some(escape_like(q_trimmed))
+    };
+    let kind_filter = {
+        let raw = query.kind.trim();
+        if raw.is_empty() || raw.eq_ignore_ascii_case("all") {
+            None
+        } else {
+            Some(engagement_kind(raw)?)
+        }
+    };
+    let date_from = optional_filter_day(&query.date_from, "Start date")?;
+    let date_to = optional_filter_day(&query.date_to, "End date")?;
+
+    let mut binds: Vec<String> = Vec::new();
+    let mut clauses = vec![
+        "l.branch_id = $1::uuid".to_owned(),
+        "($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid OR e.staff_id = $3::uuid)".to_owned(),
+    ];
+    if scope == "mine" {
+        clauses.push("(e.staff_id = $3::uuid OR l.assigned_to = $3::uuid)".to_owned());
+    }
+    let mut idx = 4usize;
+    if let Some(ref pat) = q_pattern {
+        binds.push(pat.clone());
+        clauses.push(format!(
+            "((l.first_name || ' ' || l.last_name) ILIKE ${idx} ESCAPE '\\' OR l.lead_no ILIKE ${idx} ESCAPE '\\' OR e.summary ILIKE ${idx} ESCAPE '\\' OR (u.first_name || ' ' || u.last_name) ILIKE ${idx} ESCAPE '\\')"
+        ));
+        idx += 1;
+    }
+    if let Some(ref kind) = kind_filter {
+        binds.push(kind.clone());
+        clauses.push(format!("e.kind = ${idx}"));
+        idx += 1;
+    }
+    if let Some(ref df) = date_from {
+        binds.push(df.clone());
+        clauses.push(format!(
+            "e.occurred_at >= (${idx}::date::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+        idx += 1;
+    }
+    if let Some(ref dt) = date_to {
+        binds.push(dt.clone());
+        clauses.push(format!(
+            "e.occurred_at < ((${idx}::date + 1)::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+        idx += 1;
+    }
+    let limit_slot = idx;
+    let offset_slot = idx + 1;
+    let where_sql = clauses.join(" AND ");
+
+    let sql = format!(
+        r#"
+        SELECT e.id::text AS id,
+               l.id::text AS lead_id,
+               l.lead_no,
+               trim(l.first_name || ' ' || l.last_name) AS lead_name,
+               COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
+               e.staff_id::text AS staff_id,
+               trim(u.first_name || ' ' || u.last_name) AS staff_name,
+               COALESCE(trim(assignee.first_name || ' ' || assignee.last_name), '') AS assignee_name,
+               e.kind,
+               e.summary,
+               to_char(e.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS occurred_at
+        FROM lead_engagements e
+        JOIN leads l ON l.id = e.lead_id
+        JOIN staff_users u ON u.id = e.staff_id
+        LEFT JOIN stages st ON st.id = l.stage_id
+        LEFT JOIN staff_users assignee ON assignee.id = l.assigned_to
+        WHERE {where_sql}
+        ORDER BY e.occurred_at DESC, e.id DESC
+        LIMIT ${limit_slot} OFFSET ${offset_slot}
+        "#
+    );
+
+    let mut q = sqlx::query_as::<_, EngagementFeedItem>(sqlx::AssertSqlSafe(sql))
+        .bind(&caller.branch_id)
+        .bind(caller.sees_all)
+        .bind(&caller.staff_id);
+    for value in &binds {
+        q = q.bind(value);
+    }
+    let mut rows = q
+        .bind(limit_plus_one)
+        .bind(offset)
+        .fetch_all(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead engagements feed query failed");
+            unexpected()
+        })?;
+
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+
+    Ok(Json(EngagementFeedResponse {
+        items: rows,
+        page,
+        limit,
+        has_more,
+    }))
+}
+
+#[derive(Deserialize)]
+struct ReassignmentListQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    date_from: String,
+    #[serde(default)]
+    date_to: String,
+    #[serde(default)]
+    page: Option<u32>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct ReassignmentHistoryItem {
+    id: String,
+    lead_id: String,
+    lead_no: String,
+    lead_name: String,
+    stage: String,
+    from_staff_name: String,
+    to_staff_name: String,
+    assigned_by_name: String,
+    reason: String,
+    assigned_at: String,
+}
+
+#[derive(serde::Serialize)]
+struct ReassignmentHistoryResponse {
+    items: Vec<ReassignmentHistoryItem>,
+    page: u32,
+    limit: u32,
+    has_more: bool,
+}
+
+async fn list_reassignments(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(query): Query<ReassignmentListQuery>,
+) -> Result<Json<ReassignmentHistoryResponse>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let offset = i64::from(page - 1) * i64::from(limit);
+    let limit_plus_one = i64::from(limit) + 1;
+
+    let q_trimmed = query.q.trim();
+    let q_pattern = if q_trimmed.is_empty() {
+        None
+    } else {
+        Some(escape_like(q_trimmed))
+    };
+    let date_from = optional_filter_day(&query.date_from, "Start date")?;
+    let date_to = optional_filter_day(&query.date_to, "End date")?;
+
+    let mut binds: Vec<String> = Vec::new();
+    let mut clauses = vec![
+        "l.branch_id = $1::uuid".to_owned(),
+        "($2::bool OR l.assigned_to = $3::uuid OR l.created_by = $3::uuid OR la.from_staff_id = $3::uuid OR la.to_staff_id = $3::uuid OR la.assigned_by = $3::uuid)".to_owned(),
+    ];
+    let mut idx = 4usize;
+    if let Some(ref pat) = q_pattern {
+        binds.push(pat.clone());
+        clauses.push(format!(
+            "((l.first_name || ' ' || l.last_name) ILIKE ${idx} ESCAPE '\\' OR l.lead_no ILIKE ${idx} ESCAPE '\\' OR COALESCE(la.reason, '') ILIKE ${idx} ESCAPE '\\' OR COALESCE(trim(from_u.first_name || ' ' || from_u.last_name), '') ILIKE ${idx} ESCAPE '\\' OR trim(to_u.first_name || ' ' || to_u.last_name) ILIKE ${idx} ESCAPE '\\' OR trim(by_u.first_name || ' ' || by_u.last_name) ILIKE ${idx} ESCAPE '\\')"
+        ));
+        idx += 1;
+    }
+    if let Some(ref df) = date_from {
+        binds.push(df.clone());
+        clauses.push(format!(
+            "la.assigned_at >= (${idx}::date::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+        idx += 1;
+    }
+    if let Some(ref dt) = date_to {
+        binds.push(dt.clone());
+        clauses.push(format!(
+            "la.assigned_at < ((${idx}::date + 1)::timestamp AT TIME ZONE 'Asia/Manila')"
+        ));
+        idx += 1;
+    }
+    let limit_slot = idx;
+    let offset_slot = idx + 1;
+    let where_sql = clauses.join(" AND ");
+
+    let sql = format!(
+        r#"
+        SELECT la.id::text AS id,
+               l.id::text AS lead_id,
+               l.lead_no,
+               trim(l.first_name || ' ' || l.last_name) AS lead_name,
+               COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
+               COALESCE(trim(from_u.first_name || ' ' || from_u.last_name), '') AS from_staff_name,
+               trim(to_u.first_name || ' ' || to_u.last_name) AS to_staff_name,
+               trim(by_u.first_name || ' ' || by_u.last_name) AS assigned_by_name,
+               COALESCE(la.reason, '') AS reason,
+               to_char(la.assigned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS assigned_at
+        FROM lead_assignments la
+        JOIN leads l ON l.id = la.lead_id
+        LEFT JOIN staff_users from_u ON from_u.id = la.from_staff_id
+        JOIN staff_users to_u ON to_u.id = la.to_staff_id
+        JOIN staff_users by_u ON by_u.id = la.assigned_by
+        LEFT JOIN stages st ON st.id = l.stage_id
+        WHERE {where_sql}
+        ORDER BY la.assigned_at DESC, la.id DESC
+        LIMIT ${limit_slot} OFFSET ${offset_slot}
+        "#
+    );
+
+    let mut q = sqlx::query_as::<_, ReassignmentHistoryItem>(sqlx::AssertSqlSafe(sql))
+        .bind(&caller.branch_id)
+        .bind(caller.sees_all)
+        .bind(&caller.staff_id);
+    for value in &binds {
+        q = q.bind(value);
+    }
+    let mut rows = q
+        .bind(limit_plus_one)
+        .bind(offset)
+        .fetch_all(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead reassignments history query failed");
+            unexpected()
+        })?;
+
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+
+    Ok(Json(ReassignmentHistoryResponse {
+        items: rows,
+        page,
+        limit,
+        has_more,
+    }))
+}
+
+async fn has_sales_role(
+    db: &PgPool,
+    staff_id: &str,
+) -> Result<bool, (StatusCode, Json<ErrorBody>)> {
+    sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM staff_assignments a
+            JOIN roles r ON r.id = a.role_id
+            WHERE a.staff_id = $1::uuid
+              AND r.code IN ('case_officer', 'sales_manager', 'admin')
+        )
+        "#,
+    )
+    .bind(staff_id)
+    .fetch_one(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "sales role lookup failed");
+        unexpected()
+    })
 }
 
 async fn create(

@@ -994,6 +994,7 @@ struct ErrorBody {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LeadListFilter {
     pub sort: String,
+    pub scope: String,
     pub q: String,
     pub stage: String,
     pub source: String,
@@ -1067,6 +1068,9 @@ pub async fn fetch_lead_list(
         filter.sort.trim()
     };
     params.push(format!("sort={}", urlencoding_piece(sort)));
+    if !filter.scope.trim().is_empty() && !filter.scope.eq_ignore_ascii_case("all") {
+        params.push(format!("scope={}", urlencoding_piece(filter.scope.trim())));
+    }
     let page = filter.page.max(1);
     let limit = if filter.limit == 0 {
         50
@@ -1124,4 +1128,275 @@ pub fn format_manila_timestamp(utc_iso: &str) -> String {
         date.get_utc_hours(),
         date.get_utc_minutes(),
     )
+}
+
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CoAssignmentCountItem {
+    pub staff_id: String,
+    pub officer_name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub active_leads: i64,
+    #[serde(default)]
+    pub converted_leads: i64,
+    #[serde(default)]
+    pub total_assigned_leads: i64,
+    #[serde(default)]
+    pub assignment_events: i64,
+    #[serde(default)]
+    pub last_assigned_at: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct CoAssignmentCountResponse {
+    #[serde(default)]
+    pub items: Vec<CoAssignmentCountItem>,
+    #[serde(default)]
+    pub total_officers: usize,
+    #[serde(default)]
+    pub total_active_leads: i64,
+    #[serde(default)]
+    pub total_assigned_leads: i64,
+    #[serde(default)]
+    pub total_assignment_events: i64,
+}
+
+pub async fn fetch_co_assignment_counts(
+    token: &str,
+    q: &str,
+    date_from: &str,
+    date_to: &str,
+) -> Result<CoAssignmentCountResponse, ApiFailure> {
+    let mut params: Vec<String> = Vec::new();
+    if !q.trim().is_empty() {
+        params.push(format!("q={}", urlencoding_piece(q.trim())));
+    }
+    if !date_from.trim().is_empty() {
+        params.push(format!("date_from={}", urlencoding_piece(date_from.trim())));
+    }
+    if !date_to.trim().is_empty() {
+        params.push(format!("date_to={}", urlencoding_piece(date_to.trim())));
+    }
+    let path = if params.is_empty() {
+        "/api/leads/co-assignment-counts".to_owned()
+    } else {
+        format!("/api/leads/co-assignment-counts?{}", params.join("&"))
+    };
+    read_json(reqwest::Method::GET, token, &path, None).await
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CoEngagementCountItem {
+    pub staff_id: String,
+    pub officer_name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub total_engagements: i64,
+    #[serde(default)]
+    pub leads_engaged: i64,
+    #[serde(default)]
+    pub calls: i64,
+    #[serde(default)]
+    pub meetings: i64,
+    #[serde(default)]
+    pub emails: i64,
+    #[serde(default)]
+    pub chats: i64,
+    #[serde(default)]
+    pub visits: i64,
+    #[serde(default)]
+    pub other: i64,
+    #[serde(default)]
+    pub last_engaged_at: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct CoEngagementCountResponse {
+    #[serde(default)]
+    pub items: Vec<CoEngagementCountItem>,
+    #[serde(default)]
+    pub total_officers: usize,
+    #[serde(default)]
+    pub total_engagements: i64,
+}
+
+pub async fn fetch_co_engagement_counts(
+    token: &str,
+    q: &str,
+    kind: &str,
+    date_from: &str,
+    date_to: &str,
+) -> Result<CoEngagementCountResponse, ApiFailure> {
+    let mut params: Vec<String> = Vec::new();
+    if !q.trim().is_empty() {
+        params.push(format!("q={}", urlencoding_piece(q.trim())));
+    }
+    if !kind.trim().is_empty() && !kind.eq_ignore_ascii_case("all") {
+        params.push(format!("kind={}", urlencoding_piece(kind.trim())));
+    }
+    if !date_from.trim().is_empty() {
+        params.push(format!("date_from={}", urlencoding_piece(date_from.trim())));
+    }
+    if !date_to.trim().is_empty() {
+        params.push(format!("date_to={}", urlencoding_piece(date_to.trim())));
+    }
+    let path = if params.is_empty() {
+        "/api/leads/co-engagement-counts".to_owned()
+    } else {
+        format!("/api/leads/co-engagement-counts?{}", params.join("&"))
+    };
+    read_json(reqwest::Method::GET, token, &path, None).await
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EngagementFeedFilter {
+    pub scope: String,
+    pub q: String,
+    pub kind: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub page: u32,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct EngagementFeedItem {
+    pub id: String,
+    pub lead_id: String,
+    pub lead_no: String,
+    pub lead_name: String,
+    pub stage: String,
+    #[serde(default)]
+    pub staff_id: String,
+    pub staff_name: String,
+    #[serde(default)]
+    pub assignee_name: String,
+    pub kind: String,
+    pub summary: String,
+    pub occurred_at: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct EngagementFeedResponse {
+    #[serde(default)]
+    pub items: Vec<EngagementFeedItem>,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub limit: u32,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+pub async fn fetch_engagement_feed(
+    token: &str,
+    filter: &EngagementFeedFilter,
+) -> Result<EngagementFeedResponse, ApiFailure> {
+    let mut params: Vec<String> = Vec::new();
+    let scope = if filter.scope.trim().is_empty() {
+        "all"
+    } else {
+        filter.scope.trim()
+    };
+    params.push(format!("scope={}", urlencoding_piece(scope)));
+    let page = filter.page.max(1);
+    let limit = if filter.limit == 0 {
+        50
+    } else {
+        filter.limit.clamp(1, 100)
+    };
+    params.push(format!("page={page}"));
+    params.push(format!("limit={limit}"));
+    if !filter.q.trim().is_empty() {
+        params.push(format!("q={}", urlencoding_piece(filter.q.trim())));
+    }
+    if !filter.kind.trim().is_empty() && !filter.kind.eq_ignore_ascii_case("all") {
+        params.push(format!("kind={}", urlencoding_piece(filter.kind.trim())));
+    }
+    if !filter.date_from.trim().is_empty() {
+        params.push(format!(
+            "date_from={}",
+            urlencoding_piece(filter.date_from.trim())
+        ));
+    }
+    if !filter.date_to.trim().is_empty() {
+        params.push(format!(
+            "date_to={}",
+            urlencoding_piece(filter.date_to.trim())
+        ));
+    }
+    let path = format!("/api/leads/engagements?{}", params.join("&"));
+    read_json(reqwest::Method::GET, token, &path, None).await
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReassignmentHistoryFilter {
+    pub q: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub page: u32,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ReassignmentHistoryItem {
+    pub id: String,
+    pub lead_id: String,
+    pub lead_no: String,
+    pub lead_name: String,
+    pub stage: String,
+    #[serde(default)]
+    pub from_staff_name: String,
+    pub to_staff_name: String,
+    pub assigned_by_name: String,
+    #[serde(default)]
+    pub reason: String,
+    pub assigned_at: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ReassignmentHistoryResponse {
+    #[serde(default)]
+    pub items: Vec<ReassignmentHistoryItem>,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub limit: u32,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+pub async fn fetch_reassignment_history(
+    token: &str,
+    filter: &ReassignmentHistoryFilter,
+) -> Result<ReassignmentHistoryResponse, ApiFailure> {
+    let mut params: Vec<String> = Vec::new();
+    let page = filter.page.max(1);
+    let limit = if filter.limit == 0 {
+        50
+    } else {
+        filter.limit.clamp(1, 100)
+    };
+    params.push(format!("page={page}"));
+    params.push(format!("limit={limit}"));
+    if !filter.q.trim().is_empty() {
+        params.push(format!("q={}", urlencoding_piece(filter.q.trim())));
+    }
+    if !filter.date_from.trim().is_empty() {
+        params.push(format!(
+            "date_from={}",
+            urlencoding_piece(filter.date_from.trim())
+        ));
+    }
+    if !filter.date_to.trim().is_empty() {
+        params.push(format!(
+            "date_to={}",
+            urlencoding_piece(filter.date_to.trim())
+        ));
+    }
+    let path = format!("/api/leads/reassignments?{}", params.join("&"));
+    read_json(reqwest::Method::GET, token, &path, None).await
 }

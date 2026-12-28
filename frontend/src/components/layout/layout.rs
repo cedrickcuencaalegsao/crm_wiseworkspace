@@ -358,7 +358,7 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
         ));
     }
     if access.marketing || access.sales {
-        menu.push(lead_management_group());
+        menu.push(lead_management_group(false));
     }
     menu.extend([
         leaf(
@@ -510,6 +510,15 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
             | Route::LeadManagementLeads {}
             | Route::LeadManagementRecentlyEncoded {}
             | Route::LeadManagementRecentlyAssigned {}
+            | Route::LeadManagementCoAssignmentCount {}
+            | Route::LeadManagementCoEngagementCount {}
+            | Route::LeadManagementTop50 {}
+            | Route::LeadManagementMyTop50 {}
+            | Route::LeadManagementRecentEngagement {}
+            | Route::LeadManagementMyRecentEngagement {}
+            | Route::LeadManagementUnassigned {}
+            | Route::LeadManagementMyAssigned {}
+            | Route::LeadManagementReassignment {}
     );
     if shared && access.signed_in && !access.admin {
         return department_from_home(access).or_else(|| {
@@ -611,33 +620,90 @@ fn department_switches(current: Department, access: &Access) -> Vec<NavItem> {
     links
 }
 
-/// Lead management submenu: Leads (kanban), Recently encoded, Recently assigned.
-fn lead_management_group() -> NavItem {
+/// Lead management submenu. "My Assigned Leads" is only included in the Sales department shell.
+fn lead_management_group(include_my_assigned: bool) -> NavItem {
+    let mut children = vec![
+        leaf(
+            "lead-mgmt-leads",
+            "Leads",
+            None,
+            Route::LeadManagementLeads {},
+        ),
+        leaf(
+            "lead-mgmt-recently-encoded",
+            "Recently encoded",
+            None,
+            Route::LeadManagementRecentlyEncoded {},
+        ),
+        leaf(
+            "lead-mgmt-recently-assigned",
+            "Recently assigned",
+            None,
+            Route::LeadManagementRecentlyAssigned {},
+        ),
+        leaf(
+            "lead-mgmt-co-assignment-count",
+            "CO Assignment Count",
+            None,
+            Route::LeadManagementCoAssignmentCount {},
+        ),
+        leaf(
+            "lead-mgmt-co-engagement-count",
+            "CO Engagement Count",
+            None,
+            Route::LeadManagementCoEngagementCount {},
+        ),
+        leaf(
+            "lead-mgmt-top-50",
+            "Top-50 Leads",
+            None,
+            Route::LeadManagementTop50 {},
+        ),
+        leaf(
+            "lead-mgmt-my-top-50",
+            "My Top-50 Leads",
+            None,
+            Route::LeadManagementMyTop50 {},
+        ),
+        leaf(
+            "lead-mgmt-recent-engagement",
+            "Recent Engagement",
+            None,
+            Route::LeadManagementRecentEngagement {},
+        ),
+        leaf(
+            "lead-mgmt-my-recent-engagement",
+            "My Recent Engagement",
+            None,
+            Route::LeadManagementMyRecentEngagement {},
+        ),
+        leaf(
+            "lead-mgmt-unassigned",
+            "Unassigned Leads",
+            None,
+            Route::LeadManagementUnassigned {},
+        ),
+    ];
+    if include_my_assigned {
+        children.push(leaf(
+            "lead-mgmt-my-assigned",
+            "My Assigned Leads",
+            None,
+            Route::LeadManagementMyAssigned {},
+        ));
+    }
+    children.push(leaf(
+        "lead-mgmt-reassignment",
+        "Lead Reassignment",
+        None,
+        Route::LeadManagementReassignment {},
+    ));
     group(
         "lead-management",
         "Lead management",
         icons::USERS,
         false,
-        vec![
-            leaf(
-                "lead-mgmt-leads",
-                "Leads",
-                None,
-                Route::LeadManagementLeads {},
-            ),
-            leaf(
-                "lead-mgmt-recently-encoded",
-                "Recently encoded",
-                None,
-                Route::LeadManagementRecentlyEncoded {},
-            ),
-            leaf(
-                "lead-mgmt-recently-assigned",
-                "Recently assigned",
-                None,
-                Route::LeadManagementRecentlyAssigned {},
-            ),
-        ],
+        children,
     )
 }
 
@@ -649,7 +715,7 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
         && (access.marketing || access.sales)
     {
         let at = if menu.is_empty() { 0 } else { 1 };
-        menu.insert(at, lead_management_group());
+        menu.insert(at, lead_management_group(department == Department::Sales));
     }
 
     menu.push(group(
