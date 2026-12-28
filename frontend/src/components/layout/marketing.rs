@@ -22,6 +22,8 @@ pub(super) fn main_group() -> NavItem {
 }
 
 /// Marketing department sidebar: Dashboard first, then the Marketing pages.
+/// Lead management is inserted right below Dashboard by `department_nav`, so Web forms
+/// follows it. The standalone Leads row is gone because leads live under Lead management.
 pub(super) fn sidebar_links() -> Vec<NavItem> {
     vec![
         leaf(
@@ -31,10 +33,10 @@ pub(super) fn sidebar_links() -> Vec<NavItem> {
             Route::MarketingDashboard {},
         ),
         leaf(
-            "mkt-leads",
-            "Leads",
-            Some(icons::USERS),
-            Route::MarketingLeads {},
+            "mkt-forms",
+            "Web forms",
+            Some(icons::FILE_TEXT),
+            Route::MarketingForms {},
         ),
         leaf(
             "mkt-events",
@@ -47,12 +49,6 @@ pub(super) fn sidebar_links() -> Vec<NavItem> {
             "FSW leads",
             Some(icons::MEGAPHONE),
             Route::MarketingFsw {},
-        ),
-        leaf(
-            "mkt-forms",
-            "Web forms",
-            Some(icons::FILE_TEXT),
-            Route::MarketingForms {},
         ),
         leaf(
             "mkt-walk-in",
