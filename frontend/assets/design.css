@@ -1847,6 +1847,7 @@ body {
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
+	line-clamp: 2;
 }
 .note-pop-item-time,
 .note-page-time {
@@ -2112,6 +2113,7 @@ body {
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 3;
+	line-clamp: 3;
 }
 .note-toast-action {
 	display: inline-flex;
@@ -7337,8 +7339,8 @@ button.cal-pill:disabled {
 	height: 6px;
 	margin: 0;
 	border-radius: var(--radius-pill);
-	appearance: none;
 	-webkit-appearance: none;
+	appearance: none;
 	background: linear-gradient(
 		to right,
 		var(--blue) 0%,
@@ -7355,8 +7357,8 @@ button.cal-pill:disabled {
 	border-radius: var(--radius-circle);
 	background: #fff;
 	box-shadow: var(--shadow-xs);
-	appearance: none;
 	-webkit-appearance: none;
+	appearance: none;
 }
 .lead-rating-slider::-moz-range-thumb {
 	width: 16px;
@@ -7468,6 +7470,7 @@ button.cal-pill:disabled {
 .lw-rating-number input::-webkit-inner-spin-button {
 	margin: 0;
 	-webkit-appearance: none;
+	appearance: none;
 }
 .lw-rating-foot {
 	display: flex;
