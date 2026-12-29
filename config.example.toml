@@ -3,7 +3,12 @@
 
 [app]
 name = "Wise CRM"
-env  = "development"
+env = "development"
+# Required before the app starts. Generate with:  openssl rand -hex 32
+# The Makefile and the app refuse to start if this is missing, empty, or still CHANGE_ME.
+AppKey = "CHANGE_ME"
+# Public address of the CRM, used for links inside emails (production: https://your-crm-domain).
+public_base_url = "http://localhost:8080"
 
 [server]
 host = "0.0.0.0"
@@ -28,3 +33,26 @@ password = "CHANGE_ME"
 
 [cloudflare]
 tunnel_token = "paste-your-tunnel-token-here"
+
+# Mailtrap SMTP (used by the mail worker). Leave this section out to disable email.
+# Old keys from the HTTP API (mode, api_token, sandbox_inbox_id) are ignored and can be removed.
+[mail]
+smtp_host = "sandbox.smtp.mailtrap.io" # Mailtrap Email Sandbox; a host without "sandbox" is only allowed when app.env = "production"
+smtp_port = 2525                       # 465 = implicit TLS; 25, 587 or 2525 = STARTTLS
+smtp_username = "CHANGE_ME"            # Mailtrap SMTP username; never commit the real value
+smtp_password = "CHANGE_ME"            # Mailtrap SMTP password; never commit the real value
+from_email = "noreply@yourdomain.com"
+from_name = "Wise Workspace"
+
+# Optional Stripe Checkout settings for Client Portal online payments.
+# Leave commented out until you have Stripe keys.
+# [stripe]
+# secret_key = "sk_test_..."
+# publishable_key = "pk_test_..."
+# webhook_secret = "whsec_..."
+# success_url = "http://localhost:8080/portal/payments?checkout=success"
+# cancel_url = "http://localhost:8080/portal/payments?checkout=cancelled"
+
+# Optional local folder where client portal document uploads are stored.
+# [storage]
+# upload_dir = "/tmp/wise-uploads"

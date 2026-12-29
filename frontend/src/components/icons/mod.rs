@@ -21,6 +21,11 @@ pub fn Icon(
 
 pub const UPLOAD: &str = include_str!("../../../assets/icons/upload.svg");
 
+pub const WALLET: &str = include_str!("../../../assets/icons/wallet.svg");
+pub const LANDMARK: &str = include_str!("../../../assets/icons/landmark.svg");
+pub const SMARTPHONE: &str = include_str!("../../../assets/icons/smartphone.svg");
+pub const BANKNOTE: &str = include_str!("../../../assets/icons/banknote.svg");
+
 // ---- Icons added by `make add-icon` (don't edit below by hand) ----
 pub const EYE: &str = include_str!("../../../assets/icons/eye.svg");
 pub const EYE_OFF: &str = include_str!("../../../assets/icons/eye-off.svg");
@@ -66,3 +71,12 @@ pub const CHEVRON_RIGHT: &str = include_str!("../../../assets/icons/chevron-righ
 pub const PENCIL: &str = include_str!("../../../assets/icons/pencil.svg");
 pub const PHONE: &str = include_str!("../../../assets/icons/phone.svg");
 pub const UNLINK: &str = include_str!("../../../assets/icons/unlink.svg");
+pub const GRADUATION_CAP: &str = include_str!("../../../assets/icons/graduation-cap.svg");
+pub const SHIELD_CHECK: &str = include_str!("../../../assets/icons/shield-check.svg");
+pub const FILE_UP: &str = include_str!("../../../assets/icons/file-up.svg");
+pub const FILE_CHECK: &str = include_str!("../../../assets/icons/file-check.svg");
+pub const FILE_SIGNATURE: &str = include_str!("../../../assets/icons/file-signature.svg");
+pub const CREDIT_CARD: &str = include_str!("../../../assets/icons/credit-card.svg");
+pub const RECEIPT: &str = include_str!("../../../assets/icons/receipt.svg");
+pub const CLOCK: &str = include_str!("../../../assets/icons/clock.svg");
+pub const HISTORY: &str = include_str!("../../../assets/icons/history.svg");

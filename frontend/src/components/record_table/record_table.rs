@@ -73,10 +73,25 @@ pub fn RecordTable(
     rows: Vec<TableRow>,
     on_open: EventHandler<String>,
     #[props(default = "No records match.".to_owned())] empty: String,
+    /// Set when the parent already filters and pages on the server: the table then
+    /// shows every row it is given and hides its own search box and pager.
+    #[props(default = false)]
+    server_paged: bool,
+    /// Set when the parent sends the search to the server: the table keeps its
+    /// search box and pager but shows every row it is given without filtering
+    /// them again, and reports each change of the search text to the parent.
+    #[props(default = false)]
+    server_search: bool,
+    #[props(default)]
+    on_search: Option<EventHandler<String>>,
 ) -> Element {
     let mut query = use_signal(String::new);
     let mut page = use_signal(|| 0usize);
-    let needle = query().to_ascii_lowercase();
+    let needle = if server_paged || server_search {
+        String::new()
+    } else {
+        query().to_ascii_lowercase()
+    };
     let filtered: Vec<TableRow> = if needle.is_empty() {
         rows.clone()
     } else {
@@ -89,10 +104,15 @@ pub fn RecordTable(
             .cloned()
             .collect()
     };
-    let page_count = filtered.len().div_ceil(PAGE_SIZE).max(1);
+    let page_size = if server_paged {
+        filtered.len().max(1)
+    } else {
+        PAGE_SIZE
+    };
+    let page_count = filtered.len().div_ceil(page_size).max(1);
     let page_index = page().min(page_count - 1);
-    let start = page_index * PAGE_SIZE;
-    let end = (start + PAGE_SIZE).min(filtered.len());
+    let start = page_index * page_size;
+    let end = (start + page_size).min(filtered.len());
     let visible = if filtered.is_empty() {
         Vec::new()
     } else {
@@ -105,7 +125,8 @@ pub fn RecordTable(
     };
 
     rsx! {
-        div { class: "portal-table",
+        div { class: if server_paged { "portal-table is-server-paged" } else { "portal-table" },
+            if !server_paged {
             label { class: "portal-field portal-search",
                 span { "Search this table" }
                 input {
@@ -115,8 +136,14 @@ pub fn RecordTable(
                     oninput: move |e: FormEvent| {
                         query.set(e.value());
                         page.set(0);
+                        if server_search {
+                            if let Some(handler) = on_search {
+                                handler.call(e.value());
+                            }
+                        }
                     },
                 }
+            }
             }
             div { class: "data-table-wrap",
                 table { class: "data-table",
@@ -167,6 +194,7 @@ pub fn RecordTable(
                     }
                 }
             }
+            if !server_paged {
             div { class: "portal-pager",
                 span { "{showing} · {PAGE_SIZE} per page" }
                 SecondaryButton {
@@ -180,6 +208,7 @@ pub fn RecordTable(
                     "Next"
                 }
             }
+            }
         }
     }
 }
@@ -191,6 +220,7 @@ pub fn ExportButtons(
     export_headers: Vec<String>,
     export_rows: Vec<Vec<String>>,
     title: String,
+    #[props(default = false)] show_icons: bool,
 ) -> Element {
     let store = use_workspace();
     let headers = export_headers.clone();
@@ -209,6 +239,9 @@ pub fn ExportButtons(
                     store.update(move |ws| ws.audit("exported", &format!("{name} spreadsheet")));
                 }
             },
+            if show_icons {
+                Icon { svg: icons::SHEET, size: 16 }
+            }
             "Spreadsheet"
         }
         SecondaryButton {
@@ -222,6 +255,9 @@ pub fn ExportButtons(
                     store.update(move |ws| ws.audit("exported", &format!("{name} excel")));
                 }
             },
+            if show_icons {
+                Icon { svg: icons::FILE_SPREADSHEET, size: 16 }
+            }
             "Excel"
         }
         SecondaryButton {
@@ -236,6 +272,9 @@ pub fn ExportButtons(
                     store.update(move |ws| ws.audit("exported", &format!("{name} pdf")));
                 }
             },
+            if show_icons {
+                Icon { svg: icons::FILE_TEXT, size: 16 }
+            }
             "PDF"
         }
     }
@@ -380,6 +419,7 @@ pub fn PageToolbar(
     export_name: String,
     export_headers: Vec<String>,
     export_rows: Vec<Vec<String>>,
+    #[props(default = false)] show_export_icons: bool,
     #[props(default)] action_label: String,
     #[props(default)] on_action: Option<EventHandler<()>>,
     #[props(default = true)] show_exports: bool,
@@ -410,6 +450,7 @@ pub fn PageToolbar(
                             export_headers,
                             export_rows,
                             title: title.clone(),
+                            show_icons: show_export_icons,
                         }
                     }
                 }

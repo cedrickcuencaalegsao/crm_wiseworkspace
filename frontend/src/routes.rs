@@ -8,10 +8,12 @@ use crate::components::layout::{
     AuthenticatedLayout, ErrorLayout, NotFound, PortalLayout, PublicLayout,
 };
 use crate::views::auth::{
-    AdminAuth, AuthUI, ClientAuth, ConfirmOTP, ForgetPassword, RequestAccess, ResetPassword,
+    AdminAuth, AuthUI, ClientAuth, ClientSetPassword, ConfirmOTP, ForgetPassword, RequestAccess,
+    ResetPassword,
 };
 use crate::views::portal::{
-    ClientContract, ClientContracts, ClientDocuments, ClientHome, ClientMessages, ClientPayments,
+    ClientApplications, ClientContract, ClientContracts, ClientDocuments, ClientHome,
+    ClientMessages, ClientPayments, ClientVisa,
     ClientProfile, ClientProposal, ClientProposals, ClientReminders, ClientUpdates, Landing,
 };
 use crate::views::staff::admin::{
@@ -33,7 +35,10 @@ use crate::views::staff::finance::{
     FinanceReports,
 };
 use crate::views::staff::lead_management::{
-    LeadManagementLeads, LeadManagementRecentlyAssigned, LeadManagementRecentlyEncoded,
+    LeadManagementCoAssignmentCount, LeadManagementCoEngagementCount, LeadManagementLeads,
+    LeadManagementMyAssigned, LeadManagementMyRecentEngagement, LeadManagementMyTop50,
+    LeadManagementReassignment, LeadManagementRecentEngagement, LeadManagementRecentlyAssigned,
+    LeadManagementRecentlyEncoded, LeadManagementTop50, LeadManagementUnassigned,
 };
 use crate::views::staff::marketing::{
     MarketingEvent, MarketingEvents, MarketingForms, MarketingFsw, MarketingLead, MarketingLeads,
@@ -57,6 +62,9 @@ pub enum Route {
 
         #[route("/auth/client")]
         ClientAuth {},
+
+        #[route("/auth/client/set-password?:token&:next")]
+        ClientSetPassword { token: String, next: Option<String> },
 
         #[route("/auth/staff")]
         AuthUI {},
@@ -102,6 +110,12 @@ pub enum Route {
 
         #[route("/portal/documents")]
         ClientDocuments {},
+
+        #[route("/portal/applications")]
+        ClientApplications {},
+
+        #[route("/portal/visa")]
+        ClientVisa {},
 
         #[route("/portal/profile")]
         ClientProfile {},
@@ -156,6 +170,33 @@ pub enum Route {
 
         #[route("/lead-management/recently-assigned")]
         LeadManagementRecentlyAssigned {},
+
+        #[route("/lead-management/co-assignment-count")]
+        LeadManagementCoAssignmentCount {},
+
+        #[route("/lead-management/co-engagement-count")]
+        LeadManagementCoEngagementCount {},
+
+        #[route("/lead-management/top-50")]
+        LeadManagementTop50 {},
+
+        #[route("/lead-management/my-top-50")]
+        LeadManagementMyTop50 {},
+
+        #[route("/lead-management/recent-engagement")]
+        LeadManagementRecentEngagement {},
+
+        #[route("/lead-management/my-recent-engagement")]
+        LeadManagementMyRecentEngagement {},
+
+        #[route("/lead-management/unassigned")]
+        LeadManagementUnassigned {},
+
+        #[route("/lead-management/my-assigned")]
+        LeadManagementMyAssigned {},
+
+        #[route("/lead-management/reassignment")]
+        LeadManagementReassignment {},
 
         #[route("/marketing/leads")]
         MarketingLeads {},

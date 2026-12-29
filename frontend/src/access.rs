@@ -123,7 +123,16 @@ impl Access {
             | Route::Security {} => true,
             Route::LeadManagementLeads {}
             | Route::LeadManagementRecentlyEncoded {}
-            | Route::LeadManagementRecentlyAssigned {} => self.marketing || self.sales,
+            | Route::LeadManagementRecentlyAssigned {}
+            | Route::LeadManagementCoAssignmentCount {}
+            | Route::LeadManagementCoEngagementCount {}
+            | Route::LeadManagementTop50 {}
+            | Route::LeadManagementMyTop50 {}
+            | Route::LeadManagementRecentEngagement {}
+            | Route::LeadManagementMyRecentEngagement {}
+            | Route::LeadManagementUnassigned {}
+            | Route::LeadManagementReassignment {} => self.marketing || self.sales,
+            Route::LeadManagementMyAssigned {} => self.sales,
             Route::MarketingDashboard {}
             | Route::MarketingLeads {}
             | Route::MarketingLead { .. }

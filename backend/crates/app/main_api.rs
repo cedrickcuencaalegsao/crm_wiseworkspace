@@ -65,14 +65,31 @@ async fn main() {
     let live = api::sse::LiveHub::start(redis_client);
 
     let login = auth::StaffLogin::new(db.clone(), cfg.auth.jwt_secret.clone(), redis.clone());
+    let portal = auth::PortalAuth::new(db.clone(), cfg.auth.jwt_secret.clone());
+
+    let stripe = cfg
+        .stripe
+        .as_ref()
+        .map(|s| api::StripeSettings {
+            secret_key: s.secret_key.clone(),
+            publishable_key: s.publishable_key.clone(),
+            webhook_secret: s.webhook_secret.clone(),
+            success_url: s.success_url.clone(),
+            cancel_url: s.cancel_url.clone(),
+        })
+        .unwrap_or_default();
 
     let state = Arc::new(api::ApiState {
         app_name: cfg.app.name.clone(),
         instance: env::var("INSTANCE_NAME").unwrap_or_else(|_| "local".into()),
+        public_base_url: cfg.app.public_base_url.clone(),
+        upload_dir: cfg.upload_dir(),
+        stripe,
         db,
         redis,
         live,
         login,
+        portal,
     });
 
     let app = api::middleware::guard(api::rest::router().layer(

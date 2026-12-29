@@ -11,7 +11,7 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::hyperlink::Hyperlink;
 use crate::components::icons::{self, Icon};
 use crate::components::owly::use_owly;
-use crate::hooks::use_auth::{use_auth, AuthStatus};
+use crate::hooks::use_auth::{take_portal_redirect, use_auth, AuthStatus};
 use crate::routes::Route;
 
 const OTP_LEN: usize = 6;
@@ -92,30 +92,6 @@ fn clear_reset_session() {
     }
 }
 
-/// Open the client portal when the email is not a workspace account.
-///
-/// `Ok` means the caller should go to `/portal`. Client login has no API yet,
-/// so a workspace 401 stays on the form as invalid credentials.
-async fn enter_client_portal(email: &str, password: &str) -> Result<(), String> {
-    if MOCK_AUTH_BACKEND {
-        let _ = (email, password);
-        return Err("Email or password is incorrect.".to_owned());
-    }
-
-    let response = reqwest::Client::new()
-        .post(api_url("/api/auth/client/login"))
-        .json(&json!({ "email": email, "password": password }))
-        .send()
-        .await;
-
-    match response {
-        Ok(body) if body.status().is_success() => Ok(()),
-        Ok(body) if body.status().as_u16() == 401 => Err("Invalid email or password.".to_owned()),
-        Ok(body) => Err(format!("Login failed ({}).", body.status())),
-        Err(_) => Err("Can't reach the server. Please try again.".to_owned()),
-    }
-}
-
 /// What Owly says after a request-access form goes through.
 fn request_sent_message(name: &str, email: &str) -> String {
     format!("Thanks, {name}! An administrator will review your request and email {email} once it's approved.")
@@ -175,14 +151,14 @@ pub fn AuthUI() -> Element {
                     nav.replace(session.home());
                 }
                 Err(err) if err.is_invalid_credentials() => {
-                    match enter_client_portal(&client_email, &client_password).await {
-                        Ok(()) => {
-                            auth.sign_in_client(client_email);
+                    match auth.sign_in_client(client_email, client_password).await {
+                        Ok(_) => {
                             loading.set(false);
-                            nav.replace(Route::ClientHome {});
+                            let dest = take_portal_redirect().unwrap_or(Route::ClientProfile {});
+                            nav.replace(dest);
                         }
-                        Err(message) => {
-                            owly.error(message);
+                        Err(client_err) => {
+                            owly.error(client_err.message());
                             loading.set(false);
                         }
                     }
@@ -314,14 +290,14 @@ pub fn AdminAuth() -> Element {
                     nav.replace(session.home());
                 }
                 Err(err) if err.is_invalid_credentials() => {
-                    match enter_client_portal(&client_email, &client_password).await {
-                        Ok(()) => {
-                            auth.sign_in_client(client_email);
+                    match auth.sign_in_client(client_email, client_password).await {
+                        Ok(_) => {
                             loading.set(false);
-                            nav.replace(Route::ClientHome {});
+                            let dest = take_portal_redirect().unwrap_or(Route::ClientProfile {});
+                            nav.replace(dest);
                         }
-                        Err(message) => {
-                            owly.error(message);
+                        Err(client_err) => {
+                            owly.error(client_err.message());
                             loading.set(false);
                         }
                     }
@@ -438,14 +414,14 @@ pub fn ClientAuth() -> Element {
                     nav.replace(session.home());
                 }
                 Err(err) if err.is_invalid_credentials() => {
-                    match enter_client_portal(&client_email, &client_password).await {
-                        Ok(()) => {
-                            auth.sign_in_client(client_email);
+                    match auth.sign_in_client(client_email, client_password).await {
+                        Ok(_) => {
                             loading.set(false);
-                            nav.replace(Route::ClientHome {});
+                            let dest = take_portal_redirect().unwrap_or(Route::ClientProfile {});
+                            nav.replace(dest);
                         }
-                        Err(message) => {
-                            owly.error(message);
+                        Err(client_err) => {
+                            owly.error(client_err.message());
                             loading.set(false);
                         }
                     }
@@ -1228,6 +1204,235 @@ pub fn ResetPassword(token: String) -> Element {
 
         div { class: "auth-link-row",
             Hyperlink { to: Route::AuthUI {}, "Back to login" }
+        }
+    }
+}
+
+/// Maps a `next` query value to a portal route. Only portal paths are accepted,
+/// so the setup link can never redirect somewhere outside the client portal.
+fn portal_next_route(next: Option<&str>) -> Option<Route> {
+    let raw = next?.trim();
+    let decoded = raw.replace("%2F", "/").replace("%2f", "/");
+    let path = decoded
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
+    if !path.starts_with("/portal") {
+        return None;
+    }
+    match path {
+        "/portal" => Some(Route::ClientHome {}),
+        "/portal/profile" => Some(Route::ClientProfile {}),
+        "/portal/updates" => Some(Route::ClientUpdates {}),
+        "/portal/proposals" => Some(Route::ClientProposals {}),
+        "/portal/contracts" => Some(Route::ClientContracts {}),
+        "/portal/payments" => Some(Route::ClientPayments {}),
+        "/portal/documents" => Some(Route::ClientDocuments {}),
+        "/portal/applications" => Some(Route::ClientApplications {}),
+        "/portal/visa" => Some(Route::ClientVisa {}),
+        "/portal/messages" => Some(Route::ClientMessages {}),
+        "/portal/reminders" => Some(Route::ClientReminders {}),
+        _ => path
+            .strip_prefix("/portal/proposals/")
+            .filter(|id: &&str| !id.is_empty() && !id.contains('/'))
+            .map(|id: &str| Route::ClientProposal { id: id.to_owned() })
+            .or_else(|| {
+                path.strip_prefix("/portal/contracts/")
+                    .filter(|id: &&str| !id.is_empty() && !id.contains('/'))
+                    .map(|id: &str| Route::ClientContract { id: id.to_owned() })
+            }),
+    }
+}
+
+#[component]
+pub fn ClientSetPassword(token: String, next: Option<String>) -> Element {
+    let nav = navigator();
+    let auth = use_auth();
+    let owly = use_owly();
+
+    let mut preview = use_signal(|| None::<crate::portal_api::PortalInvitePreview>);
+    let mut checking = use_signal(|| true);
+    let mut invite_error = use_signal(|| None::<String>);
+
+    let mut password = use_signal(String::new);
+    let mut confirm = use_signal(String::new);
+    let mut show_password = use_signal(|| false);
+    let mut submitting = use_signal(|| false);
+
+    let token_for_check = token.clone();
+    use_effect(move || {
+        let tok = token_for_check.trim().to_owned();
+        if tok.is_empty() {
+            invite_error.set(Some(
+                "This setup link is missing its token. Please open the full link from your welcome email."
+                    .to_owned(),
+            ));
+            checking.set(false);
+            return;
+        }
+        checking.set(true);
+        invite_error.set(None);
+        spawn(async move {
+            match crate::portal_api::preview_portal_invite(&tok).await {
+                Ok(info) => {
+                    preview.set(Some(info));
+                    checking.set(false);
+                }
+                Err(msg) => {
+                    invite_error.set(Some(msg));
+                    checking.set(false);
+                }
+            }
+        });
+    });
+
+    let pw = password();
+    let has_len = pw.chars().count() >= MIN_PASSWORD_LEN;
+    let has_letter = pw.chars().any(|c: char| c.is_alphabetic());
+    let has_number = pw.chars().any(|c: char| c.is_ascii_digit());
+    let matches = !pw.is_empty() && pw == confirm();
+
+    let token_for_submit = token.clone();
+    let next_for_submit = next.clone();
+    let on_submit = move |evt: FormEvent| {
+        evt.prevent_default();
+        if submitting() {
+            return;
+        }
+        let password_val = password();
+        if password_val.is_empty() || confirm().is_empty() {
+            owly.error("Please enter and confirm your password.");
+            return;
+        }
+        if !(has_len && has_letter && has_number) {
+            owly.error("Your password doesn't meet all the rules yet.");
+            return;
+        }
+        if password_val != confirm() {
+            owly.error("The passwords don't match.");
+            return;
+        }
+
+        owly.clear();
+        submitting.set(true);
+        let tok = token_for_submit.clone();
+
+        let next_dest = next_for_submit.clone();
+        spawn(async move {
+            match crate::portal_api::set_portal_password(&tok, &password_val).await {
+                Ok(session) => {
+                    auth.apply_client_session(session);
+                    submitting.set(false);
+                    let dest = portal_next_route(next_dest.as_deref())
+                        .or_else(take_portal_redirect)
+                        .unwrap_or(Route::ClientProfile {});
+                    nav.replace(dest);
+                }
+                Err(msg) => {
+                    owly.error(msg);
+                    submitting.set(false);
+                }
+            }
+        });
+    };
+
+    if checking() {
+        return rsx! {
+            h1 { "Setting up your portal" }
+            p { class: "auth-subtitle", "Checking your setup link..." }
+        };
+    }
+
+    if let Some(err) = invite_error() {
+        return rsx! {
+            h1 { "Setup link unavailable" }
+            p { class: "auth-subtitle", "{err}" }
+            div { class: "auth-link-row",
+                Hyperlink { to: Route::ClientAuth {}, "Go to client sign-in" }
+            }
+        };
+    }
+
+    let info = preview();
+    let greeting = info
+        .as_ref()
+        .map(|i| i.first_name.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "there".to_owned());
+    let account_email = info.as_ref().map(|i| i.email.clone()).unwrap_or_default();
+    let client_no = info
+        .as_ref()
+        .map(|i| i.client_no.clone())
+        .unwrap_or_default();
+
+    rsx! {
+        h1 { "Set your portal password" }
+        p { class: "auth-subtitle",
+            "Welcome, {greeting}! Choose a password for {account_email} ({client_no}) to open your profile."
+        }
+
+        form { novalidate: true, onsubmit: on_submit,
+            div { class: "auth-field",
+                label { r#for: "portal-new-password", "New password" }
+                div { class: "password-field",
+                    input {
+                        id: "portal-new-password",
+                        r#type: if show_password() { "text" } else { "password" },
+                        autocomplete: "new-password",
+                        placeholder: "Choose a strong password",
+                        value: "{password}",
+                        disabled: submitting(),
+                        oninput: move |e: FormEvent| password.set(e.value()),
+                    }
+                    button {
+                        r#type: "button",
+                        class: "toggle-password",
+                        "aria-label": if show_password() { "Hide password" } else { "Show password" },
+                        onclick: move |_: MouseEvent| show_password.set(!show_password()),
+                        Icon {
+                            svg: if show_password() { icons::EYE_OFF } else { icons::EYE },
+                            size: 18,
+                        }
+                    }
+                }
+            }
+
+            div { class: "auth-field",
+                label { r#for: "portal-confirm-password", "Confirm password" }
+                div { class: "password-field",
+                    input {
+                        id: "portal-confirm-password",
+                        r#type: if show_password() { "text" } else { "password" },
+                        autocomplete: "new-password",
+                        placeholder: "Type it again",
+                        value: "{confirm}",
+                        disabled: submitting(),
+                        oninput: move |e: FormEvent| confirm.set(e.value()),
+                    }
+                }
+            }
+
+            ul { class: "pw-rules", "aria-live": "polite",
+                li { class: if has_len { "pw-rule ok" } else { "pw-rule" },
+                    "At least {MIN_PASSWORD_LEN} characters"
+                }
+                li { class: if has_letter { "pw-rule ok" } else { "pw-rule" }, "Contains a letter" }
+                li { class: if has_number { "pw-rule ok" } else { "pw-rule" }, "Contains a number" }
+                li { class: if matches { "pw-rule ok" } else { "pw-rule" }, "Both passwords match" }
+            }
+
+            PrimaryButton { kind: "submit", disabled: submitting(), class: "auth-action",
+                if submitting() {
+                    "Activating..."
+                } else {
+                    "Set password & open profile"
+                }
+            }
+        }
+
+        div { class: "auth-link-row",
+            Hyperlink { to: Route::ClientAuth {}, "Already set your password? Sign in" }
         }
     }
 }

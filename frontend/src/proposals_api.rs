@@ -20,6 +20,12 @@ pub struct ProposalComment {
     pub author: String,
     pub body: String,
     pub at: String,
+    /// True when the client asked for a revision with this comment.
+    #[serde(default)]
+    pub is_revision_request: bool,
+    /// Proposal section the client asked to revise (title, service, pricing, summary, items, milestones).
+    #[serde(default)]
+    pub section: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -42,14 +48,100 @@ pub struct ProposalRecord {
     pub approvals_needed: u8,
     pub approvals_done: u8,
     pub confirmed: bool,
+    /// Set only on the approval response: "queued", "skipped_no_email", or none.
+    #[serde(default)]
+    pub approval_email_status: Option<String>,
+    /// Lead this proposal belongs to. None when the proposal is not linked to a lead.
+    #[serde(default)]
+    pub lead: Option<ProposalLead>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[allow(dead_code)]
-pub struct ClientOption {
+/// A note (lead comment) or engagement logged on the lead linked to a proposal.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ProposalLeadNote {
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub at: String,
+}
+
+/// Lead data returned with a proposal, shown as part of the proposal content.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ProposalLead {
+    #[serde(default)]
     pub id: String,
+    #[serde(default)]
+    pub lead_no: String,
+    #[serde(default)]
+    pub first_name: String,
+    #[serde(default)]
+    pub middle_name: String,
+    #[serde(default)]
+    pub last_name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub date_of_birth: String,
+    #[serde(default)]
+    pub nationality: String,
+    #[serde(default)]
+    pub residence: String,
+    #[serde(default)]
+    pub home_address: String,
+    #[serde(default)]
+    pub preferred_language: String,
+    #[serde(default)]
+    pub timezone: String,
+    #[serde(default)]
+    pub facebook: String,
+    #[serde(default)]
+    pub instagram: String,
+    #[serde(default)]
+    pub tiktok: String,
+    #[serde(default)]
+    pub linkedin: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub interest: String,
+    #[serde(default)]
+    pub inquiry_type: String,
+    #[serde(default)]
+    pub inquiry_other: String,
+    #[serde(default)]
+    pub destination: String,
+    #[serde(default)]
+    pub stage: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub is_fsw: bool,
+    #[serde(default)]
+    pub score: i32,
+    #[serde(default)]
+    pub assignee_name: String,
+    #[serde(default)]
+    pub created_by_name: String,
+    #[serde(default)]
     pub client_no: String,
-    pub name: String,
+    #[serde(default)]
+    pub partner_name: String,
+    #[serde(default)]
+    pub partner_kind: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub notes: Vec<ProposalLeadNote>,
+    #[serde(default)]
+    pub engagements: Vec<ProposalLeadNote>,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +159,34 @@ pub async fn list_proposals(token: &str) -> Result<Vec<ProposalRecord>, ApiFailu
     read_json(reqwest::Method::GET, token, "/api/proposals", None).await
 }
 
+/// Lists proposals filtered by the backend. The search is case-insensitive and
+/// partial, and matches the proposal number, title, client, template, and status.
+/// An empty search returns every proposal the caller can see.
+pub async fn search_proposals(
+    token: &str,
+    search: &str,
+) -> Result<Vec<ProposalRecord>, ApiFailure> {
+    let search = search.trim();
+    if search.is_empty() {
+        return list_proposals(token).await;
+    }
+    let path = format!("/api/proposals?search={}", encode_query_piece(search));
+    read_json(reqwest::Method::GET, token, &path, None).await
+}
+
+fn encode_query_piece(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 pub async fn get_proposal(token: &str, id: &str) -> Result<ProposalRecord, ApiFailure> {
     read_json(
         reqwest::Method::GET,
@@ -75,13 +195,6 @@ pub async fn get_proposal(token: &str, id: &str) -> Result<ProposalRecord, ApiFa
         None,
     )
     .await
-}
-
-pub async fn create_proposal(
-    token: &str,
-    body: serde_json::Value,
-) -> Result<ProposalRecord, ApiFailure> {
-    read_json(reqwest::Method::POST, token, "/api/proposals", Some(body)).await
 }
 
 pub async fn patch_proposal(
@@ -96,10 +209,6 @@ pub async fn patch_proposal(
         Some(body),
     )
     .await
-}
-
-pub async fn list_clients(token: &str) -> Result<Vec<ClientOption>, ApiFailure> {
-    read_json(reqwest::Method::GET, token, "/api/clients", None).await
 }
 
 async fn read_json<T: serde::de::DeserializeOwned>(

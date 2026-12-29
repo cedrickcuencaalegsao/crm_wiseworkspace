@@ -16,14 +16,15 @@ TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
 .DEFAULT_GOAL := help
-.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
+.PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra worker-restart docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
 
 help:
-	@echo "make init                - server setup: link config.toml, generate passwords, initialize and run infra/deploy.sh"
+	@echo "make init                - server setup: link config.toml, generate AppKey and passwords, initialize and run infra/deploy.sh"
 	@echo "make deploy              - safe deploy via infra/deploy.sh (keeps nginx up with 503 maintenance page)"
-	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web) --no-cache; run make init first"
-	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web); run make init first"
-	@echo "make docker-rebuild-infra - apply nginx/compose changes (recreates nginx, no app build)"
+	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web, worker) --no-cache; run make init first"
+	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web, worker); run make init first"
+	@echo "make docker-rebuild-infra - apply nginx/compose changes (recreates nginx, repairs stale config mounts, no app build)"
+	@echo "make worker-restart      - recreate only the mail worker after editing [mail] in config.toml (zero downtime)"
 	@echo "make run                 - raw rebuild changed images and start, with tunnel (bypasses maintenance deploy)"
 	@echo "make down                - stop and remove the containers (tunnel included)"
 	@echo "make logs                - follow logs from all services"
@@ -33,7 +34,9 @@ help:
 	@echo "make docker-migrate      - apply SQL migrations to the Docker (make run) database"
 	@echo "make docker-migrate-refresh - drop the Docker database schema and re-apply all migrations (DESTRUCTIVE)"
 	@echo "make docker-seed         - migrate, then wipe and reload dev data in the Docker database"
+	@echo "make seed-admin          - server: migrate and create one admin account, without demo data (keeps existing data)"
 	@echo "make check-config        - create/repair config.toml, fill missing secrets, check required values"
+	@echo "make check-app-key       - read-only check that [app] AppKey is set (never prints it)"
 	@echo "make docker-clean        - stop containers and delete the CRM images (keeps DB data)"
 	@echo "make docker-clean-all    - same, plus delete DB/Redis/tunnel volumes (DESTRUCTIVE)"
 	@echo "make clean               - delete the Rust target/ folder"
@@ -55,8 +58,8 @@ SERVER_CONFIG := $(if $(CONFIG_FILE),$(CONFIG_FILE),$(HOME)/crm/config.toml)
 
 # Server setup (safe to re-run):
 # 1. create $(SERVER_CONFIG) (moves an existing repo config.toml there, so DB passwords keep matching)
-# 2. replace the repo config.toml with a symlink to it   3. CRLF -> LF, generate missing secrets, check
-# 4. initialize deploy directories/permissions and run safe deployment via infra/deploy.sh
+# 2. replace the repo config.toml with a symlink to it   3. generate [app] AppKey if missing, empty, or CHANGE_ME   4. CRLF -> LF, generate missing secrets, check
+# 5. initialize deploy directories/permissions and run safe deployment via infra/deploy.sh
 init:
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed. Install Docker first."; exit 1; }
 	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start Docker and re-run 'make init'."; exit 1; }
@@ -77,6 +80,7 @@ init:
 	ln -sfn "$$cfg" config.toml; \
 	chmod 600 "$$cfg"; \
 	echo "config.toml -> $$cfg"
+	@/bin/sh infra/scripts/init-app-key.sh config.toml
 	@$(MAKE) --no-print-directory check-config
 	@mkdir -p infra/nginx/maintenance infra/logs
 	@chmod +x infra/deploy.sh
@@ -84,12 +88,23 @@ init:
 	@$(COMPOSE) up -d --no-build nginx
 	@$(MAKE) --no-print-directory deploy
 
+# Read-only AppKey check. Never creates or changes the config and never prints the key.
+define require_app_key
+/bin/sh infra/scripts/check-app-key.sh "$(1)"
+endef
+
+.PHONY: check-app-key
+check-app-key:
+	@$(call require_app_key,config.toml)
+
+
 # 1. create config.toml if missing   2. CRLF -> LF   3. fill empty / CHANGE_ME secrets with random values
 # Safe to re-run: values that are already set are never touched.
 config-init:
 	@if [ ! -f config.toml ]; then \
 	    cp config.example.toml config.toml && echo "Created config.toml from config.example.toml"; \
 	fi
+	@$(call require_app_key,config.toml)
 	@if grep -q "$$(printf '\r')" config.toml; then \
 	    tr -d '\r' < config.toml > config.toml.tmp && cat config.toml.tmp > config.toml && rm -f config.toml.tmp; \
 	    echo "Fixed config.toml: converted Windows (CRLF) line endings to LF"; \
@@ -159,21 +174,33 @@ deploy: check-config
 	@echo "Running at http://localhost:8080"
 	@$(MAKE) --no-print-directory tunnel-url
 
-docker-rebuild:
+docker-rebuild: check-config
 	@APP_ONLY=1 NO_CACHE=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
 	@echo "Running at http://localhost:8080"
 
-docker-rebuild-app:
+docker-rebuild-app: check-config
 	@APP_ONLY=1 CONFIG_FILE="$$(readlink -f "$(CURDIR)/config.toml")" ./infra/deploy.sh
 	@echo "Running at http://localhost:8080"
 
 # Apply infra changes (nginx.conf, compose) without rebuilding the app images.
+# Also recreates postgres/redis if their /run/secrets/app_config mount went stale (e.g. after Vim replaced config.toml).
 docker-rebuild-infra: check-config
 	@echo "[infra] testing the Nginx config"
 	$(COMPOSE) run --rm --no-deps nginx nginx -t
+	@for svc in postgres redis; do \
+	    cid="$$($(COMPOSE) ps -q $$svc 2>/dev/null || true)"; \
+	    if [ -n "$$cid" ] && ! $(COMPOSE) exec -T $$svc test -s /run/secrets/app_config 2>/dev/null; then \
+	        echo "[infra] $$svc lost its config.toml mount; recreating $$svc..."; \
+	        $(COMPOSE) up -d --wait --no-deps --force-recreate $$svc; \
+	    fi; \
+	done
 	$(COMPOSE) up -d --wait postgres redis
 	$(COMPOSE) up -d --wait --no-deps --force-recreate nginx
 	@curl -fsS http://127.0.0.1:8080/nginx-health >/dev/null && echo "[infra] HTTP OK:  http://localhost:8080"
+
+# Reload [mail] config.toml changes with zero downtime for users.
+worker-restart: check-config
+	$(COMPOSE) up -d --no-deps --force-recreate worker
 
 run: check-config
 	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \
@@ -198,7 +225,7 @@ docker-migrate-refresh: check-config
 	@echo "[db] docker-migrate-refresh: building the api image and starting postgres"
 	$(COMPOSE) build api1
 	$(COMPOSE) up -d --wait postgres redis
-	-$(COMPOSE) stop api1 api2
+	-$(COMPOSE) stop api1 api2 worker
 	@echo "[db] docker-migrate-refresh: dropping and recreating schema public"
 	$(COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
 	@echo "[db] docker-migrate-refresh: schema public recreated, re-applying all migrations"
@@ -211,6 +238,13 @@ docker-seed: docker-migrate
 	$(call db_confirm,config.toml,docker-seed will TRUNCATE all CRM tables in the Docker database and reload dev data)
 	@echo "[db] docker-seed: truncating and reseeding the Docker database"
 	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed --yes
+
+# Server seed: creates one administrator only. Safe to rerun; never deletes or resets existing data.
+# Optional initial password: export ADMIN_SEED_PASSWORD before running make seed-admin.
+.PHONY: seed-admin
+seed-admin: docker-migrate
+	@echo "[db] seed-admin: creating one administrator in the Docker database if none exists"
+	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=0 $(if $(filter undefined,$(origin ADMIN_SEED_PASSWORD)),,-e ADMIN_SEED_PASSWORD )api1 seed --admin-only
 
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)
@@ -289,6 +323,7 @@ seed: migrate
 
 local-config: check-config
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")
+	@$(call require_app_key,config.local.toml)
 
 local-infra: local-config
 	$(LOCAL_COMPOSE) up -d --wait postgres redis

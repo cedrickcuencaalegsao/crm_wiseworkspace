@@ -7,7 +7,7 @@ use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::{provide_shell_search, Topbar};
-use crate::hooks::use_auth::{use_auth, AuthStatus};
+use crate::hooks::use_auth::{remember_portal_redirect, use_auth, AuthStatus};
 use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::routes::Route;
 use crate::views::portal::{use_portal_locale_provider, PortalChrome};
@@ -26,6 +26,7 @@ fn owly_greeting(route: &Route) -> &'static str {
         Route::ForgetPassword {} => "No worries, it happens! I'll help you get back in.",
         Route::ConfirmOTP { .. } => "I just sent a code to your inbox. Go check it!",
         Route::ResetPassword { .. } => "Almost there! Pick a strong new password.",
+        Route::ClientSetPassword { .. } => "Welcome! Choose a password to open your client portal.",
         _ => "Hi there!",
     }
 }
@@ -142,14 +143,25 @@ pub fn PortalLayout() -> Element {
         if let Some(session) = auth.session() {
             if session.is_workspace() {
                 nav.replace(session.home());
+                return;
             }
+        }
+        if auth.client().is_none() {
+            if let Some(path) = web_sys::window().and_then(|w| w.location().pathname().ok()) {
+                remember_portal_redirect(&path);
+            }
+            nav.replace(Route::ClientAuth {});
         }
     });
 
+    if auth.client().is_none() {
+        return rsx! {};
+    }
+
     rsx! {
-        div { class: "portal-layout",
-            header { class: "portal-bar", PortalChrome {} }
-            main { class: "portal-main", Outlet::<Route> {} }
+        div { class: "portal-layout portal-shell",
+            PortalChrome {}
+            main { class: "portal-main", id: "portal-main", Outlet::<Route> {} }
         }
     }
 }
@@ -206,6 +218,11 @@ static RAIL: &[RailItem] = &[
         label: "Leads",
         icon: icons::USERS,
         route: Some(Route::SalesLeads {}),
+    },
+    RailItem {
+        label: "Calendar",
+        icon: icons::CALENDAR,
+        route: Some(Route::Calendar {}),
     },
     RailItem {
         label: "HRIS",
@@ -346,80 +363,144 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
         ));
     }
     if access.marketing || access.sales {
-        menu.push(lead_management_group());
+        menu.push(lead_management_group(false));
     }
-    menu.extend([
-        leaf(
-            "notifications",
-            "Notifications",
-            Some(icons::BELL),
-            Route::Notifications {},
-        ),
-        leaf("tasks", "Tasks", Some(icons::BADGE_CHECK), Route::Tasks {}),
-        leaf(
-            "calendar",
-            "Calendar",
-            Some(icons::CALENDAR),
-            Route::Calendar {},
-        ),
-        leaf(
-            "chats",
-            "Chats",
-            Some(icons::MESSAGE_SQUARE),
-            Route::Chats {},
-        ),
-        leaf(
-            "security",
-            "Security",
-            Some(icons::SETTINGS),
-            Route::Security {},
-        ),
-    ]);
+    let calendar = leaf(
+        "calendar",
+        "Calendar",
+        Some(icons::CALENDAR),
+        Route::Calendar {},
+    );
+    let notifications = leaf(
+        "notifications",
+        "Notifications",
+        Some(icons::BELL),
+        Route::Notifications {},
+    );
+    let tasks = leaf("tasks", "Tasks", Some(icons::BADGE_CHECK), Route::Tasks {});
 
+    if access.admin {
+        // Admin sidebar: Lead management, then the department groups and Admin.
+        // Calendar is in the far-left rail. Chats and Security are not shown.
+        menu.extend(department_groups(access));
+        menu.push(notifications);
+        menu.push(tasks);
+    } else {
+        menu.extend([
+            notifications,
+            tasks,
+            calendar,
+            leaf(
+                "chats",
+                "Chats",
+                Some(icons::MESSAGE_SQUARE),
+                Route::Chats {},
+            ),
+            leaf(
+                "security",
+                "Security",
+                Some(icons::SETTINGS),
+                Route::Security {},
+            ),
+        ]);
+        menu.extend(department_groups(access));
+    }
+    menu
+}
+
+/// Department groups (Marketing, Sales, Finance, Documentation) and the Admin group
+/// for the main sidebar.
+fn department_groups(access: &Access) -> Vec<NavItem> {
+    let mut groups = Vec::new();
     if access.marketing {
-        menu.push(super::marketing::main_group());
+        groups.push(super::marketing::main_group());
     }
     if access.sales {
-        menu.push(super::sales::main_group(access));
+        groups.push(super::sales::main_group(access));
     }
     if access.finance {
-        menu.push(super::finance::main_group());
+        groups.push(super::finance::main_group());
     }
     if access.documentation {
-        menu.push(super::documentation::main_group());
+        groups.push(super::documentation::main_group());
     }
     if access.admin {
-        menu.push(group(
+        groups.push(group(
             "admin",
             "Admin",
             icons::SETTINGS,
             false,
             vec![
-                leaf("admin-home", "Home", None, Route::AdminHome {}),
+                leaf(
+                    "admin-home",
+                    "Home",
+                    Some(icons::LAYOUT_DASHBOARD),
+                    Route::AdminHome {},
+                ),
                 leaf(
                     "admin-master",
                     "Masterlists",
-                    None,
+                    Some(icons::SHEET),
                     Route::AdminMasterlists {},
                 ),
-                leaf("admin-users", "Users", None, Route::AdminUsers {}),
-                leaf("admin-packages", "Packages", None, Route::AdminPackages {}),
-                leaf("admin-records", "Records", None, Route::AdminRecords {}),
-                leaf("admin-audit", "Audit", None, Route::AdminAudit {}),
-                leaf("admin-archive", "Archive", None, Route::AdminArchive {}),
-                leaf("admin-backups", "Backups", None, Route::AdminBackups {}),
-                leaf("admin-errors", "Errors", None, Route::AdminErrors {}),
+                leaf(
+                    "admin-users",
+                    "Users",
+                    Some(icons::USERS),
+                    Route::AdminUsers {},
+                ),
+                leaf(
+                    "admin-packages",
+                    "Packages",
+                    Some(icons::BRIEFCASE),
+                    Route::AdminPackages {},
+                ),
+                leaf(
+                    "admin-records",
+                    "Records",
+                    Some(icons::FOLDER),
+                    Route::AdminRecords {},
+                ),
+                leaf(
+                    "admin-audit",
+                    "Audit",
+                    Some(icons::HISTORY),
+                    Route::AdminAudit {},
+                ),
+                leaf(
+                    "admin-archive",
+                    "Archive",
+                    Some(icons::INBOX),
+                    Route::AdminArchive {},
+                ),
+                leaf(
+                    "admin-backups",
+                    "Backups",
+                    Some(icons::REFRESH_CW),
+                    Route::AdminBackups {},
+                ),
+                leaf(
+                    "admin-errors",
+                    "Errors",
+                    Some(icons::CIRCLE_ALERT),
+                    Route::AdminErrors {},
+                ),
                 leaf(
                     "admin-workflows",
                     "Workflows",
-                    None,
+                    Some(icons::SLIDERS_HORIZONTAL),
                     Route::AdminWorkflows {},
                 ),
-                leaf("admin-api", "API", None, Route::AdminApi {}),
+                leaf(
+                    "admin-api",
+                    "API",
+                    Some(icons::SETTINGS),
+                    Route::AdminApi {},
+                ),
             ],
         ));
     }
-    menu
+    groups
 }
 
 /// A staff department shell. Admin overview and admin pages are not one of these.
@@ -498,6 +579,15 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
             | Route::LeadManagementLeads {}
             | Route::LeadManagementRecentlyEncoded {}
             | Route::LeadManagementRecentlyAssigned {}
+            | Route::LeadManagementCoAssignmentCount {}
+            | Route::LeadManagementCoEngagementCount {}
+            | Route::LeadManagementTop50 {}
+            | Route::LeadManagementMyTop50 {}
+            | Route::LeadManagementRecentEngagement {}
+            | Route::LeadManagementMyRecentEngagement {}
+            | Route::LeadManagementUnassigned {}
+            | Route::LeadManagementMyAssigned {}
+            | Route::LeadManagementReassignment {}
     );
     if shared && access.signed_in && !access.admin {
         return department_from_home(access).or_else(|| {
@@ -599,33 +689,90 @@ fn department_switches(current: Department, access: &Access) -> Vec<NavItem> {
     links
 }
 
-/// Lead management submenu: Leads (kanban), Recently encoded, Recently assigned.
-fn lead_management_group() -> NavItem {
+/// Lead management submenu. "My Assigned Leads" is only included in the Sales department shell.
+fn lead_management_group(include_my_assigned: bool) -> NavItem {
+    let mut children = vec![
+        leaf(
+            "lead-mgmt-leads",
+            "Leads",
+            Some(icons::USERS),
+            Route::LeadManagementLeads {},
+        ),
+        leaf(
+            "lead-mgmt-recently-encoded",
+            "Recently encoded",
+            Some(icons::CLOCK),
+            Route::LeadManagementRecentlyEncoded {},
+        ),
+        leaf(
+            "lead-mgmt-recently-assigned",
+            "Recently assigned",
+            Some(icons::USER),
+            Route::LeadManagementRecentlyAssigned {},
+        ),
+        leaf(
+            "lead-mgmt-co-assignment-count",
+            "CO Assignment Count",
+            Some(icons::CHART_COLUMN),
+            Route::LeadManagementCoAssignmentCount {},
+        ),
+        leaf(
+            "lead-mgmt-co-engagement-count",
+            "CO Engagement Count",
+            Some(icons::ACTIVITY),
+            Route::LeadManagementCoEngagementCount {},
+        ),
+        leaf(
+            "lead-mgmt-top-50",
+            "Top-50 Leads",
+            Some(icons::TRENDING_UP),
+            Route::LeadManagementTop50 {},
+        ),
+        leaf(
+            "lead-mgmt-my-top-50",
+            "My Top-50 Leads",
+            Some(icons::BADGE_CHECK),
+            Route::LeadManagementMyTop50 {},
+        ),
+        leaf(
+            "lead-mgmt-recent-engagement",
+            "Recent Engagement",
+            Some(icons::HISTORY),
+            Route::LeadManagementRecentEngagement {},
+        ),
+        leaf(
+            "lead-mgmt-my-recent-engagement",
+            "My Recent Engagement",
+            Some(icons::MESSAGE_SQUARE),
+            Route::LeadManagementMyRecentEngagement {},
+        ),
+        leaf(
+            "lead-mgmt-unassigned",
+            "Unassigned Leads",
+            Some(icons::INBOX),
+            Route::LeadManagementUnassigned {},
+        ),
+    ];
+    if include_my_assigned {
+        children.push(leaf(
+            "lead-mgmt-my-assigned",
+            "My Assigned Leads",
+            Some(icons::BRIEFCASE),
+            Route::LeadManagementMyAssigned {},
+        ));
+    }
+    children.push(leaf(
+        "lead-mgmt-reassignment",
+        "Lead Reassignment",
+        Some(icons::REFRESH_CW),
+        Route::LeadManagementReassignment {},
+    ));
     group(
         "lead-management",
         "Lead management",
         icons::USERS,
         false,
-        vec![
-            leaf(
-                "lead-mgmt-leads",
-                "Leads",
-                None,
-                Route::LeadManagementLeads {},
-            ),
-            leaf(
-                "lead-mgmt-recently-encoded",
-                "Recently encoded",
-                None,
-                Route::LeadManagementRecentlyEncoded {},
-            ),
-            leaf(
-                "lead-mgmt-recently-assigned",
-                "Recently assigned",
-                None,
-                Route::LeadManagementRecentlyAssigned {},
-            ),
-        ],
+        children,
     )
 }
 
@@ -637,16 +784,10 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
         && (access.marketing || access.sales)
     {
         let at = if menu.is_empty() { 0 } else { 1 };
-        menu.insert(at, lead_management_group());
+        menu.insert(at, lead_management_group(department == Department::Sales));
     }
 
-    menu.push(group(
-        "workspace",
-        "Workspace",
-        icons::BELL,
-        true,
-        workspace_links(),
-    ));
+    menu.extend(workspace_links());
     let switches = department_switches(department, access);
     if !switches.is_empty() {
         menu.push(group(
@@ -1061,16 +1202,35 @@ pub fn AuthenticatedLayout() -> Element {
             // ---------- far-left module rail (admin shell only) ----------
             if department.is_none() {
                 nav { class: "shell-rail", "aria-label": "Modules",
-                    for module in RAIL.iter() {
+                    for module in RAIL
+                        .iter()
+                        .filter(|module| access.admin || module.route != Some(Route::Calendar {}))
+                    {
                         {
                             let leads_page = on_sales_leads(&route);
-                            let active = if module.route.is_some() {
+                            let calendar_page = access.admin && route == Route::Calendar {};
+                            let is_calendar = module.route == Some(Route::Calendar {});
+                            let active = if is_calendar {
+                                calendar_page
+                            } else if module.route.is_some() {
                                 leads_page
                             } else {
-                                module.label == "CRM" && !leads_page
+                                module.label == "CRM" && !leads_page && !calendar_page
                             };
                             let class = if active { "rail-btn is-active" } else { "rail-btn" };
-                            if let Some(target) = module.route.clone() {
+                            if is_calendar {
+                                rsx! {
+                                    Link {
+                                        key: "{module.label}",
+                                        to: Route::Calendar {},
+                                        class: "{class}",
+                                        title: "{module.label}",
+                                        aria_label: "{module.label}",
+                                        aria_current: if active { "page" } else { "false" },
+                                        Icon { svg: module.icon, size: 20 }
+                                    }
+                                }
+                            } else if let Some(target) = module.route.clone() {
                                 let accessible = if new_leads > 0 {
                                     format!("Leads, {new_leads} new")
                                 } else {

@@ -5,13 +5,12 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::page_toolbar::PageToolbar;
 use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
 use crate::components::record_detail::RecordDetail;
-use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
+use crate::components::record_table::{badge_class, Cell, FilterBar, RecordTable, TableRow};
 use crate::hooks::use_auth::use_auth;
 use crate::proposals_api::ProposalRecord;
 use crate::routes::Route;
 use crate::state::{
-    format_money, parse_money, use_audit_view, use_workspace, CLIENT_STAGES, CURRENCIES,
-    PROPOSAL_TEMPLATES, TODAY,
+    format_money, parse_money, use_audit_view, use_workspace, CLIENT_STAGES, TODAY,
 };
 
 #[component]
@@ -38,7 +37,7 @@ pub fn SalesClients() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             PageToolbar {
                 title: "Clients".to_owned(),
                 subtitle: "Profiles, stages, documents, proposals, contracts, and endorsement.".to_owned(),
@@ -113,7 +112,7 @@ pub fn SalesClient(id: String) -> Element {
                     client.case_officer.clone()
                 };
                 return rsx! {
-                    section { class: "portal-stack",
+                    section { class: "portal-stack sales-page",
                         button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::SalesClients {}); }, "Back to clients" }
                         h1 { class: "page-title", "{client.name()}" }
                         p { class: "page-sub", "{client.email} · {client.phone}" }
@@ -166,7 +165,7 @@ pub fn SalesClient(id: String) -> Element {
         .collect();
 
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::SalesClients {}); }, "Back to clients" }
             h1 { class: "page-title", "{client.name}" }
             p { class: "page-sub", "{client.email} · {client.phone}" }
@@ -298,20 +297,19 @@ pub fn SalesClient(id: String) -> Element {
 pub fn SalesProposals() -> Element {
     let nav = navigator();
     let auth = use_auth();
-    let mut client_id = use_signal(String::new);
-    let mut title = use_signal(|| "Study program".to_owned());
-    let mut template = use_signal(|| "Study program".to_owned());
-    let mut currency = use_signal(|| "PHP".to_owned());
-    let mut amount = use_signal(|| "80000".to_owned());
-    let mut discount = use_signal(|| "0".to_owned());
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
-    let mut saving = use_signal(|| false);
     let mut loading = use_signal(|| true);
     let mut proposals = use_signal(Vec::<ProposalRecord>::new);
-    let mut client_rows = use_signal(Vec::<crate::proposals_api::ClientOption>::new);
+    // Every proposal the caller can see, kept for the exports, which do not follow the search.
+    let mut all_proposals = use_signal(Vec::<ProposalRecord>::new);
+    // Text in the table search box. The backend filters the proposals with it.
+    let mut search = use_signal(String::new);
+    // Counts search requests so a slow earlier response cannot replace a newer one.
+    let mut search_seq = use_signal(|| 0u64);
 
     let session_token = auth.session().map(|session| session.access_token);
+    let search_token = session_token.clone();
     use_effect(move || {
         let Some(token) = session_token.clone() else {
             loading.set(false);
@@ -322,22 +320,12 @@ pub fn SalesProposals() -> Element {
         spawn(async move {
             loading.set(true);
             let listed = crate::proposals_api::list_proposals(&token).await;
-            let clients = crate::proposals_api::list_clients(&token).await;
             match listed {
-                Ok(rows) => proposals.set(rows),
-                Err(err) => {
-                    tone.set("error");
-                    notice.set(err.message);
-                }
-            }
-            match clients {
                 Ok(rows) => {
-                    if client_id.peek().is_empty() {
-                        if let Some(first) = rows.first() {
-                            client_id.set(first.id.clone());
-                        }
+                    all_proposals.set(rows.clone());
+                    if search_seq() == 0 {
+                        proposals.set(rows);
                     }
-                    client_rows.set(rows);
                 }
                 Err(err) => {
                     tone.set("error");
@@ -348,19 +336,19 @@ pub fn SalesProposals() -> Element {
         });
     });
 
-    let clients: Vec<(String, String)> = client_rows()
-        .iter()
-        .map(|client| (client.id.clone(), client.name.clone()))
-        .collect();
-    let templates: Vec<(String, String)> = PROPOSAL_TEMPLATES
-        .iter()
-        .map(|t| (t.to_string(), t.to_string()))
-        .collect();
-    let currencies: Vec<(String, String)> = CURRENCIES
-        .iter()
-        .map(|c| (c.to_string(), c.to_string()))
-        .collect();
     let loaded = proposals();
+    let export_rows: Vec<Vec<String>> = all_proposals()
+        .iter()
+        .map(|proposal| {
+            vec![
+                proposal.title.clone(),
+                proposal.client_name.clone(),
+                proposal.template.clone(),
+                format_money(proposal.price, &proposal.currency),
+                proposal.status.clone(),
+            ]
+        })
+        .collect();
     let rows: Vec<TableRow> = loaded
         .iter()
         .map(|proposal| TableRow {
@@ -375,84 +363,132 @@ pub fn SalesProposals() -> Element {
         })
         .collect();
 
+    let mut status_filter = use_signal(|| "all".to_owned());
+    let status_tabs: Vec<(String, String)> = {
+        let known = all_proposals();
+        let mut tabs = vec![
+            ("all".to_owned(), "All proposals".to_owned()),
+            ("draft".to_owned(), "Draft".to_owned()),
+            ("pending".to_owned(), "Pending".to_owned()),
+            ("approved".to_owned(), "Approved".to_owned()),
+            ("confirmed".to_owned(), "Confirmed".to_owned()),
+        ];
+        for proposal in known.iter() {
+            let key = proposal.status.trim().to_ascii_lowercase();
+            if !key.is_empty() && !tabs.iter().any(|(known, _)| known == &key) {
+                let mut label = key.clone();
+                if let Some(first) = label.get_mut(0..1) {
+                    first.make_ascii_uppercase();
+                }
+                tabs.push((key, label));
+            }
+        }
+        tabs
+    };
+    let status_count = |key: &str| -> usize {
+        if key == "all" {
+            loaded.len()
+        } else {
+            loaded
+                .iter()
+                .filter(|proposal| proposal.status.trim().eq_ignore_ascii_case(key))
+                .count()
+        }
+    };
+    let active_status = status_filter();
+    let visible_rows: Vec<TableRow> = loaded
+        .iter()
+        .zip(rows.iter())
+        .filter(|(proposal, _)| {
+            active_status == "all" || proposal.status.trim().eq_ignore_ascii_case(&active_status)
+        })
+        .map(|(_, row)| row.clone())
+        .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sp-page",
             PageToolbar {
                 title: "Proposals".to_owned(),
                 subtitle: "Templates, versions, confirmation, and the builder.".to_owned(),
                 export_name: "proposals".to_owned(),
+                show_export_icons: true,
                 export_headers: vec!["Title".into(), "Client".into(), "Template".into(), "Price".into(), "Status".into()],
-                export_rows: rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),
+                export_rows,
             }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            div { class: "card",
-                h3 { class: "card-title", "New proposal" }
-                div { class: "portal-form",
-                    SelectField { label: "Client".to_owned(), value: client_id(), options: clients, on_input: move |v| client_id.set(v) }
-                    TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
-                    SelectField { label: "Template".to_owned(), value: template(), options: templates, on_input: move |v| template.set(v) }
-                    SelectField { label: "Currency".to_owned(), value: currency(), options: currencies, on_input: move |v| currency.set(v) }
-                    TextField { label: "Amount".to_owned(), value: amount(), on_input: move |v| amount.set(v) }
-                    TextField { label: "Discount %".to_owned(), value: discount(), on_input: move |v| discount.set(v) }
-                }
-                PrimaryButton {
-                    disabled: saving(),
-                    onclick: {
-                        let token = auth.session().map(|session| session.access_token);
-                        let nav = nav.clone();
-                        move |_| {
-                        let Some(price) = parse_money(&amount()) else {
-                            tone.set("error");
-                            notice.set("Enter a valid amount.".to_owned());
-                            return;
-                        };
-                        if client_id().trim().is_empty() {
-                            tone.set("error");
-                            notice.set("Choose a client.".to_owned());
-                            return;
-                        }
-                        let Some(token) = token.clone() else {
-                            tone.set("error");
-                            notice.set("Sign in to continue.".to_owned());
-                            return;
-                        };
-                        let discount_pct = discount().trim().parse::<u32>().unwrap_or(0);
-                        let body = serde_json::json!({
-                            "client_id": client_id(),
-                            "title": title(),
-                            "template": template(),
-                            "currency": currency(),
-                            "price": price,
-                            "discount_pct": discount_pct,
-                        });
-                        saving.set(true);
-                        spawn(async move {
-                            match crate::proposals_api::create_proposal(&token, body).await {
-                                Ok(created) => {
-                                    nav.push(Route::SalesProposal { id: created.id });
-                                }
-                                Err(err) => {
-                                    tone.set("error");
-                                    notice.set(err.message);
-                                    saving.set(false);
-                                }
-                            }
-                        });
-                        }
-                    },
-                    "Create proposal"
+            div { class: "sp-stats", role: "group", "aria-label": "Filter proposals by status",
+                for (key, label) in status_tabs.iter() {
+                    button {
+                        key: "{key}",
+                        r#type: "button",
+                        class: if status_filter() == *key { "sp-stat is-active" } else { "sp-stat" },
+                        "aria-pressed": if status_filter() == *key { "true" } else { "false" },
+                        onclick: {
+                            let key = key.clone();
+                            move |_| status_filter.set(key.clone())
+                        },
+                        span { class: "sp-stat-label", "{label}" }
+                        strong { class: "sp-stat-value", "{status_count(key)}" }
+                    }
                 }
             }
-            if loading() && loaded.is_empty() {
-                p { class: "page-sub", "Loading proposals." }
-            } else {
-                RecordTable {
-                    columns: vec!["Title".into(), "Client".into(), "Template".into(), "Price".into(), "Status".into()],
-                    rows,
-                    empty: "No proposals yet.".to_owned(),
-                    on_open: move |id: String| { nav.push(Route::SalesProposal { id }); },
+            section { class: "card sp-card sp-list", "aria-labelledby": "sp-list-title",
+                header { class: "sp-card-head",
+                    div {
+                        h2 { class: "sp-card-title", id: "sp-list-title", "All proposals" }
+                        p { class: "sp-card-sub",
+                            if status_filter() == "all" {
+                                "{visible_rows.len()} proposals. Select a row to open it."
+                            } else {
+                                "{visible_rows.len()} {status_filter()} proposals. Select a row to open it."
+                            }
+                        }
+                    }
+                }
+                if loading() && loaded.is_empty() {
+                    p { class: "sp-empty", role: "status", "Loading proposals…" }
+                } else {
+                    RecordTable {
+                        columns: vec!["Title".into(), "Client".into(), "Template".into(), "Price".into(), "Status".into()],
+                        rows: visible_rows,
+                        empty: if !search().trim().is_empty() {
+                            "No proposals match this search.".to_owned()
+                        } else if status_filter() == "all" {
+                            "No proposals yet.".to_owned()
+                        } else {
+                            "No proposals with this status.".to_owned()
+                        },
+                        server_search: true,
+                        on_search: move |value: String| {
+                            search.set(value.clone());
+                            let seq = search_seq() + 1;
+                            search_seq.set(seq);
+                            let Some(token) = search_token.clone() else {
+                                return;
+                            };
+                            spawn(async move {
+                                let listed =
+                                    crate::proposals_api::search_proposals(&token, &value).await;
+                                if search_seq() != seq {
+                                    return;
+                                }
+                                match listed {
+                                    Ok(found) => {
+                                        if value.trim().is_empty() {
+                                            all_proposals.set(found.clone());
+                                        }
+                                        proposals.set(found);
+                                    }
+                                    Err(err) => {
+                                        tone.set("error");
+                                        notice.set(err.message);
+                                    }
+                                }
+                            });
+                        },
+                        on_open: move |id: String| { nav.push(Route::SalesProposal { id }); },
+                    }
                 }
             }
         }
@@ -507,11 +543,11 @@ pub fn SalesProposal(id: String) -> Element {
     }));
 
     if phase() == "loading" && proposal().is_none() {
-        return rsx! { p { class: "page-sub", "Loading proposal." } };
+        return rsx! { p { class: "sp-empty", role: "status", "Loading proposal…" } };
     }
     let Some(record) = proposal() else {
         return rsx! {
-            section { class: "portal-stack",
+            section { class: "portal-stack sales-page",
                 if !notice().is_empty() {
                     Notice { tone: tone(), text: notice() }
                 }
@@ -519,31 +555,197 @@ pub fn SalesProposal(id: String) -> Element {
             }
         };
     };
-    let record_id = record.id.clone();
+    let items_total: i64 = record.items.iter().map(|item| item.amount).sum();
+    let status_class = badge_class(&record.status);
 
     rsx! {
-        section { class: "portal-stack",
-            button { class: "card-link", r#type: "button", onclick: move |_| { nav.push(Route::SalesProposals {}); }, "Back to proposals" }
-            h1 { class: "page-title", "{record.title}" }
-            p { class: "page-sub",
-                "{record.client_name} · {record.template} · {format_money(record.price, &record.currency)} · approvals {record.approvals_done}/{record.approvals_needed}"
+        section { class: "portal-stack sp-page sp-detail",
+            div { class: "sp-detail-head",
+                SecondaryButton {
+                    onclick: move |_| { nav.push(Route::SalesProposals {}); },
+                    span { "aria-hidden": "true", "‹" }
+                    "Back to proposals"
+                }
+                div { class: "sp-detail-title-row",
+                    div { class: "sp-detail-title",
+                        if !record.proposal_no.trim().is_empty() {
+                            span { class: "sp-eyebrow", "{record.proposal_no}" }
+                        }
+                        h1 { class: "page-title", "{record.title}" }
+                        p { class: "page-sub", "{record.client_name} · {record.template}" }
+                    }
+                    span { class: "{status_class} sp-status", "{record.status}" }
+                }
+                dl { class: "sp-meta",
+                    div { class: "sp-meta-item",
+                        dt { "Price" }
+                        dd { "{format_money(record.price, &record.currency)}" }
+                    }
+                    div { class: "sp-meta-item",
+                        dt { "Discount" }
+                        dd { "{record.discount_pct}%" }
+                    }
+                    div { class: "sp-meta-item",
+                        dt { "Approvals" }
+                        dd { "{record.approvals_done} of {record.approvals_needed}" }
+                    }
+                    div { class: "sp-meta-item",
+                        dt { "Versions" }
+                        dd { "{record.versions.len()}" }
+                    }
+                    div { class: "sp-meta-item",
+                        dt { "Client confirmed" }
+                        dd { if record.confirmed { "Yes" } else { "No" } }
+                    }
+                }
             }
             if !notice().is_empty() {
                 Notice { tone: tone(), text: notice() }
             }
-            RecordDetail { title: "Builder".to_owned(),
-                TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
-                TextField { label: "Discount %".to_owned(), value: discount(), on_input: move |v| discount.set(v) }
-                ul {
-                    for (index, item) in record.items.iter().enumerate() {
-                        li { key: "{index}", "{item.name} · {format_money(item.amount, &record.currency)}" }
+            section { class: "card sp-card sp-lead", "aria-labelledby": "sp-lead-title",
+                header { class: "sp-card-head",
+                    div {
+                        h2 { class: "sp-card-title", id: "sp-lead-title", "Lead details" }
+                        p { class: "sp-card-sub", "Information from the lead this proposal belongs to." }
+                    }
+                    if let Some(lead) = record.lead.as_ref() {
+                        if !lead.lead_no.trim().is_empty() {
+                            span { class: "sp-eyebrow", "{lead.lead_no}" }
+                        }
                     }
                 }
-                div { class: "portal-form",
-                    TextField { label: "Line item".to_owned(), value: item_name(), on_input: move |v| item_name.set(v) }
-                    TextField { label: "Amount".to_owned(), value: item_amount(), on_input: move |v| item_amount.set(v) }
+                if let Some(lead) = record.lead.as_ref() {
+                    div { class: "sp-lead-rating",
+                        div { class: "sp-lead-rating-main",
+                            span { class: "sp-lead-label", "Rating" }
+                            span { class: "sp-lead-rating-value",
+                                if lead.score > 0 { "{lead.score.clamp(0, 100)}%" } else { "Not rated" }
+                            }
+                        }
+                        span { class: "sp-lead-chip sp-lead-chip-{lead_rating_tone(lead.score)}", "{lead_rating_level(lead.score)}" }
+                    }
+                    div { class: "sp-lead-groups",
+                        div { class: "sp-lead-group",
+                            h3 { class: "sp-subtitle", "Personal information" }
+                            dl { class: "sp-lead-fields",
+                                for (label, value) in lead_personal_fields(lead) {
+                                    div { key: "{label}", class: "sp-lead-field",
+                                        dt { "{label}" }
+                                        dd { class: if value.is_empty() { "is-empty" } else { "" },
+                                            if value.is_empty() { "—" } else { "{value}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "sp-lead-group",
+                            h3 { class: "sp-subtitle", "Inquiry and pipeline" }
+                            dl { class: "sp-lead-fields",
+                                for (label, value) in lead_pipeline_fields(lead) {
+                                    div { key: "{label}", class: "sp-lead-field",
+                                        dt { "{label}" }
+                                        dd { class: if value.is_empty() { "is-empty" } else { "" },
+                                            if value.is_empty() { "—" } else { "{value}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "sp-lead-groups",
+                        div { class: "sp-lead-group",
+                            h3 { class: "sp-subtitle", "Notes" }
+                            if lead.notes.is_empty() {
+                                p { class: "sp-empty", "No notes on this lead yet." }
+                            } else {
+                                ul { class: "sp-lead-notes",
+                                    for (index, note) in lead.notes.iter().enumerate() {
+                                        li { key: "{index}",
+                                            span { class: "sp-lead-note-meta", "{note.author} · {note.at}" }
+                                            p { "{note.body}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "sp-lead-group",
+                            h3 { class: "sp-subtitle", "Engagements" }
+                            if lead.engagements.is_empty() {
+                                p { class: "sp-empty", "No engagements logged for this lead yet." }
+                            } else {
+                                ul { class: "sp-lead-notes",
+                                    for (index, item) in lead.engagements.iter().enumerate() {
+                                        li { key: "{index}",
+                                            span { class: "sp-lead-note-meta",
+                                                "{lead_engagement_kind(&item.kind)} · {item.author} · {item.at}"
+                                            }
+                                            p { "{item.body}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    p { class: "sp-empty", "This proposal is not linked to a lead, so there are no lead details to show." }
                 }
-                div { class: "portal-inline",
+            }
+            div { class: "sp-detail-grid",
+                div { class: "sp-detail-main",
+                    section { class: "card sp-card", "aria-labelledby": "sp-builder-title",
+                        header { class: "sp-card-head",
+                            div {
+                                h2 { class: "sp-card-title", id: "sp-builder-title", "Builder" }
+                                p { class: "sp-card-sub", "Edit the title and discount, add line items, then save a version." }
+                            }
+                        }
+                        div { class: "portal-form sp-builder-form",
+                            TextField { label: "Title".to_owned(), value: title(), on_input: move |v| title.set(v) }
+                            TextField { label: "Discount %".to_owned(), value: discount(), on_input: move |v| discount.set(v) }
+                        }
+                        div { class: "sp-lines",
+                            div { class: "sp-lines-head",
+                                h3 { class: "sp-subtitle", "Line items" }
+                                span { class: "sp-card-sub", "{record.items.len()} items" }
+                            }
+                            div { class: "data-table-wrap",
+                                table { class: "data-table sp-lines-table",
+                                    thead {
+                                        tr {
+                                            th { scope: "col", "Line item" }
+                                            th { scope: "col", class: "sp-num", "Amount" }
+                                        }
+                                    }
+                                    tbody {
+                                        if record.items.is_empty() {
+                                            tr {
+                                                td { colspan: "2", class: "data-table-empty", "No line items yet. Add one below." }
+                                            }
+                                        }
+                                        for (index, item) in record.items.iter().enumerate() {
+                                            tr { key: "{index}",
+                                                td { "{item.name}" }
+                                                td { class: "sp-num", "{format_money(item.amount, &record.currency)}" }
+                                            }
+                                        }
+                                    }
+                                    if !record.items.is_empty() {
+                                        tfoot {
+                                            tr {
+                                                th { scope: "row", "Line items total" }
+                                                td { class: "sp-num", "{format_money(items_total, &record.currency)}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "sp-add-line",
+                            div { class: "portal-form sp-add-line-form",
+                                TextField { label: "Line item".to_owned(), value: item_name(), on_input: move |v| item_name.set(v) }
+                                TextField { label: "Amount".to_owned(), value: item_amount(), on_input: move |v| item_amount.set(v) }
+                            }
+                            div { class: "portal-inline sp-add-line-actions",
                     SecondaryButton {
                         disabled: saving(),
                         onclick: {
@@ -582,7 +784,19 @@ pub fn SalesProposal(id: String) -> Element {
                         },
                         "Add line"
                     }
-                    SecondaryButton {
+                            }
+                        }
+                    }
+                    section { class: "card sp-card", "aria-labelledby": "sp-version-title",
+                        header { class: "sp-card-head",
+                            div {
+                                h2 { class: "sp-card-title", id: "sp-version-title", "Save a version" }
+                                p { class: "sp-card-sub", "Saving a version stores the current title and discount with your note." }
+                            }
+                        }
+                        AreaField { label: "Version note".to_owned(), value: version_note(), on_input: move |v| version_note.set(v) }
+                        div { class: "sp-card-foot",
+                    PrimaryButton {
                         disabled: saving(),
                         onclick: {
                             let token = auth.session().map(|session| session.access_token);
@@ -612,52 +826,18 @@ pub fn SalesProposal(id: String) -> Element {
                         },
                         "Save version"
                     }
-                }
-                AreaField { label: "Version note".to_owned(), value: version_note(), on_input: move |v| version_note.set(v) }
-                ul {
-                    for version in record.versions.iter() {
-                        li { key: "{version.version}", "v{version.version} · {version.at} · {version.note}" }
-                    }
-                }
-                div { class: "portal-inline",
-                    SecondaryButton {
-                        disabled: saving(),
-                        onclick: {
-                            let id = record_id.clone();
-                            let token = auth.session().map(|session| session.access_token);
-                            move |_| mark_status(token.clone(), id.clone(), "pending", proposal, title, discount, notice, tone, saving)
-                        },
-                        "Submit for approval"
-                    }
-                    SecondaryButton {
-                        disabled: saving(),
-                        onclick: {
-                            let id = record_id.clone();
-                            let token = auth.session().map(|session| session.access_token);
-                            move |_| mark_status(token.clone(), id.clone(), "sent", proposal, title, discount, notice, tone, saving)
-                        },
-                        "Mark sent"
-                    }
-                    SecondaryButton {
-                        disabled: saving(),
-                        onclick: {
-                            let id = record_id.clone();
-                            let token = auth.session().map(|session| session.access_token);
-                            move |_| mark_status(token.clone(), id.clone(), "viewed", proposal, title, discount, notice, tone, saving)
-                        },
-                        "Mark viewed"
-                    }
-                    PrimaryButton {
-                        disabled: saving(),
-                        onclick: {
-                            let id = record_id.clone();
-                            let token = auth.session().map(|session| session.access_token);
-                            move |_| mark_status(token.clone(), id.clone(), "confirmed", proposal, title, discount, notice, tone, saving)
-                        },
-                        "Confirm"
+                        }
                     }
                     if access.sales_manager {
-                        SecondaryButton {
+                    section { class: "card sp-card sp-actions", "aria-labelledby": "sp-actions-title",
+                        header { class: "sp-card-head",
+                            div {
+                                h2 { class: "sp-card-title", id: "sp-actions-title", "Status and approval" }
+                                p { class: "sp-card-sub", "Approve or reject this proposal." }
+                            }
+                        }
+                div { class: "portal-inline sp-actions-row",
+                        PrimaryButton {
                             disabled: saving(),
                             onclick: {
                                 let token = auth.session().map(|session| session.access_token);
@@ -701,6 +881,62 @@ pub fn SalesProposal(id: String) -> Element {
                             },
                             "Reject"
                         }
+                }
+                    }
+                    }
+                }
+                aside { class: "sp-detail-side",
+                    section { class: "card sp-card", "aria-labelledby": "sp-history-title",
+                        header { class: "sp-card-head",
+                            div {
+                                h2 { class: "sp-card-title", id: "sp-history-title", "Version history" }
+                                p { class: "sp-card-sub", "{record.versions.len()} saved" }
+                            }
+                        }
+                        if record.versions.is_empty() {
+                            p { class: "sp-empty", "No versions saved yet." }
+                        } else {
+                            ol { class: "sp-versions",
+                                for version in record.versions.iter() {
+                                    li { key: "{version.version}", class: "sp-version",
+                                        span { class: "sp-version-tag", "v{version.version}" }
+                                        div { class: "sp-version-body",
+                                            p { class: "sp-version-note",
+                                                if version.note.trim().is_empty() { "No note" } else { "{version.note}" }
+                                            }
+                                            span { class: "sp-version-at", "{version.at}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    section { class: "card sp-card", "aria-labelledby": "sp-comments-title",
+                        header { class: "sp-card-head",
+                            div {
+                                h2 { class: "sp-card-title", id: "sp-comments-title", "Client comments & revision requests" }
+                                p { class: "sp-card-sub", "{record.comments.len()} from the client" }
+                            }
+                        }
+                        if record.comments.is_empty() {
+                            p { class: "sp-empty", "No comments from the client yet." }
+                        } else {
+                            ul { class: "staff-proposal-comments",
+                                for comment in record.comments.iter() {
+                                    li { key: "{comment.id}",
+                                        strong { "{comment.author}" }
+                                        if comment.is_revision_request {
+                                            span { class: "staff-proposal-revision-badge", "Revision requested" }
+                                        }
+                                        if let Some(label) = comment.section.as_deref().and_then(proposal_section_label) {
+                                            span { class: "staff-proposal-section-badge", "Section: {label}" }
+                                        }
+                                        span { " · {comment.at}" }
+                                        p { "{comment.body}" }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -712,37 +948,6 @@ enum SaveNotice {
     Silent,
     Text(&'static str),
     Approved,
-}
-
-fn mark_status(
-    token: Option<String>,
-    id: String,
-    status: &'static str,
-    proposal: Signal<Option<ProposalRecord>>,
-    title: Signal<String>,
-    discount: Signal<String>,
-    notice: Signal<String>,
-    tone: Signal<&'static str>,
-    saving: Signal<bool>,
-) {
-    save_proposal(
-        token,
-        id,
-        serde_json::json!({ "status": status }),
-        proposal,
-        title,
-        discount,
-        notice,
-        tone,
-        saving,
-        SaveNotice::Text(match status {
-            "pending" => "Proposal marked pending.",
-            "sent" => "Proposal marked sent.",
-            "viewed" => "Proposal marked viewed.",
-            "confirmed" => "Proposal marked confirmed.",
-            _ => "Proposal updated.",
-        }),
-    );
 }
 
 fn save_proposal(
@@ -766,12 +971,22 @@ fn save_proposal(
     spawn(async move {
         match crate::proposals_api::patch_proposal(&token, &id, body).await {
             Ok(row) => {
+                let mut approved_tone = "ok";
                 let message = match saved {
                     SaveNotice::Silent => String::new(),
                     SaveNotice::Text(text) => text.to_owned(),
                     SaveNotice::Approved => {
                         if row.approvals_done >= row.approvals_needed {
-                            "Approved.".to_owned()
+                            match row.approval_email_status.as_deref() {
+                                Some("queued") => {
+                                    "Approved. Approval email queued for the client.".to_owned()
+                                }
+                                Some("skipped_no_email") => {
+                                    approved_tone = "warn";
+                                    "Approved, but no email was sent because this client has no email address.".to_owned()
+                                }
+                                _ => "Approved.".to_owned(),
+                            }
                         } else {
                             "First approval recorded. A second approval is required because of the price or discount.".to_owned()
                         }
@@ -783,7 +998,7 @@ fn save_proposal(
                 if message.is_empty() {
                     notice.set(String::new());
                 } else {
-                    tone.set("ok");
+                    tone.set(approved_tone);
                     notice.set(message);
                 }
             }
@@ -794,4 +1009,139 @@ fn save_proposal(
         }
         saving.set(false);
     });
+}
+
+
+/// Interest level label for a 0-100 lead rating (same thresholds as the lead kanban).
+fn lead_rating_level(score: i32) -> &'static str {
+    match score {
+        i32::MIN..=0 => "Not rated",
+        1..=39 => "Cold",
+        40..=69 => "Warm",
+        _ => "Hot",
+    }
+}
+
+fn lead_rating_tone(score: i32) -> &'static str {
+    match score {
+        i32::MIN..=0 => "none",
+        1..=39 => "cold",
+        40..=69 => "warm",
+        _ => "hot",
+    }
+}
+
+fn lead_full_name(lead: &crate::proposals_api::ProposalLead) -> String {
+    [lead.first_name.trim(), lead.middle_name.trim(), lead.last_name.trim()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<&str>>()
+        .join(" ")
+}
+
+fn lead_personal_fields(lead: &crate::proposals_api::ProposalLead) -> Vec<(&'static str, String)> {
+    vec![
+        ("Full name", lead_full_name(lead)),
+        ("First name", lead.first_name.trim().to_owned()),
+        ("Middle name", lead.middle_name.trim().to_owned()),
+        ("Last name", lead.last_name.trim().to_owned()),
+        ("Email", lead.email.trim().to_owned()),
+        ("Phone", lead.phone.trim().to_owned()),
+        ("Date of birth", lead.date_of_birth.trim().to_owned()),
+        ("Nationality", lead.nationality.trim().to_owned()),
+        ("Country of residence", lead.residence.trim().to_owned()),
+        ("Home address", lead.home_address.trim().to_owned()),
+        ("Preferred language", lead.preferred_language.trim().to_owned()),
+        ("Time zone", lead.timezone.trim().to_owned()),
+        ("Facebook", lead.facebook.trim().to_owned()),
+        ("Instagram", lead.instagram.trim().to_owned()),
+        ("TikTok", lead.tiktok.trim().to_owned()),
+        ("LinkedIn", lead.linkedin.trim().to_owned()),
+    ]
+}
+
+fn lead_inquiry_label(lead: &crate::proposals_api::ProposalLead) -> String {
+    let label = match lead.inquiry_type.trim() {
+        "student" => "Student",
+        "tourist" => "Tourist",
+        "owp" => "Open work permit",
+        "eeprofile" => "Express Entry profile",
+        "other" => "Other",
+        "" => "",
+        other => return other.to_owned(),
+    };
+    let other = lead.inquiry_other.trim();
+    if lead.inquiry_type.trim() == "other" && !other.is_empty() {
+        format!("Other: {other}")
+    } else if !other.is_empty() && !label.is_empty() {
+        format!("{label} ({other})")
+    } else {
+        label.to_owned()
+    }
+}
+
+fn lead_status_label(status: &str) -> String {
+    match status.trim() {
+        "new" => "New".to_owned(),
+        "contacted" => "Contacted".to_owned(),
+        "qualified" => "Under Internal Review".to_owned(),
+        "converted" => "Converted".to_owned(),
+        "lost" => "Lost".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn lead_pipeline_fields(lead: &crate::proposals_api::ProposalLead) -> Vec<(&'static str, String)> {
+    let partner = {
+        let name = lead.partner_name.trim();
+        let kind = lead.partner_kind.trim();
+        if name.is_empty() {
+            String::new()
+        } else if kind.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name} ({kind})")
+        }
+    };
+    vec![
+        ("Lead no.", lead.lead_no.trim().to_owned()),
+        ("Source", lead.source.trim().to_owned()),
+        ("Interest", lead.interest.trim().to_owned()),
+        ("Inquiry type", lead_inquiry_label(lead)),
+        ("Destination country", lead.destination.trim().to_owned()),
+        ("Stage", lead.stage.trim().to_owned()),
+        ("Status", lead_status_label(&lead.status)),
+        ("FSW lead", if lead.is_fsw { "Yes".to_owned() } else { "No".to_owned() }),
+        ("Assigned to", lead.assignee_name.trim().to_owned()),
+        ("Created by", lead.created_by_name.trim().to_owned()),
+        ("Partner institution", partner),
+        ("Client no.", lead.client_no.trim().to_owned()),
+        ("Created", lead.created_at.trim().to_owned()),
+        ("Last updated", lead.updated_at.trim().to_owned()),
+    ]
+}
+
+fn lead_engagement_kind(kind: &str) -> String {
+    match kind.trim() {
+        "call" => "Call".to_owned(),
+        "meeting" => "Meeting".to_owned(),
+        "email" => "Email".to_owned(),
+        "chat" => "Chat".to_owned(),
+        "visit" => "Visit".to_owned(),
+        "other" | "" => "Other".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+/// Human label for a proposal section key sent by the client portal.
+fn proposal_section_label(section: &str) -> Option<&'static str> {
+    match section {
+        "title" => Some("Title"),
+        "service" => Some("Service"),
+        "pricing" => Some("Pricing"),
+        "summary" => Some("Summary"),
+        "items" => Some("Included Items"),
+        "milestones" => Some("Payment Milestones"),
+        _ => None,
+    }
 }

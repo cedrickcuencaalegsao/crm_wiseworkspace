@@ -54,6 +54,24 @@ detect_tunnel_profile() {
   fi
 }
 
+has_mail_config() {
+  grep -Eq '^[ \t]*\[mail\][ \t]*$' "${CONFIG_FILE}"
+}
+
+# Recreate postgres or redis if their /run/secrets/app_config mount went stale
+# (for example, after an editor like Vim replaced config.toml's inode on macOS).
+ensure_infra_ready() {
+  local svc="" cid=""
+  for svc in postgres redis; do
+    cid="$(compose ps -q "${svc}" 2>/dev/null || true)"
+    if [ -n "${cid}" ] && ! compose exec -T "${svc}" test -s /run/secrets/app_config 2>/dev/null; then
+      log "Service ${svc} lost its /run/secrets/app_config mount; recreating ${svc}..."
+      compose up -d --wait --no-deps --force-recreate "${svc}"
+    fi
+  done
+  compose up -d --wait postgres redis
+}
+
 wait_for_healthy() {
   local service="$1"
   local deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECS ))
@@ -78,6 +96,24 @@ wait_for_healthy() {
   done
 
   log "ERROR: Timed out waiting for ${service} to become healthy (last status: ${status:-missing})."
+  compose logs --tail 50 "${service}" || true
+  return 1
+}
+
+wait_for_running() {
+  local service="$1"
+  local cid=""
+  local status=""
+  sleep 3
+  cid="$(compose ps -q "${service}" | head -n 1)"
+  if [ -n "${cid}" ]; then
+    status="$(docker inspect --format '{{.State.Status}}' "${cid}" 2>/dev/null || echo "unknown")"
+    if [ "${status}" = "running" ]; then
+      log "Service ${service} is running."
+      return 0
+    fi
+  fi
+  log "ERROR: Service ${service} is not running (status: ${status:-missing})."
   compose logs --tail 50 "${service}" || true
   return 1
 }
@@ -176,11 +212,9 @@ main() {
   fi
   log "Verified: ${PUBLIC_URL}/ is serving HTTP 503 maintenance page."
 
-  # 2b. Tell every open tab, in realtime, to show the maintenance page.
-  #     api1/api2 are still the old, running containers here, so their SSE
-  #     streams are still open. Give the browsers a moment to navigate away
-  #     before anything else happens.
-  compose up -d --wait postgres redis
+  # 2b. Ensure Postgres and Redis are healthy (repairing stale config mounts if needed),
+  #     then tell every open tab in realtime to show the maintenance page.
+  ensure_infra_ready
   notify_clients maintenance
   sleep "${MAINT_NOTIFY_WAIT_SECS:-2}"
 
@@ -194,9 +228,9 @@ main() {
     log "Tagged rollback image: ${WEB_ROLLBACK_IMAGE}"
   fi
 
-  # 4. Database and cache were already started in step 2b (without touching nginx).
+  # 4. Database and cache were already verified in step 2b (without touching nginx).
 
-  # 5. Build new application images (Axum API + Dioxus web).
+  # 5. Build new application images (Axum API + mail worker + Dioxus web).
   if [ "${NO_CACHE:-0}" = "1" ]; then
     log "Building new Docker images for api1, api2, and web (--no-cache)..."
     compose build --no-cache api1 api2 web
@@ -209,11 +243,21 @@ main() {
   log "Replacing api1, api2, and web containers (nginx remains untouched)..."
   compose up -d --no-deps --force-recreate api1 api2 web
 
+  if has_mail_config; then
+    log "Replacing mail worker container..."
+    compose up -d --no-deps --force-recreate worker
+  else
+    log "No [mail] section in config.toml; skipping mail worker."
+  fi
+
   # 7. Wait for Docker health checks on all app containers.
   log "Waiting for Docker health checks..."
   wait_for_healthy api1
   wait_for_healthy api2
   wait_for_healthy web
+  if has_mail_config; then
+    wait_for_running worker
+  fi
 
   # 8. Verify Axum API and Dioxus frontend responses directly inside the containers.
   log "Verifying Axum /api/health on api1 and api2..."

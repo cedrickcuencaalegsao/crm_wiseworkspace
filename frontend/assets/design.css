@@ -1847,6 +1847,7 @@ body {
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
+	line-clamp: 2;
 }
 .note-pop-item-time,
 .note-page-time {
@@ -2112,6 +2113,7 @@ body {
 	overflow-wrap: anywhere;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 3;
+	line-clamp: 3;
 }
 .note-toast-action {
 	display: inline-flex;
@@ -4965,6 +4967,9 @@ button.cal-mcell-num {
 }
 .cal-block.is-open {
 	cursor: pointer;
+	/* Lead blocks sit on top of the hour slots; without this the click
+	   falls through to the slot and opens the New event form. */
+	pointer-events: auto;
 }
 .cal-block.is-locked {
 	cursor: default;
@@ -6239,6 +6244,58 @@ button.cal-pill:disabled {
 .lead-mgmt-table .portal-table > .portal-pager {
 	display: none;
 }
+.lead-mgmt-stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: var(--space-3);
+}
+.lead-mgmt-stat {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	padding: var(--space-4);
+	background: var(--white);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+.lead-mgmt-stat-label {
+	font-size: var(--fs-xs);
+	font-weight: var(--fw-semibold);
+	color: var(--muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+.lead-mgmt-stat-value {
+	font-size: 1.5rem;
+	font-weight: 700;
+	color: var(--navy);
+	line-height: 1.2;
+}
+.lead-mgmt-reassign-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	padding: var(--space-4);
+	background: var(--white);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+.lead-mgmt-reassign-grid {
+	display: grid;
+	grid-template-columns: minmax(160px, 1fr) minmax(220px, 1.6fr) minmax(180px, 1.2fr) minmax(200px, 1.5fr) auto;
+	align-items: end;
+	gap: var(--space-3);
+}
+@media (max-width: 1024px) {
+	.lead-mgmt-reassign-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (max-width: 640px) {
+	.lead-mgmt-reassign-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
 
 /* ---------- Admin maintenance mode card ---------- */
 .maint-card {
@@ -7285,8 +7342,8 @@ button.cal-pill:disabled {
 	height: 6px;
 	margin: 0;
 	border-radius: var(--radius-pill);
-	appearance: none;
 	-webkit-appearance: none;
+	appearance: none;
 	background: linear-gradient(
 		to right,
 		var(--blue) 0%,
@@ -7303,8 +7360,8 @@ button.cal-pill:disabled {
 	border-radius: var(--radius-circle);
 	background: #fff;
 	box-shadow: var(--shadow-xs);
-	appearance: none;
 	-webkit-appearance: none;
+	appearance: none;
 }
 .lead-rating-slider::-moz-range-thumb {
 	width: 16px;
@@ -7416,6 +7473,7 @@ button.cal-pill:disabled {
 .lw-rating-number input::-webkit-inner-spin-button {
 	margin: 0;
 	-webkit-appearance: none;
+	appearance: none;
 }
 .lw-rating-foot {
 	display: flex;
@@ -8056,8 +8114,2565 @@ button.cal-pill:disabled {
 		border-width: 2px;
 	}
 }
+/* --- Client portal profile --- */
+.portal-profile-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.portal-profile-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.portal-profile-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	border: 1px solid var(--border);
+	background: var(--surface-2, #f9fafb);
+	color: var(--ink-2, #344054);
+}
+
+.portal-profile-badge.is-folio {
+	background: #eef2ff;
+	border-color: #c7d2fe;
+	color: #264dcd;
+}
+
+.portal-profile-badge.is-status {
+	background: #ecfdf3;
+	border-color: #abefc6;
+	color: #067647;
+}
+
+.portal-profile-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 16px;
+}
+
+.portal-profile-dl {
+	margin: 12px 0 0;
+	display: grid;
+	gap: 10px;
+}
+
+.portal-profile-row {
+	display: grid;
+	grid-template-columns: 140px minmax(0, 1fr);
+	gap: 8px;
+	padding-bottom: 8px;
+	border-bottom: 1px solid var(--border);
+	font-size: 14px;
+}
+
+.portal-profile-row:last-child {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+
+.portal-profile-row dt {
+	color: var(--muted, #667085);
+	font-weight: 500;
+}
+
+.portal-profile-row dd {
+	margin: 0;
+	color: var(--ink, #101828);
+	font-weight: 500;
+	word-break: break-word;
+}
+
+.portal-profile-list {
+	list-style: none;
+	margin: 12px 0 0;
+	padding: 0;
+	display: grid;
+	gap: 12px;
+}
+
+.portal-profile-list-item {
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.portal-profile-list-item:last-child {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+
+.portal-profile-meta {
+	font-size: 13px;
+	color: var(--muted, #667085);
+}
+
+.portal-profile-note {
+	margin: 4px 0 0;
+	font-size: 14px;
+	color: var(--ink, #101828);
+}
+
+.portal-profile-retry {
+	margin-top: 12px;
+	padding: 8px 14px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+@media (max-width: 600px) {
+	.portal-profile-row {
+		grid-template-columns: 1fr;
+		gap: 2px;
+	}
+}
+
+/* --- Client portal features (C.1 - C.13) --- */
+.portal-eyebrow {
+	margin: 0 0 4px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--accent, #264dcd);
+}
+
+.portal-section-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+
+.portal-inline-link {
+	color: var(--accent, #264dcd);
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.portal-inline-link:hover {
+	text-decoration: underline;
+}
+
+.portal-row-title-link {
+	color: var(--ink, #101828);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.portal-row-title-link:hover {
+	color: var(--accent, #264dcd);
+	text-decoration: underline;
+}
+
+.portal-back-row {
+	margin-bottom: 4px;
+}
+
+.portal-profile-badge.is-danger {
+	background: #fef3f2;
+	border-color: #fecdca;
+	color: #b42318;
+}
+
+.portal-stepper {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid var(--border);
+}
+
+.portal-step {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 12px;
+	border-radius: 999px;
+	font-size: 13px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, #f9fafb);
+	color: var(--muted, #667085);
+}
+
+.portal-step.is-completed {
+	background: #ecfdf3;
+	border-color: #abefc6;
+	color: #067647;
+}
+
+.portal-step.is-current {
+	background: #eef2ff;
+	border-color: #264dcd;
+	color: #264dcd;
+	font-weight: 600;
+}
+
+.portal-step-dot {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1.5px solid currentColor;
+	flex-shrink: 0;
+}
+
+.portal-kpi-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: 12px;
+}
+
+.portal-kpi {
+	display: grid;
+	gap: 6px;
+	text-decoration: none;
+	color: inherit;
+}
+
+.portal-kpi:hover {
+	border-color: var(--accent, #264dcd);
+}
+
+.portal-kpi-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--muted, #667085);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.portal-kpi-val {
+	font-size: 26px;
+	line-height: 1.1;
+	color: var(--ink, #101828);
+}
+
+.portal-kpi-hint {
+	font-size: 12px;
+	color: var(--muted, #667085);
+}
+
+.portal-action-list {
+	display: grid;
+	gap: 10px;
+}
+
+.portal-action-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 12px 14px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, #f9fafb);
+}
+
+.portal-action-card.is-urgent {
+	border-color: #fecdca;
+	background: #fef3f2;
+}
+
+.portal-action-card.is-high {
+	border-color: #c7d2fe;
+	background: #eef2ff;
+}
+
+.portal-action-body {
+	display: grid;
+	gap: 2px;
+	min-width: 200px;
+	flex: 1;
+}
+
+.portal-action-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 8px 14px;
+	border-radius: 8px;
+	background: var(--accent, #264dcd);
+	color: #ffffff;
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.portal-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	border-color: #c7d2fe;
+	background: #eef2ff;
+}
+
+.portal-banner p {
+	margin: 0;
+	font-size: 14px;
+	color: #1e3a8a;
+}
+
+.portal-notif-unread {
+	background: #f5f7ff;
+	padding: 10px 12px;
+	border-radius: 8px;
+}
+
+.portal-notif-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.portal-mini-btn {
+	display: inline-flex;
+	align-items: center;
+	padding: 5px 10px;
+	border-radius: 7px;
+	border: 1px solid var(--border);
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-size: 12px;
+	font-weight: 600;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.portal-mini-btn.is-primary {
+	background: var(--accent, #264dcd);
+	border-color: var(--accent, #264dcd);
+	color: #ffffff;
+}
+
+.portal-upload-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 12px;
+	align-items: end;
+}
+
+.portal-field {
+	display: grid;
+	gap: 6px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2, #344054);
+}
+
+.portal-field input,
+.portal-field select {
+	width: 100%;
+	padding: 9px 11px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-size: 14px;
+}
+
+.portal-upload-drop {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 14px 16px;
+	border-radius: 10px;
+	border: 1.5px dashed var(--accent, #264dcd);
+	background: #f5f7ff;
+	color: var(--accent, #264dcd);
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	grid-column: 1 / -1;
+}
+
+.portal-file-input {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.portal-rejection-box {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: #fef3f2;
+	border: 1px solid #fecdca;
+	color: #b42318;
+	font-size: 13px;
+}
+
+.portal-invoice-list {
+	display: grid;
+	gap: 14px;
+}
+
+.portal-invoice-card {
+	padding: 14px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, #f9fafb);
+	display: grid;
+	gap: 10px;
+}
+
+.portal-line-items {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+	display: grid;
+	gap: 6px;
+}
+
+.portal-line-items li {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 13px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--border);
+}
+
+.portal-invoice-totals {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 16px;
+	font-size: 14px;
+	padding-top: 8px;
+}
+
+.portal-invoice-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 8px;
+}
+
+.portal-textarea {
+	width: 100%;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-size: 14px;
+	font-family: inherit;
+	resize: vertical;
+}
+
+.portal-comment-form {
+	margin-top: 14px;
+	display: grid;
+	gap: 10px;
+}
+
+.portal-contract-terms {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid var(--border);
+}
+
+.portal-esign-card {
+	display: grid;
+	gap: 12px;
+}
+
+.portal-sig-preview {
+	padding: 12px 16px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, #f9fafb);
+}
+
+.portal-sig-caption {
+	display: block;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--muted, #667085);
+	margin-bottom: 4px;
+}
+
+.portal-sig-script {
+	font-family: "Brush Script MT", "Segoe Script", "Snell Roundhand", Georgia, serif;
+	font-style: italic;
+	font-size: 28px;
+	color: #1e3a8a;
+	line-height: 1.2;
+}
+
+.portal-sig-script.is-compact {
+	font-size: 22px;
+	margin: 4px 0;
+}
+
+.portal-checkbox {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	font-size: 13px;
+	color: var(--ink-2, #344054);
+	cursor: pointer;
+}
+
+.portal-chat-card {
+	display: grid;
+	gap: 14px;
+}
+
+.portal-chat-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.portal-chat-list {
+	display: grid;
+	gap: 10px;
+	max-height: 460px;
+	overflow-y: auto;
+	padding-right: 4px;
+}
+
+.portal-chat-bubble {
+	max-width: 82%;
+	padding: 10px 14px;
+	border-radius: 12px;
+	font-size: 14px;
+}
+
+.portal-chat-bubble p {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.portal-chat-bubble.is-mine {
+	justify-self: end;
+	background: #264dcd;
+	color: #ffffff;
+}
+
+.portal-chat-bubble.is-theirs {
+	justify-self: start;
+	background: var(--surface-2, #f2f4f7);
+	color: var(--ink, #101828);
+}
+
+.portal-chat-meta {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 11px;
+	opacity: 0.85;
+}
+
+.portal-chat-form {
+	display: flex;
+	gap: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--border);
+}
+
+.portal-chat-input {
+	flex: 1;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-size: 14px;
+}
+
+.portal-prefs-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 12px;
+	margin-top: 12px;
+}
+
+.portal-prefs-actions {
+	grid-column: 1 / -1;
+	display: flex;
+	justify-content: flex-start;
+	margin-top: 4px;
+}
+
+.portal-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 12px 0 14px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.portal-tab {
+	padding: 7px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--surface-2, #f9fafb);
+	color: var(--ink-2, #344054);
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.portal-tab.is-active {
+	background: var(--accent, #264dcd);
+	border-color: var(--accent, #264dcd);
+	color: #ffffff;
+}
+
+@media (max-width: 600px) {
+	.portal-chat-bubble {
+		max-width: 94%;
+	}
+	.portal-chat-form {
+		flex-direction: column;
+	}
+}
 
 /* ---------- 7.3 Reduced motion (keep last: it must beat everything above) ---------- */
+/* Proposal activity timeline (client portal) and staff proposal comments */
+.portal-timeline {
+	list-style: none;
+	margin: 12px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.portal-timeline-item {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+}
+
+.portal-timeline-dot {
+	flex: 0 0 auto;
+	width: 10px;
+	height: 10px;
+	margin-top: 6px;
+	border-radius: 50%;
+	background-color: #264dcd;
+}
+
+.portal-proposal-title {
+	margin: 4px 0 0;
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.staff-proposal-comments {
+	list-style: none;
+	margin: 8px 0 12px;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.staff-proposal-comments li {
+	padding: 8px 10px;
+	border: 1px solid #e4e7ec;
+	border-radius: 8px;
+}
+
+.staff-proposal-comments p {
+	margin: 4px 0 0;
+}
+
+.staff-proposal-revision-badge {
+	display: inline-block;
+	margin-left: 8px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #b42318;
+	background-color: #fef3f2;
+}
+
+/* =====================================================================
+   Client Portal — Apple HIG redesign (design_skill.md)
+   All rules are scoped to .portal-shell / .portal-* so the staff CRM is
+   untouched. The client portal is always light and uses the company blue
+   (--blue #264dcd, --blue-light, --blue-dark, --blue-hover), even when the
+   OS prefers dark.
+   ===================================================================== */
+.portal-shell {
+	color-scheme: light;
+	--portal-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--portal-accent: var(--blue);
+	--portal-accent-fill: var(--blue);
+	--portal-accent-fill-hover: var(--blue-hover);
+	--portal-accent-text: var(--blue-dark);
+	--portal-accent-tint: var(--blue-50);
+	--portal-accent-tint-2: var(--blue-100);
+	--portal-red-fill: #de332a;
+	--portal-red-text: #c4271f;
+	--portal-green-text: #1d7a36;
+	--portal-green-fill: rgba(52, 199, 89, 0.16);
+	--portal-orange-text: #9a4d00;
+	--portal-orange-fill: rgba(255, 149, 0, 0.18);
+	--portal-indigo: #4b45c6;
+	--portal-teal: #0b6e78;
+	--portal-label: #000000;
+	--portal-label-2: rgba(60, 60, 67, 0.73);
+	--portal-separator: rgba(60, 60, 67, 0.29);
+	--portal-hairline: rgba(60, 60, 67, 0.16);
+	--portal-bg: #ffffff;
+	--portal-bg-grouped: #f4f6fc;
+	--portal-bg-cell: #ffffff;
+	--portal-fill: rgba(38, 77, 205, 0.07);
+	--portal-fill-2: rgba(38, 77, 205, 0.13);
+	--portal-glass-bg: rgba(255, 255, 255, 0.78);
+	--portal-bg-elevated: #f7f8fd;
+	--portal-sidebar-bg: #ffffff;
+	--portal-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.07);
+	--portal-card-border: #e1e6f5;
+	--portal-radius-s: 10px;
+	--portal-radius-m: 14px;
+	--portal-radius-l: 22px;
+	--portal-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--portal-sidebar-w: 256px;
+	--portal-tabbar-h: 56px;
+
+	display: grid;
+	grid-template-columns: var(--portal-sidebar-w) minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	grid-template-areas:
+		"sidebar topbar"
+		"sidebar main";
+	min-height: 100vh;
+	min-height: 100dvh;
+	background: var(--portal-bg-grouped);
+	color: var(--portal-label);
+	font-family: var(--portal-font);
+	font-size: 1.0625rem;
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+}
+
+.portal-sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* ---------- Sidebar (desktop) ---------- */
+.portal-sidebar {
+	grid-area: sidebar;
+	position: sticky;
+	top: 0;
+	height: 100vh;
+	height: 100dvh;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding: 20px 12px 16px;
+	background: var(--portal-sidebar-bg);
+	border-right: 0.5px solid var(--portal-separator);
+	overflow-y: auto;
+}
+.portal-sidebar-brand {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px 4px;
+}
+.portal-sidebar-logo {
+	display: block;
+	height: 36px;
+	width: auto;
+	max-width: 160px;
+	margin-inline: auto;
+	object-fit: contain;
+	object-position: center;
+}
+.portal-sidebar-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	flex: 1 1 auto;
+}
+.portal-sidebar-group-label {
+	margin: 0 0 4px;
+	padding: 0 10px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--portal-label-2);
+}
+.portal-sidebar-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.portal-sidebar-link {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 36px;
+	padding: 6px 10px;
+	border-radius: var(--portal-radius-s);
+	color: var(--portal-label);
+	font-size: 0.9375rem;
+	font-weight: 500;
+	text-decoration: none;
+	transition: background-color 0.3s var(--portal-ease), color 0.3s var(--portal-ease);
+}
+.portal-sidebar-link .icon {
+	color: var(--portal-label-2);
+	transition: color 0.3s var(--portal-ease);
+}
+.portal-sidebar-link:hover {
+	background: var(--portal-accent-tint);
+	color: var(--portal-accent-text);
+}
+.portal-sidebar-link:hover .icon {
+	color: var(--portal-accent);
+}
+.portal-sidebar-link.is-active,
+.portal-sidebar-link.is-active:hover {
+	background: var(--portal-accent-fill);
+	color: #ffffff;
+	font-weight: 600;
+}
+.portal-sidebar-link.is-active .icon,
+.portal-sidebar-link.is-active:hover .icon {
+	color: #ffffff;
+}
+.portal-sidebar-user {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px;
+	border-top: 0.5px solid var(--portal-hairline);
+}
+.portal-sidebar-user-name {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ---------- Liquid glass toolbar ---------- */
+.portal-topbar {
+	grid-area: topbar;
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 56px;
+	padding: 8px 28px;
+	background: var(--portal-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border-bottom: 0.5px solid var(--portal-separator);
+}
+.portal-topbar-logo {
+	display: none;
+	height: 30px;
+	width: auto;
+	object-fit: contain;
+}
+.portal-topbar-title {
+	margin: 0;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-topbar-actions {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-left: auto;
+}
+.portal-shell .portal-lang {
+	display: inline-flex;
+	padding: 2px;
+	gap: 2px;
+	border-radius: 9px;
+	background: var(--portal-fill);
+}
+.portal-shell .portal-lang-btn {
+	min-width: 40px;
+	min-height: 28px;
+	padding: 3px 10px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--portal-label);
+	font: inherit;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color 0.3s var(--portal-ease), box-shadow 0.3s var(--portal-ease);
+}
+.portal-shell .portal-lang-btn.is-active {
+	background: var(--portal-bg-cell);
+	color: var(--portal-label);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+.portal-topbar-user {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+.portal-topbar-name {
+	font-size: 0.9375rem;
+	font-weight: 500;
+	color: var(--portal-label);
+	max-width: 180px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.portal-shell .portal-signout {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	padding: 4px 12px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--portal-accent-fill);
+	color: #ffffff;
+	font: inherit;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color 0.3s var(--portal-ease);
+}
+.portal-shell .portal-signout:hover {
+	background: var(--portal-accent-fill-hover);
+}
+
+/* ---------- Avatars ---------- */
+.portal-avatar {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	border-radius: 50%;
+	background: linear-gradient(145deg, var(--blue-hover), var(--blue) 55%, var(--blue-dark));
+	color: #ffffff;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	user-select: none;
+}
+.portal-avatar-sm {
+	width: 30px;
+	height: 30px;
+	font-size: 0.75rem;
+}
+.portal-avatar-lg {
+	width: 60px;
+	height: 60px;
+	font-size: 1.375rem;
+}
+.portal-avatar-xl {
+	width: 76px;
+	height: 76px;
+	font-size: 1.75rem;
+}
+
+/* ---------- Main content ---------- */
+.portal-shell .portal-main {
+	grid-area: main;
+	min-width: 0;
+	padding: 28px 32px 48px;
+	background: var(--portal-bg-grouped);
+	color: var(--portal-label);
+}
+.portal-shell .portal-stack {
+	max-width: 1120px;
+	margin: 0 auto;
+}
+.portal-page {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+}
+.portal-page-header {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.portal-large-title {
+	margin: 0;
+	font-size: 2.125rem;
+	line-height: 1.2;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	color: var(--portal-label);
+}
+.portal-page-sub {
+	margin: 0;
+	font-size: 0.9375rem;
+	color: var(--portal-label-2);
+}
+.portal-eyebrow {
+	margin: 0 0 2px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--portal-label-2);
+}
+.portal-tabular {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Shared cards inside the portal adopt the grouped-cell look */
+.portal-shell .card {
+	background: var(--portal-bg-cell);
+	border: 1px solid var(--portal-card-border);
+	border-radius: var(--portal-radius-m);
+	box-shadow: none;
+	color: var(--portal-label);
+}
+.portal-shell .card-title,
+.portal-shell .page-title {
+	color: var(--portal-label);
+}
+.portal-shell .page-sub {
+	color: var(--portal-label-2);
+}
+
+/* ---------- Case hero ---------- */
+.portal-hero,
+.portal-identity {
+	background: var(--portal-bg-cell);
+	border: 1px solid var(--portal-card-border);
+	border-radius: var(--portal-radius-l);
+	box-shadow: var(--portal-shadow);
+	padding: 24px;
+}
+.portal-hero-top,
+.portal-identity {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px 24px;
+}
+.portal-hero-identity {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	min-width: 0;
+}
+.portal-hero-text,
+.portal-identity-text {
+	min-width: 0;
+}
+.portal-identity {
+	align-items: center;
+	justify-content: flex-start;
+}
+.portal-identity-text {
+	flex: 1 1 240px;
+}
+.portal-identity-name {
+	margin: 0 0 8px;
+	font-size: 1.75rem;
+	line-height: 1.2;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	color: var(--portal-label);
+}
+.portal-hero-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin-top: 8px;
+}
+.portal-hero-meta-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 0.9375rem;
+	color: var(--portal-label-2);
+}
+.portal-consultant-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px 3px 8px;
+	border-radius: 999px;
+	background: var(--portal-fill);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-consultant-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px;
+	border-radius: var(--portal-radius-m);
+	background: var(--portal-bg-grouped);
+	margin-left: auto;
+}
+.portal-consultant-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	background: var(--portal-fill);
+	color: var(--portal-accent);
+}
+.portal-consultant-label {
+	margin: 0;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--portal-label-2);
+}
+.portal-consultant-name {
+	margin: 0;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-consultant-branch {
+	margin: 0;
+	font-size: 0.8125rem;
+	color: var(--portal-label-2);
+}
+
+/* ---------- Pills (icon + label) ---------- */
+.portal-pill-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.portal-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1.3;
+	white-space: nowrap;
+	background: var(--portal-fill);
+	color: var(--portal-label);
+}
+.portal-pill.is-stage {
+	background: var(--portal-accent-tint);
+	color: var(--portal-accent-text);
+}
+.portal-pill.is-success {
+	background: var(--portal-green-fill);
+	color: var(--portal-green-text);
+}
+.portal-pill.is-warning {
+	background: var(--portal-orange-fill);
+	color: var(--portal-orange-text);
+}
+.portal-pill.is-danger {
+	background: rgba(255, 59, 48, 0.14);
+	color: var(--portal-red-text);
+}
+.portal-pill.is-neutral {
+	background: var(--portal-fill);
+	color: var(--portal-label);
+}
+
+/* ---------- Journey stepper ---------- */
+.portal-journey {
+	margin-top: 22px;
+	padding-top: 18px;
+	border-top: 0.5px solid var(--portal-hairline);
+}
+.portal-journey-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 14px;
+}
+.portal-journey-title {
+	margin: 0;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-journey-count {
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: var(--portal-label-2);
+	font-variant-numeric: tabular-nums;
+}
+.portal-shell .portal-stepper {
+	list-style: none;
+	display: flex;
+	align-items: flex-start;
+	gap: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	overflow-x: auto;
+}
+.portal-shell .portal-step {
+	position: relative;
+	flex: 1 1 0;
+	min-width: 84px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 0 4px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	text-align: center;
+	font-size: 0.8125rem;
+	color: var(--portal-label-2);
+}
+.portal-shell .portal-step::before,
+.portal-shell .portal-step::after {
+	content: "";
+	position: absolute;
+	top: 13px;
+	height: 2px;
+	width: calc(50% - 16px);
+	background: var(--portal-fill-2);
+}
+.portal-shell .portal-step::before {
+	left: 0;
+}
+.portal-shell .portal-step::after {
+	right: 0;
+}
+.portal-shell .portal-step:first-child::before,
+.portal-shell .portal-step:last-child::after {
+	display: none;
+}
+.portal-shell .portal-step.is-completed::before,
+.portal-shell .portal-step.is-completed::after,
+.portal-shell .portal-step.is-current::before {
+	background: var(--portal-accent);
+}
+.portal-shell .portal-step-dot {
+	position: relative;
+	z-index: 1;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 2px solid var(--portal-fill-2);
+	background: var(--portal-bg-cell);
+	color: var(--portal-label-2);
+	font-size: 0.75rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+.portal-shell .portal-step.is-completed .portal-step-dot {
+	background: var(--portal-accent-fill);
+	border-color: var(--portal-accent-fill);
+	color: #ffffff;
+}
+.portal-shell .portal-step.is-current .portal-step-dot {
+	border-color: var(--portal-accent);
+	color: var(--portal-accent-text);
+	box-shadow: 0 0 0 4px var(--portal-accent-tint-2);
+}
+.portal-shell .portal-step.is-completed {
+	color: var(--portal-label);
+}
+.portal-shell .portal-step.is-current {
+	color: var(--portal-accent-text);
+	font-weight: 600;
+	background: transparent;
+}
+.portal-step-label {
+	line-height: 1.3;
+}
+
+/* ---------- Metric grid ---------- */
+.portal-shell .portal-kpi-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 14px;
+}
+.portal-shell .portal-kpi {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 16px;
+	border-radius: var(--portal-radius-m);
+	background: var(--portal-bg-cell);
+	border: 1px solid var(--portal-card-border);
+	color: var(--portal-label);
+	text-decoration: none;
+	box-shadow: var(--portal-shadow);
+	transition: transform 0.3s var(--portal-ease), background-color 0.3s var(--portal-ease);
+}
+.portal-shell .portal-kpi:hover {
+	transform: translateY(-1px);
+	background: var(--portal-bg-elevated);
+}
+.portal-shell .portal-kpi:active {
+	transform: scale(0.985);
+}
+.portal-kpi-top {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.portal-kpi-icon,
+.portal-row-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	border-radius: 8px;
+}
+.portal-kpi-icon {
+	width: 32px;
+	height: 32px;
+}
+.portal-row-icon {
+	width: 30px;
+	height: 30px;
+}
+.portal-kpi-icon.is-blue,
+.portal-row-icon.is-blue {
+	background: var(--portal-accent-tint);
+	color: var(--portal-accent-text);
+}
+.portal-kpi-icon.is-indigo,
+.portal-row-icon.is-indigo {
+	background: rgba(88, 86, 214, 0.14);
+	color: var(--portal-indigo);
+}
+.portal-kpi-icon.is-teal,
+.portal-row-icon.is-teal {
+	background: rgba(48, 176, 199, 0.16);
+	color: var(--portal-teal);
+}
+.portal-kpi-icon.is-orange,
+.portal-row-icon.is-orange {
+	background: var(--portal-orange-fill);
+	color: var(--portal-orange-text);
+}
+.portal-kpi-icon.is-red,
+.portal-row-icon.is-red {
+	background: rgba(255, 59, 48, 0.13);
+	color: var(--portal-red-text);
+}
+.portal-row-icon.is-neutral {
+	background: var(--portal-fill);
+	color: var(--portal-label-2);
+}
+.portal-kpi-label {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-kpi-chevron {
+	margin-left: auto;
+	color: var(--portal-label-2);
+}
+.portal-shell .portal-kpi-val {
+	font-size: 1.75rem;
+	line-height: 1.15;
+	font-weight: 700;
+	color: var(--portal-label);
+	font-variant-numeric: tabular-nums;
+}
+.portal-shell .portal-kpi-hint {
+	font-size: 0.8125rem;
+	color: var(--portal-label-2);
+}
+
+/* ---------- Inset grouped lists ---------- */
+.portal-two-col {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 20px;
+	align-items: start;
+}
+.portal-group-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+.portal-group-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 0 16px;
+}
+.portal-group-head-sub {
+	margin-top: 12px;
+}
+.portal-group-title {
+	margin: 0;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: var(--portal-label-2);
+}
+.portal-group {
+	background: var(--portal-bg-cell);
+	border: 1px solid var(--portal-card-border);
+	border-radius: var(--portal-radius-m);
+	overflow: hidden;
+}
+.portal-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.portal-list-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 56px;
+	padding: 12px 16px;
+}
+.portal-list-row + .portal-list-row::before,
+.portal-settings-row + .portal-settings-row::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 16px;
+	right: 0;
+	height: 0.5px;
+	background: var(--portal-separator);
+}
+.portal-list-row + .portal-list-row::before {
+	left: 58px;
+}
+.portal-row-body {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.portal-row-title {
+	display: block;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: var(--portal-label);
+	overflow-wrap: anywhere;
+}
+.portal-row-sub {
+	margin: 2px 0 0;
+	font-size: 0.9375rem;
+	color: var(--portal-label-2);
+	overflow-wrap: anywhere;
+}
+.portal-row-sub.is-danger {
+	color: var(--portal-red-text);
+}
+.portal-row-meta {
+	flex: 0 0 auto;
+	font-size: 0.8125rem;
+	color: var(--portal-label-2);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.portal-row-chevron {
+	color: var(--portal-label-2);
+}
+.portal-shell .portal-row-title-link {
+	color: var(--portal-accent-text);
+	text-decoration: none;
+}
+.portal-shell .portal-row-title-link:hover {
+	text-decoration: underline;
+}
+.portal-action-row.is-high .portal-row-title {
+	color: var(--portal-label);
+}
+.portal-row-action {
+	flex: 0 0 auto;
+}
+.portal-shell .portal-inline-link {
+	color: var(--portal-accent-text);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+/* Settings rows */
+.portal-settings-list {
+	margin: 0;
+}
+.portal-settings-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-height: 48px;
+	padding: 10px 16px;
+	font-size: 1.0625rem;
+}
+.portal-settings-row dt,
+.portal-settings-row > label {
+	display: inline-flex;
+	align-items: center;
+	gap: 12px;
+	color: var(--portal-label);
+	font-weight: 400;
+	flex: 0 1 auto;
+}
+.portal-settings-row dd {
+	margin: 0;
+	text-align: right;
+	color: var(--portal-label-2);
+	overflow-wrap: anywhere;
+}
+.portal-settings-select,
+.portal-settings-input {
+	flex: 0 1 320px;
+	min-width: 0;
+	max-width: 60%;
+	min-height: 36px;
+	padding: 6px 10px;
+	border: 0;
+	border-radius: var(--portal-radius-s);
+	background: var(--portal-fill);
+	color: var(--portal-label);
+	font: inherit;
+	font-size: 1rem;
+	text-align: right;
+}
+.portal-settings-select {
+	cursor: pointer;
+}
+.portal-settings-footer {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 12px 16px;
+}
+.portal-settings-footer::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 16px;
+	right: 0;
+	height: 0.5px;
+	background: var(--portal-separator);
+}
+.portal-prefs-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	min-height: 20px;
+	font-size: 0.9375rem;
+	font-weight: 500;
+}
+.portal-prefs-status.is-ok {
+	color: var(--portal-green-text);
+}
+.portal-prefs-status.is-error {
+	color: var(--portal-red-text);
+}
+
+/* ---------- Buttons ---------- */
+.portal-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 7px 16px;
+	border: 0;
+	border-radius: 999px;
+	font: inherit;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	text-decoration: none;
+	cursor: pointer;
+	transition: background-color 0.3s var(--portal-ease), opacity 0.3s var(--portal-ease), transform 0.3s var(--portal-ease);
+}
+.portal-btn:active {
+	transform: scale(0.97);
+}
+.portal-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.portal-btn-primary {
+	background: var(--portal-accent-fill);
+	color: #ffffff;
+}
+.portal-btn-primary:hover:not(:disabled) {
+	background: var(--portal-accent-fill-hover);
+}
+.portal-btn-secondary {
+	background: var(--portal-fill);
+	color: var(--portal-accent-text);
+}
+.portal-btn-secondary:hover {
+	background: var(--portal-fill-2);
+}
+.portal-btn-tinted {
+	background: var(--portal-accent-tint);
+	color: var(--portal-accent-text);
+	min-height: 32px;
+	padding: 5px 14px;
+}
+.portal-btn-tinted:hover {
+	background: var(--portal-accent-tint-2);
+}
+
+/* ---------- Segmented control (history tabs) ---------- */
+.portal-segmented {
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 10px;
+	background: var(--portal-fill);
+	overflow-x: auto;
+	align-self: flex-start;
+	max-width: 100%;
+}
+.portal-segment {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	padding: 4px 12px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--portal-label);
+	font: inherit;
+	font-size: 0.875rem;
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color 0.3s var(--portal-ease), box-shadow 0.3s var(--portal-ease);
+}
+.portal-segment.is-active {
+	background: var(--portal-bg-cell);
+	font-weight: 600;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+.portal-segment-count {
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--portal-label-2);
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Empty, error, skeleton ---------- */
+.portal-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: 6px;
+	padding: 28px 20px;
+}
+.portal-empty-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	background: var(--portal-fill);
+	color: var(--portal-label-2);
+	margin-bottom: 4px;
+}
+.portal-empty-icon.is-success {
+	background: var(--portal-green-fill);
+	color: var(--portal-green-text);
+}
+.portal-empty-title {
+	margin: 0;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-empty-text {
+	margin: 0;
+	max-width: 42ch;
+	font-size: 0.9375rem;
+	color: var(--portal-label-2);
+}
+.portal-empty-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 10px;
+}
+.portal-error-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: 8px;
+	padding: 40px 24px;
+	border-radius: var(--portal-radius-l);
+	background: var(--portal-bg-cell);
+}
+.portal-error-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 52px;
+	height: 52px;
+	border-radius: 50%;
+	background: rgba(255, 59, 48, 0.13);
+	color: var(--portal-red-text);
+	margin-bottom: 4px;
+}
+.portal-error-title {
+	margin: 0;
+	font-size: 1.375rem;
+	font-weight: 600;
+	color: var(--portal-label);
+}
+.portal-error-text {
+	margin: 0 0 8px;
+	max-width: 48ch;
+	font-size: 0.9375rem;
+	color: var(--portal-label-2);
+}
+.portal-skeleton-card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.portal-identity.portal-skeleton-card {
+	flex-direction: row;
+	align-items: center;
+}
+.portal-skeleton {
+	border-radius: 6px;
+	background: linear-gradient(90deg, var(--portal-fill) 0%, var(--portal-fill-2) 50%, var(--portal-fill) 100%);
+	background-size: 200% 100%;
+	animation: portal-shimmer 1.4s ease-in-out infinite;
+}
+.portal-skeleton-line {
+	height: 14px;
+	width: 100%;
+}
+.portal-skeleton-line.is-short {
+	width: 30%;
+}
+.portal-skeleton-line.is-medium {
+	width: 55%;
+}
+.portal-skeleton-line.is-title {
+	height: 30px;
+	width: 45%;
+}
+.portal-skeleton-line.is-stepper {
+	height: 44px;
+	margin-top: 8px;
+}
+.portal-skeleton-avatar {
+	width: 76px;
+	height: 76px;
+	border-radius: 50%;
+	flex: 0 0 auto;
+}
+@keyframes portal-shimmer {
+	0% { background-position: 200% 0; }
+	100% { background-position: -200% 0; }
+}
+
+/* ---------- Focus rings ---------- */
+.portal-shell :focus-visible {
+	outline: 3px solid var(--portal-accent);
+	outline-offset: 2px;
+}
+
+/* ---------- Bottom tab bar + More sheet (mobile) ---------- */
+.portal-tabbar,
+.portal-sheet,
+.portal-sheet-scrim {
+	display: none;
+}
+.portal-tab-link {
+	flex: 1 1 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	min-width: 44px;
+	min-height: 48px;
+	padding: 4px 2px;
+	border: 0;
+	background: transparent;
+	color: var(--portal-label-2);
+	font: inherit;
+	text-decoration: none;
+	cursor: pointer;
+	transition: color 0.3s var(--portal-ease);
+}
+.portal-tab-link.is-active {
+	color: var(--portal-accent-text);
+}
+.portal-tab-label {
+	font-size: 0.6875rem;
+	font-weight: 600;
+	line-height: 1.2;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.portal-sheet-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 4px 4px 8px 16px;
+}
+.portal-sheet-title {
+	margin: 0;
+	font-size: 1.375rem;
+	font-weight: 700;
+	color: var(--portal-label);
+}
+.portal-sheet-close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border: 0;
+	border-radius: 50%;
+	background: var(--portal-fill);
+	color: var(--portal-label);
+	cursor: pointer;
+}
+.portal-sheet-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	border-radius: var(--portal-radius-m);
+	background: var(--portal-bg-grouped);
+	overflow: hidden;
+}
+.portal-sheet-link {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 48px;
+	padding: 10px 16px;
+	color: var(--portal-label);
+	font-size: 1.0625rem;
+	text-decoration: none;
+}
+.portal-sheet-list li + li .portal-sheet-link::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 48px;
+	right: 0;
+	height: 0.5px;
+	background: var(--portal-separator);
+}
+.portal-sheet-link .icon:first-child {
+	color: var(--portal-accent);
+}
+.portal-sheet-link.is-active {
+	font-weight: 600;
+	color: var(--portal-accent-text);
+}
+.portal-sheet-chevron {
+	margin-left: auto;
+	color: var(--portal-label-2);
+}
+.portal-sheet-signout {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 48px;
+	margin-top: 12px;
+	border: 0;
+	border-radius: var(--portal-radius-m);
+	background: var(--portal-bg-grouped);
+	color: var(--portal-red-text);
+	font: inherit;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.portal-topbar,
+	.portal-tabbar {
+		background: var(--portal-bg-elevated);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+	.portal-shell .portal-kpi-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (max-width: 899px) {
+	.portal-shell {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
+		grid-template-areas:
+			"topbar"
+			"main";
+	}
+	.portal-sidebar {
+		display: none;
+	}
+	.portal-topbar {
+		padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+		min-height: 52px;
+	}
+	.portal-topbar-logo {
+		display: block;
+	}
+	.portal-topbar-title {
+		position: absolute;
+		left: 50%;
+		transform: translateX(-50%);
+		max-width: 40%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.portal-topbar-user,
+	.portal-shell .portal-signout {
+		display: none;
+	}
+	.portal-shell .portal-main {
+		padding: 20px 16px calc(var(--portal-tabbar-h) + env(safe-area-inset-bottom) + 24px);
+	}
+	.portal-two-col {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.portal-tabbar {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 30;
+		display: flex;
+		align-items: stretch;
+		min-height: var(--portal-tabbar-h);
+		padding: 2px 4px env(safe-area-inset-bottom);
+		background: var(--portal-glass-bg);
+		-webkit-backdrop-filter: blur(24px) saturate(180%);
+		backdrop-filter: blur(24px) saturate(180%);
+		border-top: 0.5px solid var(--portal-separator);
+	}
+	.portal-sheet-scrim {
+		display: block;
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+		background: rgba(0, 0, 0, 0.32);
+	}
+	.portal-sheet {
+		display: block;
+		position: fixed;
+		left: 8px;
+		right: 8px;
+		bottom: calc(var(--portal-tabbar-h) + env(safe-area-inset-bottom) + 8px);
+		z-index: 41;
+		max-height: 70vh;
+		overflow-y: auto;
+		padding: 12px;
+		border-radius: var(--portal-radius-l);
+		background: var(--portal-bg-elevated);
+		box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+		animation: portal-sheet-in 0.3s var(--portal-ease);
+	}
+	.portal-large-title {
+		font-size: 1.75rem;
+	}
+	.portal-hero,
+	.portal-identity {
+		padding: 18px;
+		border-radius: var(--portal-radius-m);
+	}
+	.portal-consultant-card {
+		margin-left: 0;
+		width: 100%;
+	}
+	.portal-settings-row {
+		flex-wrap: wrap;
+	}
+	.portal-settings-select,
+	.portal-settings-input {
+		max-width: 100%;
+		flex: 1 1 100%;
+		text-align: left;
+		min-height: 44px;
+	}
+	.portal-list-row {
+		flex-wrap: wrap;
+	}
+	.portal-btn,
+	.portal-segment {
+		min-height: 44px;
+	}
+}
+@media (max-width: 520px) {
+	.portal-shell .portal-kpi-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+	.portal-hero-identity {
+		align-items: flex-start;
+	}
+	.portal-avatar-lg {
+		width: 48px;
+		height: 48px;
+		font-size: 1.125rem;
+	}
+	.portal-shell .portal-step {
+		min-width: 72px;
+	}
+}
+@keyframes portal-sheet-in {
+	from { transform: translateY(12px); opacity: 0; }
+	to { transform: translateY(0); opacity: 1; }
+}
+
+
+/* ---------- Portal loading skeletons and empty-state placeholders ---------- */
+.portal-loading {
+	display: flex;
+	flex-direction: column;
+	gap: inherit;
+}
+.portal-skeleton-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 0;
+	border-top: 0.5px solid var(--portal-hairline);
+}
+.portal-skeleton-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.portal-skeleton-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+}
+.portal-skeleton-circle {
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	flex: 0 0 auto;
+}
+.portal-skeleton-circle.is-small {
+	width: 14px;
+	height: 14px;
+	margin-top: 4px;
+}
+.portal-skeleton-pill {
+	width: 76px;
+	height: 24px;
+	border-radius: 999px;
+	flex: 0 0 auto;
+}
+.portal-skeleton-end {
+	margin-left: auto;
+}
+.portal-skeleton-fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+}
+.portal-skeleton-field {
+	height: 44px;
+	border-radius: var(--portal-radius-s);
+}
+.portal-skeleton-drop {
+	height: 96px;
+	border-radius: var(--portal-radius-m);
+}
+.portal-skeleton-input {
+	height: 44px;
+	border-radius: var(--portal-radius-s);
+	flex: 1 1 auto;
+}
+.portal-skeleton-button {
+	width: 88px;
+	height: 44px;
+	border-radius: var(--portal-radius-s);
+	flex: 0 0 auto;
+}
+.portal-skeleton-chat {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 8px 0;
+}
+.portal-skeleton-bubble {
+	height: 58px;
+	width: 62%;
+	border-radius: 14px;
+}
+.portal-skeleton-bubble.is-short {
+	width: 44%;
+	height: 44px;
+}
+.portal-skeleton-bubble.is-theirs {
+	align-self: flex-start;
+}
+.portal-skeleton-bubble.is-mine {
+	align-self: flex-end;
+}
+.portal-skeleton-composer {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.portal-shell .portal-skeleton-tiles {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.portal-kpi-label .icon {
+	color: var(--portal-label-2);
+}
+.portal-kpi-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.portal-empty.is-compact {
+	padding: 18px 12px;
+}
+.portal-empty.is-compact .portal-empty-icon {
+	width: 38px;
+	height: 38px;
+}
+.portal-empty-actions:empty {
+	display: none;
+}
+.portal-shell input::placeholder,
+.portal-shell textarea::placeholder {
+	color: var(--portal-label-2);
+	opacity: 1;
+}
+@media (max-width: 640px) {
+	.portal-skeleton-fields {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.portal-shell .portal-skeleton-tiles {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.portal-skeleton-bubble {
+		width: 80%;
+	}
+}
+
+/* Client portal proposal document: lead proposal sections with per-section revision. */
+.portal-proposal-section {
+	padding: 14px 0;
+	border-top: 1px solid var(--portal-hairline, var(--border));
+}
+
+.portal-proposal-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 6px;
+}
+
+.portal-proposal-section-head .card-title {
+	margin: 0;
+}
+
+.portal-section-revise-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+}
+
+.portal-proposal-value {
+	margin: 0;
+	font-size: 15px;
+	color: var(--portal-label, inherit);
+}
+
+.portal-proposal-value.is-muted {
+	color: var(--portal-label-2, #667085);
+}
+
+.portal-proposal-summary {
+	white-space: pre-wrap;
+}
+
+.portal-proposal-pricing {
+	margin: 4px 0 0;
+	display: grid;
+	gap: 6px;
+}
+
+.portal-proposal-pricing-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 14px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--portal-hairline, var(--border));
+}
+
+.portal-proposal-pricing-row dt {
+	color: var(--portal-label-2, #667085);
+}
+
+.portal-proposal-pricing-row dd {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.portal-proposal-pricing-row.is-net {
+	border-bottom: 0;
+	font-size: 16px;
+	font-weight: 700;
+}
+
+.portal-proposal-pricing-row.is-net dt {
+	color: var(--portal-label, inherit);
+}
+
+.portal-section-revision {
+	margin-top: 10px;
+	padding: 12px;
+	border-radius: var(--portal-radius-s, 10px);
+	background: var(--portal-fill, rgba(120, 120, 128, 0.12));
+	display: grid;
+	gap: 8px;
+}
+
+.portal-section-revision-label {
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.portal-proposal-approve {
+	padding-top: 14px;
+	border-top: 1px solid var(--portal-hairline, var(--border));
+}
+
+.portal-proposal-approved {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	font-weight: 600;
+	color: var(--portal-green-text, #1d7a36);
+}
+
+.staff-proposal-section-badge {
+	display: inline-block;
+	margin-left: 8px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #1849a9;
+	background-color: #eff4ff;
+}
+
+/* Client proposal: make section revision buttons read as company-blue actions. */
+.portal-shell .portal-section-revise-btn {
+	border-color: var(--blue, #264dcd);
+	color: var(--blue, #264dcd);
+	background: #ffffff;
+}
+.portal-shell .portal-section-revise-btn:hover:not(:disabled) {
+	background: var(--blue-50, #eef1fb);
+}
+.portal-shell .portal-proposal-approve .btn-primary {
+	background: var(--blue, #264dcd);
+	border-color: var(--blue, #264dcd);
+	color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------
+   Client portal and Sales proposals: primary and secondary buttons, redesigned (design_skill.md)
+   Scoped to .portal-shell and .sp-page, so other staff screens keep the shared .btn styles.
+   One shape for both: 12px rounded rectangle, same height and padding.
+   Primary   = filled company blue (#264dcd), white label.
+   Secondary = white with a company-blue outline and label.
+   --------------------------------------------------------------------- */
+.portal-shell .portal-btn:not(.portal-btn-tinted),
+.portal-shell .btn.btn-primary,
+.sp-page .btn.btn-primary,
+.shell--sales .btn.btn-primary,
+.sales-page .btn.btn-primary,
+.portal-shell .btn.btn-secondary,
+.sp-page .btn.btn-secondary,
+.shell--sales .btn.btn-secondary,
+.sales-page .btn.btn-secondary,
+.portal-shell .portal-mini-btn,
+.portal-shell .portal-profile-retry {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 9px 20px;
+	border: 1.5px solid transparent;
+	border-radius: 12px;
+	font-family: var(--portal-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.25;
+	letter-spacing: -0.005em;
+	text-align: center;
+	text-decoration: none;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition:
+		background-color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		border-color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		box-shadow 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Primary: the one filled action */
+.portal-shell .portal-btn.portal-btn-primary,
+.portal-shell .btn.btn-primary,
+.sp-page .btn.btn-primary,
+.shell--sales .btn.btn-primary,
+.sales-page .btn.btn-primary,
+.portal-shell .portal-proposal-approve .btn.btn-primary,
+.portal-shell .portal-mini-btn.is-primary {
+	background: #264dcd;
+	border-color: #264dcd;
+	color: #ffffff;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.18),
+		0 1px 2px rgba(15, 27, 61, 0.16),
+		0 4px 12px rgba(38, 77, 205, 0.22);
+}
+.portal-shell .portal-btn.portal-btn-primary:hover:not(:disabled),
+.portal-shell .btn.btn-primary:hover:not(:disabled),
+.sp-page .btn.btn-primary:hover:not(:disabled),
+.shell--sales .btn.btn-primary:hover:not(:disabled),
+.sales-page .btn.btn-primary:hover:not(:disabled),
+.portal-shell .portal-proposal-approve .btn.btn-primary:hover:not(:disabled),
+.portal-shell .portal-mini-btn.is-primary:hover:not(:disabled) {
+	background: #3459d6;
+	border-color: #3459d6;
+	color: #ffffff;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.18),
+		0 2px 4px rgba(15, 27, 61, 0.16),
+		0 6px 16px rgba(38, 77, 205, 0.28);
+}
+.portal-shell .portal-btn.portal-btn-primary:active:not(:disabled),
+.portal-shell .btn.btn-primary:active:not(:disabled),
+.sp-page .btn.btn-primary:active:not(:disabled),
+.shell--sales .btn.btn-primary:active:not(:disabled),
+.sales-page .btn.btn-primary:active:not(:disabled),
+.portal-shell .portal-proposal-approve .btn.btn-primary:active:not(:disabled),
+.portal-shell .portal-mini-btn.is-primary:active:not(:disabled) {
+	background: #2049cf;
+	border-color: #2049cf;
+	color: #ffffff;
+	box-shadow: inset 0 2px 4px rgba(10, 20, 60, 0.28);
+	transform: scale(0.98);
+}
+
+/* Secondary: outlined, clearly a button, clearly not the main action */
+.portal-shell .portal-btn.portal-btn-secondary,
+.portal-shell .btn.btn-secondary,
+.sp-page .btn.btn-secondary,
+.shell--sales .btn.btn-secondary,
+.sales-page .btn.btn-secondary,
+.portal-shell .portal-mini-btn:not(.is-primary),
+.portal-shell .portal-section-revise-btn,
+.portal-shell .portal-profile-retry {
+	background: #ffffff;
+	border: 1.5px solid #264dcd;
+	color: #2049cf;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.06);
+}
+.portal-shell .portal-btn.portal-btn-secondary:hover:not(:disabled),
+.portal-shell .btn.btn-secondary:hover:not(:disabled),
+.sp-page .btn.btn-secondary:hover:not(:disabled),
+.shell--sales .btn.btn-secondary:hover:not(:disabled),
+.sales-page .btn.btn-secondary:hover:not(:disabled),
+.portal-shell .portal-mini-btn:not(.is-primary):hover:not(:disabled),
+.portal-shell .portal-section-revise-btn:hover:not(:disabled),
+.portal-shell .portal-profile-retry:hover:not(:disabled) {
+	background: #eef2ff;
+	border-color: #3459d6;
+	color: #2049cf;
+	box-shadow: 0 2px 6px rgba(38, 77, 205, 0.14);
+}
+.portal-shell .portal-btn.portal-btn-secondary:active:not(:disabled),
+.portal-shell .btn.btn-secondary:active:not(:disabled),
+.sp-page .btn.btn-secondary:active:not(:disabled),
+.shell--sales .btn.btn-secondary:active:not(:disabled),
+.sales-page .btn.btn-secondary:active:not(:disabled),
+.portal-shell .portal-mini-btn:not(.is-primary):active:not(:disabled),
+.portal-shell .portal-section-revise-btn:active:not(:disabled),
+.portal-shell .portal-profile-retry:active:not(:disabled) {
+	background: #dbe3fb;
+	border-color: #2049cf;
+	color: #2049cf;
+	box-shadow: none;
+	transform: scale(0.98);
+}
+
+/* Compact row actions keep the same shape at a smaller size */
+.portal-shell .portal-mini-btn,
+.portal-shell .portal-section-revise-btn {
+	min-height: 32px;
+	padding: 5px 12px;
+	gap: 6px;
+	border-radius: 10px;
+	font-size: 0.8125rem;
+}
+
+/* Disabled */
+.portal-shell .portal-btn:disabled,
+.portal-shell .btn.btn-primary:disabled,
+.sp-page .btn.btn-primary:disabled,
+.shell--sales .btn.btn-primary:disabled,
+.sales-page .btn.btn-primary:disabled,
+.portal-shell .btn.btn-secondary:disabled,
+.sp-page .btn.btn-secondary:disabled,
+.shell--sales .btn.btn-secondary:disabled,
+.sales-page .btn.btn-secondary:disabled,
+.portal-shell .portal-mini-btn:disabled,
+.portal-shell .portal-profile-retry:disabled {
+	opacity: 0.45;
+	box-shadow: none;
+	transform: none;
+	cursor: not-allowed;
+}
+
+/* Keyboard focus: visible ring on every portal button */
+.portal-shell .portal-btn:focus-visible,
+.portal-shell .btn.btn-primary:focus-visible,
+.sp-page .btn.btn-primary:focus-visible,
+.shell--sales .btn.btn-primary:focus-visible,
+.sales-page .btn.btn-primary:focus-visible,
+.portal-shell .btn.btn-secondary:focus-visible,
+.sp-page .btn.btn-secondary:focus-visible,
+.shell--sales .btn.btn-secondary:focus-visible,
+.sales-page .btn.btn-secondary:focus-visible,
+.portal-shell .portal-mini-btn:focus-visible,
+.portal-shell .portal-profile-retry:focus-visible {
+	outline: 3px solid #264dcd;
+	outline-offset: 2px;
+}
+
+/* Touch layouts: 44px targets */
+@media (max-width: 899px), (pointer: coarse) {
+	.portal-shell .portal-btn:not(.portal-btn-tinted),
+	.portal-shell .btn.btn-primary,
+	.sp-page .btn.btn-primary,
+	.shell--sales .btn.btn-primary,
+	.sales-page .btn.btn-primary,
+	.portal-shell .btn.btn-secondary,
+	.sp-page .btn.btn-secondary,
+	.shell--sales .btn.btn-secondary,
+	.sales-page .btn.btn-secondary,
+	.portal-shell .portal-mini-btn,
+	.portal-shell .portal-profile-retry {
+		min-height: 44px;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.portal-shell .portal-btn.portal-btn-secondary,
+	.portal-shell .btn.btn-secondary,
+	.sp-page .btn.btn-secondary,
+	.shell--sales .btn.btn-secondary,
+	.sales-page .btn.btn-secondary,
+	.portal-shell .portal-mini-btn:not(.is-primary),
+	.portal-shell .portal-section-revise-btn,
+	.portal-shell .portal-profile-retry {
+		border-width: 2px;
+		color: #1b3fb0;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.nf-owl,
 	.nf-bubble,
@@ -8153,4 +10768,3463 @@ button.cal-pill:disabled {
 	.note-toast-progress {
 		animation: none;
 	}
+	.portal-skeleton,
+	.portal-sheet {
+		animation: none;
+	}
+	.portal-sidebar-link,
+	.portal-sidebar-link .icon,
+	.portal-shell .portal-lang-btn,
+	.portal-shell .portal-signout,
+	.portal-shell .portal-kpi,
+	.portal-btn,
+	.portal-segment,
+	.portal-tab-link {
+		transition: none;
+	}
+	.portal-shell .portal-kpi:hover,
+	.portal-shell .portal-kpi:active,
+	.portal-btn:active {
+		transform: none;
+	}
+
+	.portal-shell .btn.btn-primary,
+	.sp-page .btn.btn-primary,
+	.portal-shell .btn.btn-secondary,
+	.sp-page .btn.btn-secondary,
+	.portal-shell .portal-mini-btn,
+	.portal-shell .portal-profile-retry {
+		transition: none;
+	}
+	.portal-shell .btn.btn-primary:active,
+	.sp-page .btn.btn-primary:active,
+	.portal-shell .btn.btn-secondary:active,
+	.sp-page .btn.btn-secondary:active,
+	.portal-shell .portal-mini-btn:active,
+	.portal-shell .portal-profile-retry:active {
+		transform: none;
+	}
+}
+
+/* ---------------------------------------------------------------------
+   Client portal: payment options (PayPal, Stripe, Bank Transfer, GCash, Maya)
+   Light company-blue theme. Selected state uses a blue border, tint and a
+   check icon, so selection is not shown by color alone.
+   --------------------------------------------------------------------- */
+.portal-shell .portal-pay-options-sub {
+	margin: 4px 0 16px;
+}
+.portal-shell .portal-pay-methods {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+	gap: 12px;
+}
+.portal-shell .portal-pay-method {
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	align-items: center;
+	column-gap: 12px;
+	row-gap: 8px;
+	min-height: 88px;
+	padding: 14px;
+	text-align: left;
+	background: #ffffff;
+	border: 1.5px solid #d9e0f3;
+	border-radius: 14px;
+	color: #0f172a;
+	font-family: var(--portal-font);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition:
+		background-color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		border-color 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+		box-shadow 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.portal-shell .portal-pay-method:hover {
+	border-color: #3459d6;
+	background: #f7f9ff;
+}
+.portal-shell .portal-pay-method:focus-visible {
+	outline: 3px solid #264dcd;
+	outline-offset: 2px;
+}
+.portal-shell .portal-pay-method.is-selected {
+	border-color: #264dcd;
+	background: #eef2ff;
+	box-shadow: inset 0 0 0 1px #264dcd;
+}
+.portal-shell .portal-pay-method-icon {
+	grid-row: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 12px;
+	background: #eef2ff;
+	color: #264dcd;
+}
+.portal-shell .portal-pay-method.is-selected .portal-pay-method-icon {
+	background: #264dcd;
+	color: #ffffff;
+}
+.portal-shell .portal-pay-method-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.portal-shell .portal-pay-method-name {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.3;
+	color: #0f172a;
+}
+.portal-shell .portal-pay-method-hint {
+	font-size: 0.8125rem;
+	line-height: 1.35;
+	color: rgba(60, 60, 67, 0.78);
+}
+.portal-shell .portal-pay-method-status {
+	grid-column: 1 / -1;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: #2049cf;
+}
+.portal-shell .portal-pay-detail {
+	margin-top: 16px;
+	padding: 16px;
+	border-radius: 14px;
+	background: #f7f8fd;
+	border: 1px solid #e1e6f5;
+}
+.portal-shell .portal-pay-detail-head {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+.portal-shell .portal-pay-detail-head .portal-pay-method-icon {
+	flex: 0 0 auto;
+}
+.portal-shell .portal-pay-detail-title {
+	margin: 0 0 4px;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: #0f172a;
+}
+.portal-shell .portal-pay-detail-text {
+	margin: 0;
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	color: rgba(30, 41, 59, 0.9);
+}
+.portal-shell .portal-pay-steps {
+	margin: 12px 0 0;
+	padding-left: 22px;
+	display: grid;
+	gap: 6px;
+	font-size: 0.875rem;
+	line-height: 1.45;
+	color: rgba(30, 41, 59, 0.9);
+}
+.portal-shell .portal-pay-detail-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 14px;
+}
+.portal-shell .portal-pay-upload {
+	position: relative;
+	overflow: hidden;
+	cursor: pointer;
+}
+.portal-shell .portal-pay-file-input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+}
+.portal-shell .portal-pay-upload:focus-within {
+	outline: 3px solid #264dcd;
+	outline-offset: 2px;
+}
+.portal-shell .portal-pay-proof-status {
+	margin: 12px 0 0;
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: #2049cf;
+}
+.portal-shell .portal-invoice-methods {
+	display: grid;
+	gap: 8px;
+	margin-top: 12px;
+}
+.portal-shell .portal-invoice-methods-label {
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: rgba(60, 60, 67, 0.78);
+}
+.portal-shell .portal-invoice-methods .portal-pay-methods {
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.portal-shell .portal-invoice-methods .portal-pay-method {
+	min-height: 72px;
+	padding: 10px 12px;
+}
+@media (min-width: 1100px) {
+	.portal-shell .portal-pay-options .portal-pay-methods {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+	}
+}
+@media (max-width: 599px) {
+	.portal-shell .portal-pay-methods,
+	.portal-shell .portal-invoice-methods .portal-pay-methods {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* =====================================================================
+   Marketing Department — Apple HIG redesign (design_skill.md)
+   Scoped to .shell--marketing and .mkt-page so other departments and
+   the client portal remain untouched.
+   ===================================================================== */
+.shell--marketing {
+	color-scheme: light;
+	--mkt-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--mkt-accent: var(--blue);
+	--mkt-accent-fill: var(--blue);
+	--mkt-accent-hover: var(--blue-hover);
+	--mkt-accent-text: var(--blue-dark);
+	--mkt-accent-tint: var(--blue-50);
+	--mkt-accent-tint-2: var(--blue-100);
+	--mkt-label: #0f172a;
+	--mkt-label-2: rgba(60, 60, 67, 0.78);
+	--mkt-separator: rgba(60, 60, 67, 0.22);
+	--mkt-hairline: rgba(60, 60, 67, 0.12);
+	--mkt-bg-grouped: #f4f6fc;
+	--mkt-bg-cell: #ffffff;
+	--mkt-bg-elevated: #f7f8fd;
+	--mkt-sidebar-bg: var(--blue);
+	--mkt-glass-bg: rgba(255, 255, 255, 0.78);
+	--mkt-fill: rgba(38, 77, 205, 0.08);
+	--mkt-fill-hover: rgba(38, 77, 205, 0.13);
+	--mkt-card-border: #e1e6f5;
+	--mkt-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--mkt-radius-s: 10px;
+	--mkt-radius-m: 14px;
+	--mkt-radius-l: 22px;
+	--mkt-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--mkt-dur: 0.32s;
+	--shell-frame: var(--mkt-bg-grouped);
+
+	padding: 0;
+	gap: 0;
+	background: var(--mkt-bg-grouped);
+	color: var(--mkt-label);
+	font-family: var(--mkt-font);
+	-webkit-font-smoothing: antialiased;
+}
+
+.mkt-page {
+	--mkt-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--mkt-accent: var(--blue);
+	--mkt-accent-fill: var(--blue);
+	--mkt-accent-hover: var(--blue-hover);
+	--mkt-accent-text: var(--blue-dark);
+	--mkt-accent-tint: var(--blue-50);
+	--mkt-accent-tint-2: var(--blue-100);
+	--mkt-label: #0f172a;
+	--mkt-label-2: rgba(60, 60, 67, 0.78);
+	--mkt-separator: rgba(60, 60, 67, 0.22);
+	--mkt-hairline: rgba(60, 60, 67, 0.12);
+	--mkt-bg-grouped: #f4f6fc;
+	--mkt-bg-cell: #ffffff;
+	--mkt-bg-elevated: #f7f8fd;
+	--mkt-glass-bg: rgba(255, 255, 255, 0.78);
+	--mkt-fill: rgba(38, 77, 205, 0.08);
+	--mkt-fill-hover: rgba(38, 77, 205, 0.13);
+	--mkt-card-border: #e1e6f5;
+	--mkt-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--mkt-radius-s: 10px;
+	--mkt-radius-m: 14px;
+	--mkt-radius-l: 22px;
+	--mkt-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--mkt-dur: 0.32s;
+	font-family: var(--mkt-font);
+	color: var(--mkt-label);
+}
+
+
+/* ---------- Marketing shell frame, sidebar & Liquid Glass topbar ---------- */
+.shell--marketing .shell-frame {
+	gap: 0;
+	padding: 0;
+	border-radius: 0;
+	background: var(--mkt-bg-grouped);
+}
+
+.shell--marketing .shell-sidebar {
+	flex: 0 0 256px;
+	width: 256px;
+	gap: 12px;
+	padding: 16px 12px;
+	background: var(--mkt-sidebar-bg);
+	color: #ffffff;
+	border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.shell--marketing .shell-brand {
+	height: 52px;
+	padding: 6px 12px;
+	border-radius: var(--mkt-radius-s);
+}
+
+.shell--marketing .shell-nav {
+	padding-right: 4px;
+}
+
+.shell--marketing .nav-list {
+	gap: 3px;
+}
+
+.shell--marketing .nav-link {
+	min-height: 36px;
+	padding: 7px 10px;
+	border-radius: var(--mkt-radius-s);
+	color: rgba(255, 255, 255, 0.88);
+	font-family: var(--mkt-font);
+	font-size: 0.875rem;
+	font-weight: 500;
+	transition:
+		background-color var(--mkt-dur) var(--mkt-ease),
+		color var(--mkt-dur) var(--mkt-ease);
+}
+
+.shell--marketing .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--marketing .nav-link.is-branch-active {
+	color: #ffffff;
+	font-weight: 600;
+}
+
+.shell--marketing .nav-link.is-active,
+.shell--marketing .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+	font-weight: 600;
+}
+
+.shell--marketing .nav-icon {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	border-radius: 8px;
+}
+
+.shell--marketing .nav-link:hover .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--marketing .nav-link.is-branch-active .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--marketing .nav-link.is-active .nav-icon,
+.shell--marketing .nav-link.is-active:hover .nav-icon {
+	background: var(--blue-50);
+	color: var(--blue);
+}
+
+.shell--marketing .nav-children {
+	margin: 3px 0 6px 18px;
+	padding-left: 10px;
+	border-left: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.shell--marketing .nav-children .nav-link {
+	min-height: 32px;
+	padding: 6px 10px;
+	font-size: 0.8125rem;
+	color: rgba(255, 255, 255, 0.82);
+}
+
+.shell--marketing .nav-children .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--marketing .nav-children .nav-link.is-active,
+.shell--marketing .nav-children .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+}
+
+.shell--marketing .nav-subicon {
+	color: rgba(255, 255, 255, 0.78);
+}
+
+.shell--marketing .nav-children .nav-link:hover .nav-subicon {
+	color: #ffffff;
+}
+
+.shell--marketing .nav-children .nav-link.is-active .nav-subicon {
+	color: var(--blue);
+}
+
+.shell--marketing .nav-link:focus-visible {
+	outline: 2.5px solid #ffffff;
+	outline-offset: 2px;
+}
+
+/* Liquid Glass topbar (floating control layer only, never in content) */
+.shell--marketing .shell-topbar {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	height: auto;
+	min-height: 60px;
+	margin-bottom: 0;
+	padding: 10px 28px;
+	background: var(--mkt-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border-bottom: 0.5px solid var(--mkt-separator);
+}
+
+.shell--marketing .shell-user {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .shell-user:hover {
+	background: var(--mkt-fill);
+	color: var(--mkt-label);
+}
+
+.shell--marketing .shell-user-name {
+	color: var(--mkt-label);
+}
+
+.shell--marketing .shell-user-role {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .shell-search input {
+	height: 38px;
+	border: 1px solid var(--mkt-separator);
+	border-radius: var(--mkt-radius-s);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+	font-family: var(--mkt-font);
+	font-size: 0.875rem;
+	transition:
+		background-color var(--mkt-dur) var(--mkt-ease),
+		border-color var(--mkt-dur) var(--mkt-ease),
+		box-shadow var(--mkt-dur) var(--mkt-ease);
+}
+
+.shell--marketing .shell-search input::placeholder {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .shell-search-icon,
+.shell--marketing .shell-search-filter {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .shell-search-filter:hover {
+	background: var(--mkt-fill);
+	color: var(--mkt-label);
+}
+
+.shell--marketing .shell-topbar .shell-search input:focus {
+	border-color: var(--mkt-accent);
+	background: var(--mkt-bg-cell);
+	box-shadow: 0 0 0 3px var(--mkt-accent-tint-2);
+}
+
+.shell--marketing .shell-pill {
+	height: 36px;
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-s);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+	font-size: 0.8125rem;
+}
+
+.shell--marketing .shell-pill .icon {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .shell-topbar .round-btn {
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--mkt-card-border);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+	transition:
+		background-color var(--mkt-dur) var(--mkt-ease),
+		border-color var(--mkt-dur) var(--mkt-ease),
+		color var(--mkt-dur) var(--mkt-ease);
+}
+
+.shell--marketing .shell-topbar .round-btn:hover {
+	border-color: var(--mkt-accent);
+	background: var(--mkt-accent-tint);
+	color: var(--mkt-accent-text);
+}
+
+.shell--marketing .shell-topbar .round-btn-avatar {
+	border-color: var(--mkt-accent-fill);
+	background: var(--mkt-accent-fill);
+	color: #ffffff;
+}
+
+.shell--marketing .shell-topbar .round-btn-avatar:hover {
+	background: var(--mkt-accent-hover);
+	color: #ffffff;
+}
+
+.shell--marketing .shell-bell-dot {
+	box-shadow: 0 0 0 2px var(--mkt-bg-cell);
+}
+
+.shell--marketing .shell-content {
+	padding: 28px 32px 48px;
+	border-radius: 0;
+	background: var(--mkt-bg-grouped);
+	color: var(--mkt-label);
+}
+
+/* ---------- Shared Marketing page typography, cards, forms & tables ---------- */
+.shell--marketing .page-title,
+.mkt-page .page-title {
+	margin: 0;
+	font-size: 1.75rem;
+	line-height: 1.22;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: var(--mkt-label);
+}
+
+.mkt-large-title {
+	font-size: 2rem;
+	line-height: 1.18;
+	letter-spacing: -0.025em;
+}
+
+.shell--marketing .page-sub,
+.mkt-page .page-sub {
+	margin: 4px 0 0;
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	color: var(--mkt-label-2);
+}
+
+.mkt-eyebrow {
+	margin: 0 0 4px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--mkt-accent-text);
+}
+
+.mkt-tabular {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Marketing Dashboard hero */
+.mkt-hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 16px 24px;
+	align-items: center;
+	padding: 24px 26px;
+	margin-bottom: 20px;
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-l);
+	background: var(--mkt-bg-cell);
+	box-shadow: var(--mkt-shadow);
+}
+
+.mkt-hero-main {
+	min-width: 0;
+}
+
+.mkt-hero-sub {
+	max-width: 56ch;
+}
+
+.mkt-hero-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.mkt-action-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 38px;
+	padding: 0 14px;
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-s);
+	background: var(--mkt-bg-elevated);
+	color: var(--mkt-label);
+	font-family: var(--mkt-font);
+	font-size: 0.875rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition:
+		background-color var(--mkt-dur) var(--mkt-ease),
+		border-color var(--mkt-dur) var(--mkt-ease),
+		color var(--mkt-dur) var(--mkt-ease);
+}
+
+.mkt-action-btn:hover {
+	border-color: var(--mkt-accent);
+	background: var(--mkt-accent-tint);
+	color: var(--mkt-accent-text);
+}
+
+.mkt-action-btn.is-primary {
+	border-color: var(--mkt-accent-fill);
+	background: var(--mkt-accent-fill);
+	color: #ffffff;
+}
+
+.mkt-action-btn.is-primary:hover {
+	border-color: var(--mkt-accent-hover);
+	background: var(--mkt-accent-hover);
+	color: #ffffff;
+}
+
+.mkt-action-btn:focus-visible,
+.mkt-back-btn:focus-visible,
+.mkt-registrant-row:focus-visible {
+	outline: 2.5px solid var(--mkt-accent);
+	outline-offset: 2px;
+}
+
+.mkt-hero-strip {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding-top: 14px;
+	border-top: 0.5px solid var(--mkt-hairline);
+}
+
+.mkt-hero-pill {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+	padding: 5px 12px;
+	border-radius: 999px;
+	background: var(--mkt-fill);
+	color: var(--mkt-label-2);
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+
+.mkt-hero-pill strong {
+	color: var(--mkt-label);
+	font-weight: 700;
+}
+
+/* KPI summary strip on Events, FSW, Walk-in */
+.mkt-kpi-strip {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 12px;
+}
+
+.mkt-kpi-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 16px;
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-m);
+	background: var(--mkt-bg-cell);
+}
+
+.mkt-kpi-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 38px;
+	width: 38px;
+	height: 38px;
+	border-radius: 10px;
+	background: var(--mkt-accent-tint);
+	color: var(--mkt-accent-text);
+}
+
+.mkt-kpi-body {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.mkt-kpi-label {
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--mkt-label-2);
+}
+
+.mkt-kpi-value {
+	font-size: 1.375rem;
+	line-height: 1.15;
+	font-weight: 700;
+	color: var(--mkt-label);
+}
+
+/* Detail heroes (MarketingLead, MarketingEvent) */
+.mkt-detail-hero {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 20px 24px;
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-l);
+	background: var(--mkt-bg-cell);
+	box-shadow: var(--mkt-shadow);
+}
+
+.mkt-back-btn {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 32px;
+	padding: 4px 10px 4px 6px;
+	border: 1px solid transparent;
+	border-radius: var(--mkt-radius-s);
+	background: var(--mkt-fill);
+	color: var(--mkt-accent-text);
+	font-family: var(--mkt-font);
+	font-size: 0.875rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition:
+		background-color var(--mkt-dur) var(--mkt-ease),
+		color var(--mkt-dur) var(--mkt-ease);
+}
+
+.mkt-back-btn:hover {
+	background: var(--mkt-accent-tint-2);
+}
+
+.mkt-meta-pills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.mkt-meta-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 11px;
+	border-radius: 999px;
+	background: var(--mkt-fill);
+	color: var(--mkt-label-2);
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.mkt-meta-pill.is-accent {
+	background: var(--mkt-accent-tint);
+	color: var(--mkt-accent-text);
+}
+
+/* Event detail two-column split */
+.mkt-event-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
+}
+
+.mkt-card-head {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-bottom: 14px;
+}
+
+.mkt-card-sub {
+	margin: 0;
+	font-size: 0.875rem;
+	line-height: 1.45;
+	color: var(--mkt-label-2);
+}
+
+.mkt-form-card .btn-primary {
+	margin-top: 14px;
+}
+
+.mkt-registrant-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--mkt-hairline);
+	border-radius: var(--mkt-radius-s);
+	overflow: hidden;
+}
+
+.mkt-registrant-item + .mkt-registrant-item {
+	border-top: 0.5px solid var(--mkt-hairline);
+}
+
+.mkt-registrant-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	min-height: 48px;
+	padding: 10px 14px;
+	border: 0;
+	background: transparent;
+	color: var(--mkt-label);
+	font-family: var(--mkt-font);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--mkt-dur) var(--mkt-ease);
+}
+
+.mkt-registrant-row:hover {
+	background: var(--mkt-accent-tint);
+}
+
+.mkt-registrant-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.mkt-registrant-name {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	color: var(--mkt-label);
+}
+
+.mkt-registrant-email {
+	font-size: 0.8125rem;
+	color: var(--mkt-label-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mkt-empty-card,
+.mkt-loading-card {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 24px;
+}
+
+.mkt-empty-inline {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 18px 16px;
+	border-radius: var(--mkt-radius-s);
+	background: var(--mkt-bg-elevated);
+	color: var(--mkt-label-2);
+}
+
+/* Cards, tables, forms & modals inside Marketing shell or .mkt-page */
+.shell--marketing .card,
+.mkt-page .card {
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-m);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+	box-shadow: none;
+}
+
+.shell--marketing .card-title,
+.mkt-page .card-title {
+	color: var(--mkt-label);
+	font-size: 1.0625rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.shell--marketing .card-desc,
+.mkt-page .card-desc {
+	color: var(--mkt-label-2);
+}
+
+.shell--marketing .stat-card,
+.mkt-page .stat-card {
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-m);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+	box-shadow: none;
+	transition:
+		border-color var(--mkt-dur) var(--mkt-ease),
+		box-shadow var(--mkt-dur) var(--mkt-ease),
+		transform var(--mkt-dur) var(--mkt-ease);
+}
+
+.shell--marketing .stat-card:hover,
+.mkt-page .stat-card:hover {
+	border-color: var(--mkt-accent);
+	box-shadow: var(--mkt-shadow);
+}
+
+.shell--marketing .stat-card.is-active,
+.mkt-page .stat-card.is-active {
+	border-color: var(--mkt-accent);
+	box-shadow: 0 0 0 3px var(--mkt-accent-tint-2);
+}
+
+.shell--marketing .portal-field,
+.mkt-page .portal-field {
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: var(--mkt-label);
+}
+
+.shell--marketing .portal-field input,
+.shell--marketing .portal-field select,
+.shell--marketing .portal-field textarea,
+.shell--marketing .portal-search input,
+.mkt-page .portal-field input,
+.mkt-page .portal-field select,
+.mkt-page .portal-field textarea,
+.mkt-page .portal-search input {
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid var(--mkt-separator);
+	border-radius: var(--mkt-radius-s);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+	font-family: var(--mkt-font);
+	font-size: 0.9375rem;
+	transition:
+		border-color var(--mkt-dur) var(--mkt-ease),
+		box-shadow var(--mkt-dur) var(--mkt-ease);
+}
+
+.shell--marketing .portal-field input:focus-visible,
+.shell--marketing .portal-field select:focus-visible,
+.shell--marketing .portal-field textarea:focus-visible,
+.shell--marketing .portal-search input:focus-visible,
+.mkt-page .portal-field input:focus-visible,
+.mkt-page .portal-field select:focus-visible,
+.mkt-page .portal-field textarea:focus-visible,
+.mkt-page .portal-search input:focus-visible {
+	outline: none;
+	border-color: var(--mkt-accent);
+	box-shadow: 0 0 0 3px var(--mkt-accent-tint-2);
+}
+
+.shell--marketing .data-table,
+.mkt-page .data-table {
+	border-collapse: separate;
+	border-spacing: 0;
+	color: var(--mkt-label);
+}
+
+.shell--marketing .data-table th,
+.mkt-page .data-table th {
+	background: var(--mkt-bg-elevated);
+	color: var(--mkt-label-2);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	border-bottom: 0.5px solid var(--mkt-separator);
+}
+
+.shell--marketing .data-table td,
+.mkt-page .data-table td {
+	border-bottom: 0.5px solid var(--mkt-hairline);
+	font-size: 0.875rem;
+	color: var(--mkt-label);
+}
+
+.shell--marketing .data-table tbody tr.is-clickable:hover td,
+.mkt-page .data-table tbody tr.is-clickable:hover td {
+	background: var(--mkt-accent-tint);
+}
+
+/* Web forms wizard inside Marketing */
+.mkt-forms-page .wizard-card {
+	border-radius: var(--mkt-radius-l);
+	box-shadow: var(--mkt-shadow);
+}
+
+.mkt-forms-page .wizard-steps {
+	background: var(--mkt-bg-elevated);
+	border-bottom: 0.5px solid var(--mkt-separator);
+}
+
+.mkt-forms-page .wizard-title {
+	color: var(--mkt-label);
+	font-size: 1.375rem;
+	letter-spacing: -0.015em;
+}
+
+.mkt-forms-page .wizard-desc,
+.mkt-forms-page .wizard-legend {
+	color: var(--mkt-label-2);
+}
+
+.mkt-forms-page .wizard-step.is-current .wizard-step-btn {
+	color: var(--mkt-label);
+}
+
+.mkt-forms-page .wizard-step.is-done .wizard-step-btn {
+	color: var(--mkt-accent-text);
+}
+
+/* Lead action bar & modals in Marketing */
+.shell--marketing .lead-action-bar,
+.mkt-page .lead-action-bar {
+	background: var(--mkt-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border: 0.5px solid var(--mkt-separator);
+}
+
+.shell--marketing .lead-action-btn,
+.mkt-page .lead-action-btn {
+	color: var(--mkt-label);
+}
+
+.shell--marketing .lead-action-btn.is-lit,
+.mkt-page .lead-action-btn.is-lit {
+	color: #ffffff;
+}
+
+.shell--marketing .lead-modal,
+.mkt-page .lead-modal {
+	border: 1px solid var(--mkt-card-border);
+	border-radius: var(--mkt-radius-l);
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+}
+
+.shell--marketing .lead-chip,
+.mkt-page .lead-chip {
+	background: var(--mkt-accent-tint);
+	color: var(--mkt-accent-text);
+}
+
+.shell--marketing .lead-card-meta,
+.mkt-page .lead-card-meta {
+	color: var(--mkt-label-2);
+}
+
+/* Responsive Marketing shell and pages */
+@media (max-width: 900px) {
+	.shell--marketing .shell-sidebar {
+		background: var(--mkt-sidebar-bg);
+		border-right: 0.5px solid var(--mkt-separator);
+		padding: 16px 12px;
+		padding-left: max(12px, env(safe-area-inset-left));
+	}
+	.shell--marketing .shell-topbar {
+		padding: 10px 16px;
+		padding-left: max(16px, env(safe-area-inset-left));
+		padding-right: max(16px, env(safe-area-inset-right));
+	}
+	.shell--marketing .shell-content {
+		padding: 18px 16px 36px;
+		padding-bottom: max(36px, env(safe-area-inset-bottom));
+		border-radius: 0;
+	}
+	.mkt-hero {
+		grid-template-columns: 1fr;
+		padding: 20px;
+	}
+	.mkt-event-grid {
+		grid-template-columns: 1fr;
+	}
+	.mkt-action-btn,
+	.mkt-back-btn,
+	.shell--marketing .nav-link,
+	.shell--marketing .shell-topbar .round-btn {
+		min-height: 44px;
+	}
+	.shell--marketing .shell-topbar .round-btn {
+		width: 44px;
+		height: 44px;
+	}
+}
+
+/* Accessibility: reduced transparency & increased contrast */
+@media (prefers-reduced-transparency: reduce) {
+	.shell--marketing .shell-topbar,
+	.shell--marketing .lead-action-bar,
+	.mkt-page .lead-action-bar {
+		background: var(--mkt-bg-elevated);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.shell--marketing,
+	.mkt-page {
+		--mkt-label-2: #334155;
+		--mkt-separator: rgba(15, 23, 42, 0.55);
+		--mkt-card-border: #64748b;
+	}
+	.shell--marketing .card,
+	.mkt-page .card,
+	.mkt-hero,
+	.mkt-detail-hero,
+	.mkt-kpi-card {
+		border-width: 1.5px;
+	}
+}
+
+/* Marketing: the selected stat card stays light (blue tint + blue ring, dark text)
+   instead of the shared dark navy active look. */
+.shell--marketing .stat-card.is-active,
+.mkt-page .stat-card.is-active {
+	border-color: var(--blue);
+	background: var(--blue-50);
+	color: #0f172a;
+	box-shadow: 0 0 0 3px var(--blue-100);
+}
+.shell--marketing .stat-card.is-active .stat-icon,
+.mkt-page .stat-card.is-active .stat-icon {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+.shell--marketing .stat-card.is-active.stat-accent-blue .stat-icon,
+.mkt-page .stat-card.is-active.stat-accent-blue .stat-icon {
+	color: var(--blue-dark);
+}
+.shell--marketing .stat-card.is-active .stat-title,
+.shell--marketing .stat-card.is-active .stat-trend-period,
+.shell--marketing .stat-card.is-active .stat-menu,
+.mkt-page .stat-card.is-active .stat-title,
+.mkt-page .stat-card.is-active .stat-trend-period,
+.mkt-page .stat-card.is-active .stat-menu {
+	color: #4b5563;
+}
+.shell--marketing .stat-card.is-active .stat-menu:hover,
+.mkt-page .stat-card.is-active .stat-menu:hover {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+.shell--marketing .stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.shell--marketing .stat-card.is-active .stat-trend.is-up .icon,
+.mkt-page .stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.mkt-page .stat-card.is-active .stat-trend.is-up .icon {
+	color: #14783a;
+}
+.shell--marketing .stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.shell--marketing .stat-card.is-active .stat-trend.is-down .icon,
+.mkt-page .stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.mkt-page .stat-card.is-active .stat-trend.is-down .icon {
+	color: #b42318;
+}
+.shell--marketing .stat-card.is-active .stat-spark,
+.mkt-page .stat-card.is-active .stat-spark {
+	stroke: var(--blue);
+}
+.shell--marketing .stat-card.is-active .stat-area-stop-top,
+.shell--marketing .stat-card.is-active .stat-area-stop-bottom,
+.mkt-page .stat-card.is-active .stat-area-stop-top,
+.mkt-page .stat-card.is-active .stat-area-stop-bottom {
+	stop-color: var(--blue-light);
+}
+.shell--marketing .stat-card.is-active:focus-visible,
+.mkt-page .stat-card.is-active:focus-visible {
+	outline-color: var(--blue);
+}
+.shell--marketing .stat-card.is-drop-target.is-active,
+.mkt-page .stat-card.is-drop-target.is-active {
+	outline-color: var(--blue);
+	box-shadow: 0 0 0 6px var(--blue-100);
+}
+.shell--marketing .stat-deck-dot.is-active::before,
+.mkt-page .stat-deck-dot.is-active::before {
+	background: var(--blue);
+}
+
+/* ---------- Marketing Events: shared calendar (components::calendar) in the light Marketing look ---------- */
+.mkt-page .mkt-events-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-wrap: wrap;
+}
+
+.mkt-page .mkt-events-actions .mkt-action-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.mkt-events-page {
+	gap: 10px;
+	padding-bottom: 24px;
+}
+
+.mkt-events-page .mkt-kpi-card {
+	padding: 8px 14px;
+}
+
+.mkt-page .mkt-events-calendar {
+	display: flex;
+	flex-direction: column;
+	height: clamp(380px, calc(100vh - 340px), 540px);
+	min-height: 380px;
+	margin-bottom: 16px;
+	border: 1px solid #cbd5f0;
+	border-radius: var(--mkt-radius-l);
+	overflow: hidden;
+	background: var(--mkt-bg-cell);
+	box-shadow: var(--mkt-shadow);
+}
+
+.mkt-page .mkt-events-calendar .cal {
+	grid-template-columns: 236px minmax(0, 1fr);
+	flex: 1;
+	height: 100%;
+	min-height: 0;
+	background: var(--mkt-bg-cell);
+	color: var(--mkt-label);
+}
+
+.mkt-page .mkt-events-calendar .cal-mini {
+	padding: 12px 12px 8px;
+}
+
+.mkt-page .mkt-events-calendar .cal-mini-day {
+	min-height: 28px;
+	padding: 1px 0 2px;
+}
+
+.mkt-page .mkt-events-calendar .cal-agenda {
+	min-height: 0;
+	overflow-y: auto;
+	padding: 0 12px 12px;
+}
+
+.mkt-page .mkt-events-calendar .cal-toolbar {
+	padding: 8px 14px;
+}
+
+.mkt-page .mkt-events-calendar .cal-board {
+	min-height: 0;
+	overflow: auto;
+}
+
+.mkt-page .mkt-events-calendar .cal-month {
+	min-width: 0;
+	min-height: 100%;
+	grid-template-rows: auto;
+	grid-auto-rows: minmax(52px, 1fr);
+}
+
+.mkt-page .mkt-events-calendar .cal-mcell {
+	min-height: 52px;
+	padding: 4px 6px;
+}
+
+.mkt-page .mkt-events-calendar .cal-pill {
+	min-height: 22px;
+	padding: 2px 6px;
+	font-size: 0.72rem;
+	line-height: 1.3;
+}
+
+/* The shared calendar's side panel is navy elsewhere; Marketing keeps it light. */
+.mkt-page .mkt-events-calendar .cal-side {
+	background: var(--mkt-bg-elevated);
+	color: var(--mkt-label);
+	border-right: 1px solid var(--mkt-hairline);
+}
+
+.mkt-page .mkt-events-calendar .cal-add {
+	background: var(--blue);
+	color: #ffffff;
+	box-shadow: 0 2px 6px rgba(38, 77, 205, 0.25);
+}
+
+.mkt-page .mkt-events-calendar .cal-add:hover {
+	background: var(--blue-hover);
+}
+
+.mkt-page .mkt-events-calendar .cal-mini-wd,
+.mkt-page .mkt-events-calendar .cal-mini-day.is-out,
+.mkt-page .mkt-events-calendar .cal-agenda-empty,
+.mkt-page .mkt-events-calendar .cal-agenda-date,
+.mkt-page .mkt-events-calendar .cal-agenda-time,
+.mkt-page .mkt-events-calendar .cal-agenda-detail {
+	color: var(--mkt-label-2);
+}
+
+.mkt-page .mkt-events-calendar .cal-side .cal-icon-btn:hover,
+.mkt-page .mkt-events-calendar .cal-mini-day:hover,
+.mkt-page .mkt-events-calendar .cal-agenda-item:hover {
+	background: var(--mkt-fill-hover);
+}
+
+.mkt-page .mkt-events-calendar .cal-mini-day.is-cursor:not(.is-today) .cal-mini-num {
+	box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.mkt-page .mkt-events-calendar .cal-agenda {
+	border-top: 1px solid var(--mkt-hairline);
+}
+
+.mkt-page .mkt-events-calendar .cal-agenda-label {
+	color: var(--mkt-accent-text);
+}
+
+.mkt-page .mkt-events-form-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+@media (max-width: 900px) {
+	.mkt-page .mkt-events-calendar {
+		height: auto;
+		min-height: 0;
+	}
+	.mkt-page .mkt-events-calendar .cal {
+		height: auto;
+	}
+}
+
+
+/* Marketing lead detail (/marketing/leads/:id) reuses the Sales lead workspace
+   (.lw). Keep the Sales card, title, and field styling so both pages match. */
+.shell--marketing .lw .card {
+	border: 1px solid var(--stat-card-border);
+	border-radius: var(--radius-xl);
+	background: var(--stat-card-bg);
+	box-shadow: var(--shadow-xs);
+	color: var(--navy);
+}
+.shell--marketing .lw .lw-topbar-title .page-title {
+	font-size: var(--fs-2xl);
+	font-weight: var(--fw-bold);
+	letter-spacing: normal;
+	color: inherit;
+}
+.shell--marketing .lw .page-sub {
+	color: var(--muted);
+}
+.shell--marketing .lw .portal-field {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2, #344054);
+}
+.shell--marketing .lw .portal-field input,
+.shell--marketing .lw .portal-field select,
+.shell--marketing .lw .portal-field textarea {
+	min-height: 0;
+	padding: 9px 11px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-family: inherit;
+	font-size: 14px;
+}
+.shell--marketing .lw .portal-field input:focus-visible,
+.shell--marketing .lw .portal-field select:focus-visible,
+.shell--marketing .lw .portal-field textarea:focus-visible {
+	outline: var(--ring-sm);
+	outline-offset: var(--ring-offset);
+	border-color: var(--border);
+	box-shadow: none;
+}
+
+
+/* Lead management tables: server-side filters and pagination (shared RecordTable). */
+.lead-mgmt-filter-grid.lead-mgmt-filter-grid-wide {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	align-items: end;
+	gap: var(--space-3);
+}
+.lead-mgmt-filter-grid-wide .lead-mgmt-search-field {
+	grid-column: span 2;
+}
+.lead-mgmt-pager-left {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+}
+.lead-mgmt-per-page {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-size: var(--fs-sm);
+	font-weight: var(--fw-semibold);
+	color: var(--navy);
+}
+.lead-mgmt-per-page select {
+	min-height: 32px;
+	padding: 2px 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--white);
+	color: var(--navy);
+	font: inherit;
+}
+.lead-mgmt-page-numbers {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+.lead-mgmt-page-number {
+	min-width: 32px;
+	height: 32px;
+	padding: 0 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--white);
+	color: var(--navy);
+	font-family: var(--font);
+	font-size: var(--fs-sm);
+	font-weight: var(--fw-semibold);
+	cursor: pointer;
+}
+.lead-mgmt-page-number:hover:not(:disabled) {
+	border-color: var(--blue-100);
+	background: var(--blue-100);
+}
+.lead-mgmt-page-number.is-active {
+	border-color: var(--blue);
+	background: var(--blue);
+	color: var(--white);
+}
+.lead-mgmt-page-number:disabled {
+	cursor: default;
+	opacity: 0.7;
+}
+.lead-mgmt-page-gap {
+	padding: 0 4px;
+	color: var(--muted);
+}
+.lead-mgmt-table .portal-table.is-server-paged {
+	gap: 0;
+}
+@media (max-width: 1024px) {
+	.lead-mgmt-filter-grid.lead-mgmt-filter-grid-wide {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (max-width: 640px) {
+	.lead-mgmt-filter-grid.lead-mgmt-filter-grid-wide {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.lead-mgmt-filter-grid-wide .lead-mgmt-search-field {
+		grid-column: auto;
+	}
+	.lead-mgmt-page-label {
+		display: none;
+	}
+}
+
+
+/* =====================================================================
+   Sales Proposals — Apple HIG redesign (design_skill.md)
+   Scoped to .sp-page so other pages stay untouched. Always light, company
+   blue (--blue #264dcd). Text sizes use rem; secondary text is --muted
+   (#5b6472 on white, about 6:1).
+   ===================================================================== */
+.sp-page {
+	--sp-accent: var(--blue);
+	--sp-label: #0f172a;
+	--sp-label-2: var(--muted);
+	--sp-border: #e1e6f5;
+	--sp-hairline: rgba(60, 60, 67, 0.12);
+	--sp-grouped: #f4f6fc;
+	--sp-tint: var(--blue-50);
+	--sp-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--sp-radius-s: 10px;
+	--sp-radius-m: 14px;
+	--sp-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	color-scheme: light;
+	color: var(--sp-label);
+	gap: var(--space-5);
+}
+
+.sp-page .sp-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	padding: var(--space-5);
+	background: var(--white);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-m);
+	box-shadow: var(--sp-shadow);
+}
+
+.sp-page .sp-card-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.sp-page .sp-card-title {
+	margin: 0;
+	font-size: 1.0625rem;
+	line-height: 1.3;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+}
+
+.sp-page .sp-card-sub {
+	margin: 2px 0 0;
+	font-size: 0.8125rem;
+	line-height: 1.4;
+	color: var(--sp-label-2);
+}
+
+.sp-page .sp-subtitle {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+}
+
+.sp-page .sp-card-foot {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-2);
+	padding-top: var(--space-3);
+	border-top: 1px solid var(--sp-hairline);
+}
+
+.sp-page .portal-field {
+	font-size: 0.8125rem;
+	color: var(--text-secondary);
+}
+
+.sp-page .portal-field input,
+.sp-page .portal-field select,
+.sp-page .portal-field textarea {
+	min-height: 38px;
+	border-radius: var(--sp-radius-s);
+	font-size: 0.9375rem;
+}
+
+.sp-page .sp-empty {
+	margin: 0;
+	padding: var(--space-4);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	color: var(--sp-label-2);
+	font-size: 0.875rem;
+	text-align: center;
+}
+
+/* Status summary tiles double as filters */
+.sp-stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	gap: var(--space-3);
+}
+
+.sp-stat {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-1);
+	min-height: 72px;
+	padding: var(--space-3) var(--space-4);
+	background: var(--white);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-m);
+	box-shadow: var(--sp-shadow);
+	color: var(--sp-label);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		border-color 0.32s var(--sp-ease),
+		background-color 0.32s var(--sp-ease);
+}
+
+.sp-stat:hover {
+	background: var(--sp-grouped);
+}
+
+.sp-stat:focus-visible {
+	outline: var(--ring-lg);
+	outline-offset: var(--ring-offset);
+}
+
+.sp-stat.is-active {
+	border-color: var(--sp-accent);
+	background: var(--sp-tint);
+	box-shadow: inset 0 0 0 1px var(--sp-accent);
+}
+
+.sp-stat-label {
+	font-size: 0.8125rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-stat.is-active .sp-stat-label {
+	color: var(--blue-dark);
+}
+
+.sp-stat-value {
+	font-size: 1.5rem;
+	line-height: 1.2;
+	font-weight: var(--fw-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Proposals table (shared RecordTable) */
+.sp-list .portal-table {
+	gap: var(--space-3);
+}
+
+.sp-list .portal-search {
+	max-width: 360px;
+}
+
+.sp-list .data-table-wrap {
+	border: 1px solid var(--sp-hairline);
+	border-radius: var(--sp-radius-s);
+	overflow: auto;
+}
+
+.sp-list .data-table thead th {
+	background: var(--sp-grouped);
+	font-size: 0.75rem;
+	letter-spacing: 0.02em;
+	color: var(--text-secondary);
+}
+
+.sp-list .data-table tbody td {
+	font-size: 0.875rem;
+	padding-top: var(--space-3);
+	padding-bottom: var(--space-3);
+}
+
+.sp-list .data-table tbody td:first-child {
+	font-weight: var(--fw-medium);
+	color: var(--sp-label);
+}
+
+.sp-list .data-table tbody td:nth-child(4) {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.sp-list .data-table tbody tr.is-clickable:hover td {
+	background: var(--sp-tint);
+}
+
+.sp-list .data-table tbody tr.is-clickable:focus-visible {
+	outline: var(--ring-sm);
+	outline-offset: -2px;
+}
+
+/* Proposal detail header */
+.sp-detail-head {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	padding: var(--space-5);
+	background: var(--white);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-m);
+	box-shadow: var(--sp-shadow);
+}
+
+.sp-page .sp-detail-head > .btn {
+	align-self: flex-start;
+}
+
+.sp-detail-title-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.sp-eyebrow {
+	display: block;
+	margin-bottom: 2px;
+	font-size: 0.75rem;
+	font-weight: var(--fw-semibold);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--sp-label-2);
+}
+
+.sp-detail .page-title {
+	font-size: 1.75rem;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
+}
+
+.sp-status {
+	font-size: 0.8125rem;
+	padding: 4px 12px;
+	text-transform: capitalize;
+}
+
+.sp-meta {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+	gap: var(--space-2);
+	margin: var(--space-2) 0 0;
+}
+
+.sp-meta-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: var(--space-2h) var(--space-3);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+}
+
+.sp-meta dt {
+	font-size: 0.75rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-meta dd {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+	font-variant-numeric: tabular-nums;
+}
+
+.sp-detail-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+	align-items: start;
+	gap: var(--space-5);
+}
+
+.sp-detail-main,
+.sp-detail-side {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-5);
+	min-width: 0;
+}
+
+.sp-builder-form {
+	grid-template-columns: minmax(0, 3fr) minmax(120px, 1fr);
+}
+
+.sp-lines {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+
+.sp-lines-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+
+.sp-lines .data-table-wrap {
+	border: 1px solid var(--sp-hairline);
+	border-radius: var(--sp-radius-s);
+	overflow: auto;
+}
+
+.sp-lines-table th,
+.sp-lines-table td {
+	font-size: 0.875rem;
+}
+
+.sp-lines-table thead th {
+	background: var(--sp-grouped);
+	color: var(--text-secondary);
+}
+
+.sp-lines-table .sp-num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.sp-lines-table tfoot th,
+.sp-lines-table tfoot td {
+	border-top: 1px solid var(--sp-hairline);
+	background: var(--sp-grouped);
+	font-weight: var(--fw-semibold);
+	text-align: left;
+}
+
+.sp-lines-table tfoot td.sp-num {
+	text-align: right;
+}
+
+.sp-add-line {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: end;
+	gap: var(--space-3);
+	padding: var(--space-4);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+}
+
+.sp-add-line-form {
+	grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr);
+}
+
+.sp-actions-row {
+	gap: var(--space-2);
+}
+
+/* Version history timeline */
+.sp-versions {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.sp-version {
+	position: relative;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--space-3);
+	padding-bottom: var(--space-4);
+}
+
+.sp-version:last-child {
+	padding-bottom: 0;
+}
+
+.sp-version:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	left: 15px;
+	top: 28px;
+	bottom: 2px;
+	width: 2px;
+	background: var(--sp-border);
+}
+
+.sp-version-tag {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	height: 26px;
+	padding: 0 8px;
+	border-radius: var(--radius-pill);
+	background: var(--sp-tint);
+	color: var(--blue-dark);
+	font-size: 0.75rem;
+	font-weight: var(--fw-semibold);
+}
+
+.sp-version-note {
+	margin: 0;
+	font-size: 0.875rem;
+	color: var(--sp-label);
+}
+
+.sp-version-at {
+	font-size: 0.75rem;
+	color: var(--sp-label-2);
+}
+
+.sp-page .staff-proposal-comments li {
+	border-color: var(--sp-border);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	font-size: 0.875rem;
+}
+
+@media (max-width: 1000px) {
+	.sp-detail-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 640px) {
+	.sp-builder-form,
+	.sp-add-line,
+	.sp-add-line-form {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.sp-page .sp-card,
+	.sp-detail-head {
+		padding: var(--space-4);
+	}
+	.sp-detail .page-title {
+		font-size: 1.375rem;
+	}
+}
+
+/* Proposal view: linked lead details shown as part of the proposal content. */
+.sp-page .sp-lead .sp-eyebrow {
+	flex: none;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--sp-tint);
+	color: var(--blue);
+}
+
+.sp-lead-rating {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+}
+
+.sp-lead-rating-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.sp-lead-label {
+	font-size: 0.75rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-lead-rating-value {
+	font-size: 1.375rem;
+	line-height: 1.2;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+	font-variant-numeric: tabular-nums;
+}
+
+.sp-lead-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 4px 12px;
+	border-radius: 999px;
+	font-size: 0.8125rem;
+	font-weight: var(--fw-semibold);
+}
+
+.sp-lead-chip-none {
+	background: #f2f4f7;
+	color: var(--muted);
+}
+
+.sp-lead-chip-cold {
+	background: var(--blue-50);
+	color: var(--blue);
+}
+
+.sp-lead-chip-warm {
+	background: #fffaeb;
+	color: #b54708;
+}
+
+.sp-lead-chip-hot {
+	background: #fef3f2;
+	color: #b42318;
+}
+
+.sp-lead-groups {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-5);
+}
+
+.sp-lead-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.sp-lead-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: var(--space-2);
+	margin: 0;
+}
+
+.sp-lead-field {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: var(--space-2h) var(--space-3);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	min-width: 0;
+}
+
+.sp-lead-field dt {
+	font-size: 0.75rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-lead-field dd {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+	overflow-wrap: anywhere;
+}
+
+.sp-lead-field dd.is-empty {
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-lead-notes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sp-lead-notes li {
+	padding: var(--space-2h) var(--space-3);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	font-size: 0.875rem;
+}
+
+.sp-lead-notes p {
+	margin: 2px 0 0;
+	color: var(--sp-label);
+	overflow-wrap: anywhere;
+}
+
+.sp-lead-note-meta {
+	font-size: 0.75rem;
+	color: var(--sp-label-2);
+}
+
+@media (max-width: 800px) {
+	.sp-lead-groups {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* =====================================================================
+   Sales Department — Apple HIG redesign (design_skill.md)
+   Scoped to .shell--sales and .sales-page so other departments and
+   the client portal remain untouched.
+   ===================================================================== */
+.shell--sales {
+	color-scheme: light;
+	--sales-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--sales-accent: var(--blue);
+	--sales-accent-fill: var(--blue);
+	--sales-accent-hover: var(--blue-hover);
+	--sales-accent-text: var(--blue-dark);
+	--sales-accent-tint: var(--blue-50);
+	--sales-accent-tint-2: var(--blue-100);
+	--sales-label: #0f172a;
+	--sales-label-2: rgba(60, 60, 67, 0.78);
+	--sales-separator: rgba(60, 60, 67, 0.22);
+	--sales-hairline: rgba(60, 60, 67, 0.12);
+	--sales-bg-grouped: #f4f6fc;
+	--sales-bg-cell: #ffffff;
+	--sales-bg-elevated: #f7f8fd;
+	--sales-sidebar-bg: var(--blue);
+	--sales-glass-bg: rgba(255, 255, 255, 0.78);
+	--sales-fill: rgba(38, 77, 205, 0.08);
+	--sales-fill-hover: rgba(38, 77, 205, 0.13);
+	--sales-card-border: #e1e6f5;
+	--sales-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--sales-radius-s: 10px;
+	--sales-radius-m: 14px;
+	--sales-radius-l: 22px;
+	--sales-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--sales-dur: 0.32s;
+	--shell-frame: var(--sales-bg-grouped);
+
+	padding: 0;
+	gap: 0;
+	background: var(--sales-bg-grouped);
+	color: var(--sales-label);
+	font-family: var(--sales-font);
+	-webkit-font-smoothing: antialiased;
+}
+
+.sales-page {
+	--sales-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--sales-accent: var(--blue);
+	--sales-accent-fill: var(--blue);
+	--sales-accent-hover: var(--blue-hover);
+	--sales-accent-text: var(--blue-dark);
+	--sales-accent-tint: var(--blue-50);
+	--sales-accent-tint-2: var(--blue-100);
+	--sales-label: #0f172a;
+	--sales-label-2: rgba(60, 60, 67, 0.78);
+	--sales-separator: rgba(60, 60, 67, 0.22);
+	--sales-hairline: rgba(60, 60, 67, 0.12);
+	--sales-bg-grouped: #f4f6fc;
+	--sales-bg-cell: #ffffff;
+	--sales-bg-elevated: #f7f8fd;
+	--sales-glass-bg: rgba(255, 255, 255, 0.78);
+	--sales-fill: rgba(38, 77, 205, 0.08);
+	--sales-fill-hover: rgba(38, 77, 205, 0.13);
+	--sales-card-border: #e1e6f5;
+	--sales-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--sales-radius-s: 10px;
+	--sales-radius-m: 14px;
+	--sales-radius-l: 22px;
+	--sales-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--sales-dur: 0.32s;
+	font-family: var(--sales-font);
+	color: var(--sales-label);
+}
+
+
+/* ---------- Sales shell frame, sidebar & Liquid Glass topbar ---------- */
+.shell--sales .shell-frame {
+	gap: 0;
+	padding: 0;
+	border-radius: 0;
+	background: var(--sales-bg-grouped);
+}
+
+.shell--sales .shell-sidebar {
+	flex: 0 0 256px;
+	width: 256px;
+	gap: 12px;
+	padding: 16px 12px;
+	background: var(--sales-sidebar-bg);
+	color: #ffffff;
+	border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.shell--sales .shell-brand {
+	height: 52px;
+	padding: 6px 12px;
+	border-radius: var(--sales-radius-s);
+}
+
+.shell--sales .shell-nav {
+	padding-right: 4px;
+}
+
+.shell--sales .nav-list {
+	gap: 3px;
+}
+
+.shell--sales .nav-link {
+	min-height: 36px;
+	padding: 7px 10px;
+	border-radius: var(--sales-radius-s);
+	color: rgba(255, 255, 255, 0.88);
+	font-family: var(--sales-font);
+	font-size: 0.875rem;
+	font-weight: 500;
+	transition:
+		background-color var(--sales-dur) var(--sales-ease),
+		color var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--sales .nav-link.is-branch-active {
+	color: #ffffff;
+	font-weight: 600;
+}
+
+.shell--sales .nav-link.is-active,
+.shell--sales .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+	font-weight: 600;
+}
+
+.shell--sales .nav-icon {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	border-radius: 8px;
+}
+
+.shell--sales .nav-link:hover .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--sales .nav-link.is-branch-active .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--sales .nav-link.is-active .nav-icon,
+.shell--sales .nav-link.is-active:hover .nav-icon {
+	background: var(--blue-50);
+	color: var(--blue);
+}
+
+.shell--sales .nav-children {
+	margin: 3px 0 6px 18px;
+	padding-left: 10px;
+	border-left: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.shell--sales .nav-children .nav-link {
+	min-height: 32px;
+	padding: 6px 10px;
+	font-size: 0.8125rem;
+	color: rgba(255, 255, 255, 0.82);
+}
+
+.shell--sales .nav-children .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--sales .nav-children .nav-link.is-active,
+.shell--sales .nav-children .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+}
+
+.shell--sales .nav-subicon {
+	color: rgba(255, 255, 255, 0.78);
+}
+
+.shell--sales .nav-children .nav-link:hover .nav-subicon {
+	color: #ffffff;
+}
+
+.shell--sales .nav-children .nav-link.is-active .nav-subicon {
+	color: var(--blue);
+}
+
+.shell--sales .nav-link:focus-visible {
+	outline: 2.5px solid #ffffff;
+	outline-offset: 2px;
+}
+
+/* Liquid Glass topbar (floating control layer only, never in content) */
+.shell--sales .shell-topbar {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	height: auto;
+	min-height: 60px;
+	margin-bottom: 0;
+	padding: 10px 28px;
+	background: var(--sales-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border-bottom: 0.5px solid var(--sales-separator);
+}
+
+.shell--sales .shell-user {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-user:hover {
+	background: var(--sales-fill);
+	color: var(--sales-label);
+}
+
+.shell--sales .shell-user-name {
+	color: var(--sales-label);
+}
+
+.shell--sales .shell-user-role {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-search input {
+	height: 38px;
+	border: 1px solid var(--sales-separator);
+	border-radius: var(--sales-radius-s);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	font-family: var(--sales-font);
+	font-size: 0.875rem;
+	transition:
+		background-color var(--sales-dur) var(--sales-ease),
+		border-color var(--sales-dur) var(--sales-ease),
+		box-shadow var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .shell-search input::placeholder {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-search-icon,
+.shell--sales .shell-search-filter {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-search-filter:hover {
+	background: var(--sales-fill);
+	color: var(--sales-label);
+}
+
+.shell--sales .shell-topbar .shell-search input:focus {
+	border-color: var(--sales-accent);
+	background: var(--sales-bg-cell);
+	box-shadow: 0 0 0 3px var(--sales-accent-tint-2);
+}
+
+.shell--sales .shell-pill {
+	height: 36px;
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-s);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	font-size: 0.8125rem;
+}
+
+.shell--sales .shell-pill .icon {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-topbar .round-btn {
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--sales-card-border);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	transition:
+		background-color var(--sales-dur) var(--sales-ease),
+		border-color var(--sales-dur) var(--sales-ease),
+		color var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .shell-topbar .round-btn:hover {
+	border-color: var(--sales-accent);
+	background: var(--sales-accent-tint);
+	color: var(--sales-accent-text);
+}
+
+.shell--sales .shell-topbar .round-btn-avatar {
+	border-color: var(--sales-accent-fill);
+	background: var(--sales-accent-fill);
+	color: #ffffff;
+}
+
+.shell--sales .shell-topbar .round-btn-avatar:hover {
+	background: var(--sales-accent-hover);
+	color: #ffffff;
+}
+
+.shell--sales .shell-bell-dot {
+	box-shadow: 0 0 0 2px var(--sales-bg-cell);
+}
+
+.shell--sales .shell-content {
+	padding: 28px 32px 48px;
+	border-radius: 0;
+	background: var(--sales-bg-grouped);
+	color: var(--sales-label);
+}
+
+/* ---------- Shared Sales page typography, cards, forms & tables ---------- */
+.shell--sales .page-title,
+.sales-page .page-title {
+	margin: 0;
+	font-size: 1.75rem;
+	line-height: 1.22;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: var(--sales-label);
+}
+
+.shell--sales .page-sub,
+.sales-page .page-sub {
+	margin: 4px 0 0;
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	color: var(--sales-label-2);
+}
+
+/* Cards, tables, forms & modals inside Sales shell or .sales-page */
+.shell--sales .card,
+.sales-page .card {
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-m);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	box-shadow: none;
+}
+
+.shell--sales .card-title,
+.sales-page .card-title {
+	color: var(--sales-label);
+	font-size: 1.0625rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.shell--sales .card-desc,
+.sales-page .card-desc {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .stat-card,
+.sales-page .stat-card {
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-m);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	box-shadow: none;
+	transition:
+		border-color var(--sales-dur) var(--sales-ease),
+		box-shadow var(--sales-dur) var(--sales-ease),
+		transform var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .stat-card:hover,
+.sales-page .stat-card:hover {
+	border-color: var(--sales-accent);
+	box-shadow: var(--sales-shadow);
+}
+
+.shell--sales .stat-card.is-active,
+.sales-page .stat-card.is-active {
+	border-color: var(--sales-accent);
+	box-shadow: 0 0 0 3px var(--sales-accent-tint-2);
+}
+
+.shell--sales .portal-field,
+.sales-page .portal-field {
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: var(--sales-label);
+}
+
+.shell--sales .portal-field input,
+.shell--sales .portal-field select,
+.shell--sales .portal-field textarea,
+.shell--sales .portal-search input,
+.sales-page .portal-field input,
+.sales-page .portal-field select,
+.sales-page .portal-field textarea,
+.sales-page .portal-search input {
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid var(--sales-separator);
+	border-radius: var(--sales-radius-s);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	font-family: var(--sales-font);
+	font-size: 0.9375rem;
+	transition:
+		border-color var(--sales-dur) var(--sales-ease),
+		box-shadow var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .portal-field input:focus-visible,
+.shell--sales .portal-field select:focus-visible,
+.shell--sales .portal-field textarea:focus-visible,
+.shell--sales .portal-search input:focus-visible,
+.sales-page .portal-field input:focus-visible,
+.sales-page .portal-field select:focus-visible,
+.sales-page .portal-field textarea:focus-visible,
+.sales-page .portal-search input:focus-visible {
+	outline: none;
+	border-color: var(--sales-accent);
+	box-shadow: 0 0 0 3px var(--sales-accent-tint-2);
+}
+
+.shell--sales .data-table,
+.sales-page .data-table {
+	border-collapse: separate;
+	border-spacing: 0;
+	color: var(--sales-label);
+}
+
+.shell--sales .data-table th,
+.sales-page .data-table th {
+	background: var(--sales-bg-elevated);
+	color: var(--sales-label-2);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	border-bottom: 0.5px solid var(--sales-separator);
+}
+
+.shell--sales .data-table td,
+.sales-page .data-table td {
+	border-bottom: 0.5px solid var(--sales-hairline);
+	font-size: 0.875rem;
+	color: var(--sales-label);
+}
+
+.shell--sales .data-table tbody tr.is-clickable:hover td,
+.sales-page .data-table tbody tr.is-clickable:hover td {
+	background: var(--sales-accent-tint);
+}
+
+/* Lead action bar & modals in Sales */
+.shell--sales .lead-action-bar,
+.sales-page .lead-action-bar {
+	background: var(--sales-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border: 0.5px solid var(--sales-separator);
+}
+
+.shell--sales .lead-action-btn,
+.sales-page .lead-action-btn {
+	color: var(--sales-label);
+}
+
+.shell--sales .lead-action-btn.is-lit,
+.sales-page .lead-action-btn.is-lit {
+	color: #ffffff;
+}
+
+.shell--sales .lead-modal,
+.sales-page .lead-modal {
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-l);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+}
+
+.shell--sales .lead-chip,
+.sales-page .lead-chip {
+	background: var(--sales-accent-tint);
+	color: var(--sales-accent-text);
+}
+
+.shell--sales .lead-card-meta,
+.sales-page .lead-card-meta {
+	color: var(--sales-label-2);
+}
+
+/* Responsive Sales shell and pages */
+@media (max-width: 900px) {
+	.shell--sales .shell-sidebar {
+		background: var(--sales-sidebar-bg);
+		border-right: 0.5px solid var(--sales-separator);
+		padding: 16px 12px;
+		padding-left: max(12px, env(safe-area-inset-left));
+	}
+	.shell--sales .shell-topbar {
+		padding: 10px 16px;
+		padding-left: max(16px, env(safe-area-inset-left));
+		padding-right: max(16px, env(safe-area-inset-right));
+	}
+	.shell--sales .shell-content {
+		padding: 18px 16px 36px;
+		padding-bottom: max(36px, env(safe-area-inset-bottom));
+		border-radius: 0;
+	}
+	.shell--sales .nav-link,
+	.shell--sales .shell-topbar .round-btn {
+		min-height: 44px;
+	}
+	.shell--sales .shell-topbar .round-btn {
+		width: 44px;
+		height: 44px;
+	}
+}
+
+/* Accessibility: reduced transparency & increased contrast */
+@media (prefers-reduced-transparency: reduce) {
+	.shell--sales .shell-topbar,
+	.shell--sales .lead-action-bar,
+	.sales-page .lead-action-bar {
+		background: var(--sales-bg-elevated);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.shell--sales,
+	.sales-page {
+		--sales-label-2: #334155;
+		--sales-separator: rgba(15, 23, 42, 0.55);
+		--sales-card-border: #64748b;
+	}
+	.shell--sales .card,
+	.sales-page .card{
+		border-width: 1.5px;
+	}
+}
+
+/* Sales: the selected stat card stays light (blue tint + blue ring, dark text)
+   instead of the shared dark navy active look. */
+.shell--sales .stat-card.is-active,
+.sales-page .stat-card.is-active {
+	border-color: var(--blue);
+	background: var(--blue-50);
+	color: #0f172a;
+	box-shadow: 0 0 0 3px var(--blue-100);
+}
+.shell--sales .stat-card.is-active .stat-icon,
+.sales-page .stat-card.is-active .stat-icon {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+.shell--sales .stat-card.is-active.stat-accent-blue .stat-icon,
+.sales-page .stat-card.is-active.stat-accent-blue .stat-icon {
+	color: var(--blue-dark);
+}
+.shell--sales .stat-card.is-active .stat-title,
+.shell--sales .stat-card.is-active .stat-trend-period,
+.shell--sales .stat-card.is-active .stat-menu,
+.sales-page .stat-card.is-active .stat-title,
+.sales-page .stat-card.is-active .stat-trend-period,
+.sales-page .stat-card.is-active .stat-menu {
+	color: #4b5563;
+}
+.shell--sales .stat-card.is-active .stat-menu:hover,
+.sales-page .stat-card.is-active .stat-menu:hover {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+.shell--sales .stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.shell--sales .stat-card.is-active .stat-trend.is-up .icon,
+.sales-page .stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.sales-page .stat-card.is-active .stat-trend.is-up .icon {
+	color: #14783a;
+}
+.shell--sales .stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.shell--sales .stat-card.is-active .stat-trend.is-down .icon,
+.sales-page .stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.sales-page .stat-card.is-active .stat-trend.is-down .icon {
+	color: #b42318;
+}
+.shell--sales .stat-card.is-active .stat-spark,
+.sales-page .stat-card.is-active .stat-spark {
+	stroke: var(--blue);
+}
+.shell--sales .stat-card.is-active .stat-area-stop-top,
+.shell--sales .stat-card.is-active .stat-area-stop-bottom,
+.sales-page .stat-card.is-active .stat-area-stop-top,
+.sales-page .stat-card.is-active .stat-area-stop-bottom {
+	stop-color: var(--blue-light);
+}
+.shell--sales .stat-card.is-active:focus-visible,
+.sales-page .stat-card.is-active:focus-visible {
+	outline-color: var(--blue);
+}
+.shell--sales .stat-card.is-drop-target.is-active,
+.sales-page .stat-card.is-drop-target.is-active {
+	outline-color: var(--blue);
+	box-shadow: 0 0 0 6px var(--blue-100);
+}
+.shell--sales .stat-deck-dot.is-active::before,
+.sales-page .stat-deck-dot.is-active::before {
+	background: var(--blue);
+}
+
+/* ---------- Sales pages: spacing, grouping, headers, tables, filters ---------- */
+.shell--sales .shell-content > .portal-stack,
+.shell--sales .shell-content > .page,
+.shell--sales .shell-content > .cal-page,
+.sales-page.portal-stack,
+.sales-page.page {
+	gap: 20px;
+}
+
+/* Page header sits in its own light card so every Sales page starts the same way. */
+.shell--sales .shell-content > :not(.sp-page) > .page-header,
+.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+.sales-page:not(.sp-page) > .page-header,
+.sales-page:not(.sp-page) > .portal-toolbar,
+.sales-page:not(.sp-page) > .lead-board-bar {
+	margin: 0;
+	padding: 20px 24px;
+	border: 1px solid var(--sales-card-border, #e1e6f5);
+	border-radius: 22px;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+}
+
+.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+.sales-page:not(.sp-page) > .portal-toolbar {
+	align-items: center;
+}
+
+.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+.sales-page:not(.sp-page) > .lead-board-bar {
+	align-items: center;
+}
+
+/* Tables are grouped in a white card. */
+.shell--sales .shell-content .portal-table,
+.sales-page .portal-table {
+	gap: 12px;
+	padding: 16px 20px 20px;
+	border: 1px solid #e1e6f5;
+	border-radius: 14px;
+	background: #ffffff;
+}
+
+.shell--sales .shell-content .sp-page .portal-table,
+.sp-page .portal-table {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+
+.shell--sales .shell-content .data-table-wrap,
+.sales-page .data-table-wrap {
+	margin-inline: 0;
+	border: 1px solid rgba(60, 60, 67, 0.12);
+	border-radius: 10px;
+	overflow: auto;
+}
+
+.shell--sales .shell-content .portal-search,
+.sales-page .portal-search {
+	max-width: 360px;
+}
+
+/* Segmented filters: light track, white selected segment, company-blue label. */
+.shell--sales .shell-content .log-filters,
+.sales-page .log-filters {
+	align-self: flex-start;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 10px;
+	background: rgba(120, 120, 128, 0.12);
+}
+
+.shell--sales .shell-content .log-filter,
+.sales-page .log-filter {
+	min-height: 32px;
+	padding: 5px 14px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: #3f4754;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.shell--sales .shell-content .log-filter:hover,
+.sales-page .log-filter:hover {
+	color: #0f172a;
+}
+
+.shell--sales .shell-content .log-filter.is-active,
+.sales-page .log-filter.is-active {
+	background: #ffffff;
+	color: var(--blue-dark);
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.12);
+}
+
+.shell--sales .shell-content .log-filter:focus-visible,
+.sales-page .log-filter:focus-visible {
+	outline: 2.5px solid var(--blue);
+	outline-offset: 2px;
+}
+
+/* Kanban columns read as grouped lanes on the grouped background. */
+.shell--sales .shell-content .kanban-col,
+.sales-page .kanban-col {
+	border: 1px solid #e1e6f5;
+	border-radius: 14px;
+	background: #f7f8fd;
+}
+
+.shell--sales .shell-content .kanban-col > strong,
+.sales-page .kanban-col > strong {
+	font-size: 0.8125rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	color: #3f4754;
+}
+
+.shell--sales .shell-content .kanban-card,
+.sales-page .kanban-card {
+	border: 1px solid #e1e6f5;
+	border-radius: 10px;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04);
+}
+
+.shell--sales .shell-content .kanban-card select,
+.sales-page .kanban-card select {
+	min-height: 32px;
+	border: 1px solid rgba(60, 60, 67, 0.22);
+	border-radius: 8px;
+	background: #ffffff;
+	color: #0f172a;
+	font-size: 0.8125rem;
+}
+
+/* Client detail: the back link reads as a secondary action without a new style. */
+.shell--sales .shell-content .card-link,
+.sales-page .card-link {
+	align-self: flex-start;
+}
+
+/* Appointments and the shared Calendar in the Sales shell: light card, light side panel.
+   Event colors are unchanged. */
+.shell--sales .shell-content .cal,
+.sales-page .cal {
+	border: 1px solid #e1e6f5;
+	border-radius: 22px;
+	overflow: hidden;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+}
+
+.shell--sales .shell-content .cal-side,
+.sales-page .cal-side {
+	background: #f7f8fd;
+	color: #0f172a;
+	border-right: 1px solid rgba(60, 60, 67, 0.12);
+}
+
+.shell--sales .shell-content .cal-side .cal-add,
+.sales-page .cal-side .cal-add {
+	background: var(--blue);
+	color: #ffffff;
+}
+
+.shell--sales .shell-content .cal-side .cal-add:hover,
+.sales-page .cal-side .cal-add:hover {
+	background: var(--blue-hover);
+}
+
+.shell--sales .shell-content .cal-side .cal-mini-wd,
+.shell--sales .shell-content .cal-side .cal-mini-day.is-out,
+.shell--sales .shell-content .cal-side .cal-yday.is-out,
+.shell--sales .shell-content .cal-side .cal-agenda-empty,
+.shell--sales .shell-content .cal-side .cal-agenda-date,
+.shell--sales .shell-content .cal-side .cal-agenda-time,
+.shell--sales .shell-content .cal-side .cal-agenda-detail,
+.sales-page .cal-side .cal-mini-wd,
+.sales-page .cal-side .cal-mini-day.is-out,
+.sales-page .cal-side .cal-yday.is-out,
+.sales-page .cal-side .cal-agenda-empty,
+.sales-page .cal-side .cal-agenda-date,
+.sales-page .cal-side .cal-agenda-time,
+.sales-page .cal-side .cal-agenda-detail {
+	color: #5b6472;
+}
+
+.shell--sales .shell-content .cal-side .cal-icon-btn:hover,
+.shell--sales .shell-content .cal-side .cal-mini-day:hover,
+.shell--sales .shell-content .cal-side .cal-yday:hover,
+.shell--sales .shell-content .cal-side .cal-agenda-item:hover,
+.sales-page .cal-side .cal-icon-btn:hover,
+.sales-page .cal-side .cal-mini-day:hover,
+.sales-page .cal-side .cal-yday:hover,
+.sales-page .cal-side .cal-agenda-item:hover {
+	background: rgba(38, 77, 205, 0.13);
+}
+
+.shell--sales .shell-content .cal-side .cal-agenda,
+.sales-page .cal-side .cal-agenda {
+	border-top: 1px solid rgba(60, 60, 67, 0.12);
+}
+
+.shell--sales .shell-content .cal-side .cal-mini-day.is-cursor:not(.is-today) .cal-mini-num,
+.sales-page .cal-side .cal-mini-day.is-cursor:not(.is-today) .cal-mini-num {
+	box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+/* Lead workspace keeps its own card, title, and field styling (same as Marketing). */
+.shell--sales .lw .card,
+.sales-page.lw .card {
+	border: 1px solid var(--stat-card-border);
+	border-radius: var(--radius-xl);
+	background: var(--stat-card-bg);
+	box-shadow: var(--shadow-xs);
+	color: var(--navy);
+}
+.shell--sales .lw .lw-topbar-title .page-title,
+.sales-page.lw .lw-topbar-title .page-title {
+	font-size: var(--fs-2xl);
+	font-weight: var(--fw-bold);
+	letter-spacing: normal;
+	color: inherit;
+}
+.shell--sales .lw .page-sub,
+.sales-page.lw .page-sub {
+	color: var(--muted);
+}
+.shell--sales .lw .portal-field,
+.sales-page.lw .portal-field {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2, #344054);
+}
+.shell--sales .lw .portal-field input,
+.shell--sales .lw .portal-field select,
+.shell--sales .lw .portal-field textarea,
+.sales-page.lw .portal-field input,
+.sales-page.lw .portal-field select,
+.sales-page.lw .portal-field textarea {
+	min-height: 0;
+	padding: 9px 11px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-family: inherit;
+	font-size: 14px;
+}
+.shell--sales .lw .portal-field input:focus-visible,
+.shell--sales .lw .portal-field select:focus-visible,
+.shell--sales .lw .portal-field textarea:focus-visible,
+.sales-page.lw .portal-field input:focus-visible,
+.sales-page.lw .portal-field select:focus-visible,
+.sales-page.lw .portal-field textarea:focus-visible {
+	outline: var(--ring-sm);
+	outline-offset: var(--ring-offset);
+	border-color: var(--border);
+	box-shadow: none;
+}
+
+/* Sales proposals keep today's redesign unchanged inside the Sales shell. */
+.shell--sales .sp-page .page-title {
+	font-size: var(--fs-2xl);
+	font-weight: var(--fw-bold);
+	letter-spacing: normal;
+	color: inherit;
+}
+.shell--sales .sp-detail .page-title {
+	font-size: 1.75rem;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
+}
+.shell--sales .sp-page .page-sub {
+	margin: 0;
+	font-size: inherit;
+	line-height: inherit;
+	color: var(--muted);
+}
+.shell--sales .sp-page .card {
+	border: 1px solid var(--stat-card-border);
+	border-radius: var(--radius-xl);
+	background: var(--stat-card-bg);
+	box-shadow: var(--shadow-xs);
+	color: var(--navy);
+}
+.shell--sales .sp-page .sp-card {
+	border: 1px solid #e1e6f5;
+	border-radius: 14px;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+}
+.shell--sales .sp-page .card-title {
+	color: inherit;
+	font-size: inherit;
+	font-weight: inherit;
+	letter-spacing: normal;
+}
+.shell--sales .sp-page .sp-card-title {
+	font-size: 1.0625rem;
+	line-height: 1.3;
+	font-weight: var(--fw-semibold);
+	color: #0f172a;
+}
+.shell--sales .sp-page .portal-field {
+	font-size: 0.8125rem;
+	font-weight: inherit;
+	color: var(--text-secondary);
+}
+.shell--sales .sp-page .portal-field input,
+.shell--sales .sp-page .portal-field select,
+.shell--sales .sp-page .portal-field textarea,
+.shell--sales .sp-page .portal-search input {
+	min-height: 38px;
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	font-size: 0.9375rem;
+}
+.shell--sales .sp-list .data-table thead th {
+	background: #f4f6fc;
+	font-size: 0.75rem;
+	letter-spacing: 0.02em;
+	color: var(--text-secondary);
+}
+.shell--sales .sp-list .data-table tbody td {
+	font-size: 0.875rem;
+	color: inherit;
+}
+.shell--sales .sp-list .data-table tbody tr.is-clickable:hover td {
+	background: var(--blue-50);
+}
+
+@media (max-width: 640px) {
+	.shell--sales .shell-content > :not(.sp-page) > .page-header,
+	.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+	.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+	.sales-page:not(.sp-page) > .page-header,
+	.sales-page:not(.sp-page) > .portal-toolbar,
+	.sales-page:not(.sp-page) > .lead-board-bar {
+		padding: 16px;
+		border-radius: 14px;
+	}
+	.shell--sales .shell-content .portal-table,
+	.sales-page .portal-table {
+		padding: 12px;
+	}
+	.shell--sales .shell-content .sp-page .portal-table {
+		padding: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.portal-shell .portal-pay-method,
+	.shell--marketing .nav-link,
+	.shell--marketing .shell-search input,
+	.shell--marketing .shell-topbar .round-btn,
+	.shell--marketing .stat-card,
+	.mkt-page .stat-card,
+	.mkt-action-btn,
+	.mkt-back-btn,
+	.mkt-registrant-row,
+	.shell--marketing .portal-field input,
+	.shell--marketing .portal-field select,
+	.shell--marketing .portal-field textarea,
+	.mkt-page .portal-field input,
+	.mkt-page .portal-field select,
+	.mkt-page .portal-field textarea,
+	.sp-stat,
+	.shell--sales .nav-link,
+	.shell--sales .shell-search input,
+	.shell--sales .shell-topbar .round-btn,
+	.shell--sales .stat-card,
+	.sales-page .stat-card,
+	.shell--sales .portal-field input,
+	.shell--sales .portal-field select,
+	.shell--sales .portal-field textarea,
+	.sales-page .portal-field input,
+	.sales-page .portal-field select,
+	.sales-page .portal-field textarea {
+		transition: none;
+	}
+}
+
+/* =====================================================================
+   Sales — consistent card spacing and stronger light-theme contrast.
+   Applies only to the Sales department. Preserve active, hover and chart data colors.
+   ===================================================================== */
+
+.shell--sales,
+.sales-page {
+	--sales-card-gap: var(--space-5);
+	--sales-card-padding: var(--space-5);
+	--sales-bg-grouped: #e8ecf5;
+	--sales-card-border: var(--border-control);
+	--sales-label-2: #3f4754;
+	--sales-separator: rgba(51, 65, 85, 0.36);
+	--sales-hairline: rgba(51, 65, 85, 0.26);
+	--sales-shadow: 0 1px 3px rgba(15, 27, 61, 0.12), 0 4px 12px rgba(15, 27, 61, 0.08);
+	--muted: #3f4754;
+	--chart-axis: #3f4754;
+	--text-placeholder: #3f4754;
+	--text-secondary: #3f4754;
+	--stat-up: #116b33;
+	--stat-down: #b42318;
+	--shell-frame: var(--sales-bg-grouped);
+}
+
+/* Spacing between cards */
+
+.shell--sales .shell-content > .page.page--sales.sales-page,
+.page--sales.sales-page {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .shell-content > .page--sales.sales-page > .page-header,
+.page--sales.sales-page.sales-page > .page-header {
+	margin: 0 0 var(--sales-card-gap);
+}
+
+.page--sales.sales-page > .department-portal {
+	margin: var(--sales-card-gap) 0 0;
+}
+
+.shell--sales .shell-content > .portal-stack,
+.shell--sales .shell-content > .cal-page,
+.sales-page.portal-stack,
+.sales-page.cal-page,
+.shell--sales .portal-stack,
+.sales-page .portal-stack,
+.shell--sales .sp-page,
+.sales-page .sp-page {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .stat-grid,
+.sales-page .stat-grid,
+.shell--sales .chart-grid,
+.sales-page .chart-grid,
+.shell--sales .detail-grid,
+.sales-page .detail-grid,
+.shell--sales .lead-metrics,
+.sales-page .lead-metrics,
+.shell--sales .lead-detail-split,
+.sales-page .lead-detail-split,
+.shell--sales .lead-profile-layout,
+.sales-page .lead-profile-layout,
+.shell--sales .lead-profile-main,
+.sales-page .lead-profile-main,
+.shell--sales .lead-profile-summary,
+.sales-page .lead-profile-summary,
+.shell--sales .lw-layout,
+.sales-page .lw-layout,
+.shell--sales .lw-main,
+.sales-page .lw-main,
+.shell--sales .lw-pane,
+.sales-page .lw-pane,
+.shell--sales .lw-manage-split,
+.sales-page .lw-manage-split,
+.shell--sales .sp-stats,
+.sales-page .sp-stats,
+.shell--sales .sp-detail-grid,
+.sales-page .sp-detail-grid,
+.shell--sales .sp-detail-main,
+.sales-page .sp-detail-main,
+.shell--sales .sp-detail-side,
+.sales-page .sp-detail-side {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .portal-stack > .chart-grid,
+.sales-page .portal-stack > .chart-grid,
+.shell--sales .portal-stack > .detail-grid,
+.sales-page .portal-stack > .detail-grid,
+.shell--sales .card > .chart-grid,
+.sales-page .card > .chart-grid,
+.shell--sales .card > .detail-grid,
+.sales-page .card > .detail-grid,
+.sales-page.portal-stack > .chart-grid,
+.sales-page.portal-stack > .detail-grid {
+	margin-top: 0;
+}
+
+.shell--sales .kanban,
+.sales-page .kanban {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .kanban-col,
+.sales-page .kanban-col {
+	gap: var(--space-4);
+	padding: var(--space-4);
+}
+
+/* Card surfaces and internal padding */
+
+.shell--sales .card,
+.sales-page .card,
+.shell--sales .line-chart,
+.sales-page .line-chart,
+.shell--sales .stat-card,
+.sales-page .stat-card {
+	padding: var(--sales-card-padding);
+	background: var(--sales-bg-cell, #ffffff);
+	border-color: var(--sales-card-border, #7b8698);
+	border-radius: var(--sales-radius-m, 14px);
+	box-shadow: var(--sales-shadow, 0 1px 3px rgba(15, 27, 61, 0.12));
+}
+
+.shell--sales .shell-content > :not(.sp-page) > .page-header,
+.sales-page:not(.sp-page) > .page-header,
+.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+.sales-page:not(.sp-page) > .portal-toolbar,
+.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+.sales-page:not(.sp-page) > .lead-board-bar {
+	padding: var(--sales-card-padding, var(--space-5));
+	border-color: var(--sales-card-border, #7b8698);
+	border-radius: var(--sales-radius-m, 14px);
+	background: #ffffff;
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .shell-content .portal-table,
+.sales-page .portal-table {
+	padding: var(--sales-card-padding, var(--space-5));
+	gap: var(--space-4);
+	border-color: var(--sales-card-border, #7b8698);
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .shell-content .sp-page .portal-table,
+.shell--sales .sp-page .portal-table,
+.sales-page.sp-page .portal-table,
+.sales-page .sp-page .portal-table {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	gap: var(--space-3);
+}
+
+.shell--sales.shell--sales .lw .card,
+.shell--sales .lw .card.lw-card,
+.sales-page.lw.sales-page .card,
+.shell--sales.shell--sales .sp-page .card,
+.shell--sales.shell--sales .sp-page .sp-card {
+	border-color: var(--sales-card-border);
+	background: #ffffff;
+	box-shadow: var(--sales-shadow);
+}
+
+.shell--sales .sp-page {
+	--sp-label-2: #3f4754;
+	--sp-border: var(--border-control);
+	--sp-hairline: rgba(51, 65, 85, 0.26);
+	--sp-shadow: 0 1px 3px rgba(15, 27, 61, 0.12), 0 4px 12px rgba(15, 27, 61, 0.08);
+}
+
+.shell--sales .sp-page .sp-detail-head,
+.shell--sales .sp-page .sp-stat {
+	padding: var(--space-5);
+	border-color: var(--sales-card-border);
+	box-shadow: var(--sales-shadow);
+}
+
+.shell--sales .sp-page .sp-stat.is-active {
+	border-color: var(--blue);
+	background: var(--blue-50);
+}
+
+.shell--sales .sp-page .sp-stat:hover:not(.is-active) {
+	border-color: var(--blue);
+}
+
+.shell--sales .shell-content .cal,
+.sales-page .cal,
+.shell--sales .lead-modal,
+.sales-page .lead-modal {
+	border-color: var(--sales-card-border, #7b8698);
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .shell-content .kanban-col,
+.sales-page .kanban-col {
+	border-color: #a7b2c8;
+	min-width: 0;
+}
+
+.shell--sales .shell-content .kanban-card,
+.sales-page .kanban-card {
+	padding: var(--space-4);
+	border-color: var(--sales-card-border, #7b8698);
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .lead-kanban .kanban-card.lead-card:hover,
+.sales-page .lead-kanban .kanban-card.lead-card:hover {
+	border-color: var(--blue);
+}
+
+.shell--sales .lw .lw-metric,
+.sales-page .lw .lw-metric {
+	padding: var(--space-5);
+}
+
+/* Preserve selected and hovered stat cards */
+
+.shell--sales .stat-card.is-active,
+.sales-page .stat-card.is-active {
+	background: var(--blue-50);
+	border-color: var(--blue);
+	box-shadow: 0 0 0 3px var(--blue-100);
+}
+
+.shell--sales .stat-card:hover:not(.is-active),
+.sales-page .stat-card:hover:not(.is-active) {
+	border-color: var(--blue);
+	box-shadow: var(--sales-shadow, none);
+}
+
+/* Text, subtitles and placeholders */
+
+.shell--sales .shell-content > * .page-sub,
+.sales-page .page-sub,
+.shell--sales .sp-page .page-sub.page-sub,
+.shell--sales .stat-card:not(.is-active) .stat-title,
+.sales-page .stat-card:not(.is-active) .stat-title,
+.shell--sales .stat-card:not(.is-active) .stat-trend-period,
+.sales-page .stat-card:not(.is-active) .stat-trend-period,
+.shell--sales .stat-card.is-active .stat-title,
+.sales-page .stat-card.is-active .stat-title,
+.shell--sales .stat-card.is-active .stat-trend-period,
+.sales-page .stat-card.is-active .stat-trend-period,
+.shell--sales .sp-lead-chip-none,
+.sales-page .sp-lead-chip-none,
+.shell--sales .lead-card-officer,
+.sales-page .lead-card-officer {
+	color: var(--sales-label-2, #3f4754);
+}
+
+.shell--sales input::placeholder,
+.sales-page input::placeholder,
+.shell--sales textarea::placeholder,
+.sales-page textarea::placeholder,
+.shell--sales .shell-search input::placeholder,
+.sales-page .shell-search input::placeholder {
+	color: #3f4754;
+	opacity: 1;
+}
+
+.shell--sales .shell-search input::placeholder {
+	color: #3f4754;
+	opacity: 1;
+}
+
+.shell--sales .shell-topbar {
+	background: rgba(255, 255, 255, 0.96);
+	border-bottom: 1px solid var(--sales-card-border);
+}
+
+.shell--sales .shell-search input,
+.shell--sales .portal-field input,
+.sales-page .portal-field input,
+.shell--sales .portal-field select,
+.sales-page .portal-field select,
+.shell--sales .portal-field textarea,
+.sales-page .portal-field textarea,
+.shell--sales .portal-search input,
+.sales-page .portal-search input,
+.shell--sales .kanban-card select,
+.sales-page .kanban-card select,
+.shell--sales .lw .portal-field input,
+.sales-page.lw .portal-field input,
+.shell--sales .sp-page .portal-field input,
+.shell--sales .lw .portal-field select,
+.sales-page.lw .portal-field select,
+.shell--sales .sp-page .portal-field select,
+.shell--sales .lw .portal-field textarea,
+.sales-page.lw .portal-field textarea,
+.shell--sales .sp-page .portal-field textarea,
+.shell--sales .sp-page .portal-search input {
+	border-color: var(--border-control);
+}
+
+.shell--sales .shell-topbar .shell-search input:focus,
+.shell--sales .shell-search input:focus,
+.shell--sales .portal-field input:focus-visible,
+.sales-page .portal-field input:focus-visible,
+.shell--sales .portal-field select:focus-visible,
+.sales-page .portal-field select:focus-visible,
+.shell--sales .portal-field textarea:focus-visible,
+.sales-page .portal-field textarea:focus-visible,
+.shell--sales .portal-search input:focus-visible,
+.sales-page .portal-search input:focus-visible,
+.shell--sales .kanban-card select:focus-visible,
+.sales-page .kanban-card select:focus-visible,
+.shell--sales .sp-page .portal-field input:focus-visible,
+.shell--sales .sp-page .portal-field select:focus-visible,
+.shell--sales .sp-page .portal-field textarea:focus-visible {
+	border-color: var(--blue);
+}
+
+.shell--sales .shell-content .cal-side .cal-mini-wd,
+.sales-page .cal-side .cal-mini-wd,
+.shell--sales .shell-content .cal-side .cal-mini-day.is-out,
+.sales-page .cal-side .cal-mini-day.is-out,
+.shell--sales .shell-content .cal-side .cal-yday.is-out,
+.sales-page .cal-side .cal-yday.is-out,
+.shell--sales .shell-content .cal-side .cal-agenda-empty,
+.sales-page .cal-side .cal-agenda-empty,
+.shell--sales .shell-content .cal-side .cal-agenda-date,
+.sales-page .cal-side .cal-agenda-date,
+.shell--sales .shell-content .cal-side .cal-agenda-time,
+.sales-page .cal-side .cal-agenda-time,
+.shell--sales .shell-content .cal-side .cal-agenda-detail,
+.sales-page .cal-side .cal-agenda-detail {
+	color: var(--sales-label-2, #3f4754);
+}
+
+@media (max-width: 640px) {
+	.shell--sales,
+	.sales-page {
+		--sales-card-gap: var(--space-4);
+		--sales-card-padding: var(--space-4);
+	}
+
+	.shell--sales .sp-page .sp-detail-head,
+	.shell--sales .sp-page .sp-stat {
+		padding: var(--space-4);
+	}
+
+	.shell--sales .lw .lw-metric,
+	.sales-page .lw .lw-metric,
+	.shell--sales .kanban-col,
+	.sales-page .kanban-col {
+		padding: var(--space-4);
+	}
+}
+
+@media (prefers-contrast: more) {
+	.shell--sales,
+	.sales-page {
+		--sales-label-2: #1e293b;
+		--muted: #1e293b;
+		--chart-axis: #1e293b;
+		--text-placeholder: #1e293b;
+		--text-secondary: #1e293b;
+		--sales-separator: rgba(15, 23, 42, 0.55);
+		--sales-card-border: #475569;
+	}
+
+	.shell--sales .sp-page {
+		--sp-label-2: #1e293b;
+		--sp-border: #475569;
+	}
+}
+
+.page--sales.sales-page > .chart-grid,
+.page--sales.sales-page > .detail-grid {
+	margin-top: var(--sales-card-gap);
 }
