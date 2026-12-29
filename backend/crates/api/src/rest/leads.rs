@@ -382,6 +382,9 @@ pub(super) struct Draft {
     pub(super) interest: String,
     pub(super) is_fsw: bool,
     pub(super) schedule_on: Option<String>,
+    /// Start time sent by the capture form. Kept for compatibility; the calendar
+    /// slot is now chosen by automatic distribution.
+    #[allow(dead_code)]
     pub(super) starts_at: String,
     pub(super) partner_institution_id: Option<String>,
     pub(super) middle_name: Option<String>,
@@ -425,6 +428,19 @@ struct LeadListQuery {
     page: Option<u32>,
     #[serde(default)]
     limit: Option<u32>,
+    /// Rows per page (10, 25, 50, 100). Takes precedence over `limit`.
+    #[serde(default)]
+    per_page: Option<u32>,
+    /// Staff id of the person who encoded (created) the lead.
+    #[serde(default)]
+    encoded_by: String,
+    /// Staff id of the assignee, or `unassigned`.
+    #[serde(default)]
+    assigned_to: String,
+    #[serde(default)]
+    min_score: String,
+    #[serde(default)]
+    max_score: String,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -454,7 +470,56 @@ struct LeadListResponse {
     items: Vec<LeadListItem>,
     page: u32,
     limit: u32,
+    per_page: u32,
+    /// Total rows matching the filters and the caller's scope, across all pages.
+    total: i64,
     has_more: bool,
+}
+
+/// Page sizes offered by the lead management tables.
+const LEAD_LIST_PAGE_SIZES: [u32; 4] = [10, 25, 50, 100];
+
+fn looks_like_uuid(value: &str) -> bool {
+    let groups: Vec<&str> = value.split('-').collect();
+    groups.len() == 5
+        && [8usize, 4, 4, 4, 12]
+            .iter()
+            .zip(groups.iter())
+            .all(|(width, group)| {
+                group.len() == *width && group.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+}
+
+fn optional_staff_filter(
+    raw: &str,
+    label: &str,
+    allow_unassigned: bool,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("all") {
+        return Ok(None);
+    }
+    if allow_unassigned && trimmed.eq_ignore_ascii_case("unassigned") {
+        return Ok(Some("unassigned".to_owned()));
+    }
+    if !looks_like_uuid(trimmed) {
+        return Err(invalid(format!("{label} must be a staff id.")));
+    }
+    Ok(Some(trimmed.to_ascii_lowercase()))
+}
+
+fn optional_score_filter(
+    raw: &str,
+    label: &str,
+) -> Result<Option<String>, (StatusCode, Json<ErrorBody>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    trimmed
+        .parse::<i32>()
+        .map(|value| Some(value.to_string()))
+        .map_err(|_| invalid(format!("{label} must be a whole number.")))
 }
 
 fn escape_like(value: &str) -> String {
@@ -517,15 +582,26 @@ async fn list(
     let page = if sort == "top50" {
         1
     } else {
-        query.page.unwrap_or(1).max(1)
+        query.page.unwrap_or(1).clamp(1, 1_000_000)
     };
     let limit = if sort == "top50" {
-        query.limit.unwrap_or(50).clamp(1, 50)
+        query.per_page.or(query.limit).unwrap_or(50).clamp(1, 50)
+    } else if let Some(per_page) = query.per_page {
+        // Snap to the nearest offered page size.
+        LEAD_LIST_PAGE_SIZES
+            .iter()
+            .copied()
+            .min_by_key(|size| size.abs_diff(per_page))
+            .unwrap_or(25)
     } else {
         query.limit.unwrap_or(50).clamp(1, 100)
     };
     let offset = i64::from(page - 1) * i64::from(limit);
     let limit_plus_one = i64::from(limit) + 1;
+    let encoded_by = optional_staff_filter(&query.encoded_by, "Encoded by", false)?;
+    let assigned_to = optional_staff_filter(&query.assigned_to, "Assigned to", true)?;
+    let min_score = optional_score_filter(&query.min_score, "Minimum score")?;
+    let max_score = optional_score_filter(&query.max_score, "Maximum score")?;
 
     let q_trimmed = query.q.trim();
     let q_pattern = if q_trimmed.is_empty() {
@@ -614,8 +690,90 @@ async fn list(
             clauses.push(format!(
                 "{ts_col} < ((${idx}::date + 1)::timestamp AT TIME ZONE 'Asia/Manila')"
             ));
+            idx += 1;
+        }
+        if let Some(ref creator) = encoded_by {
+            if record_binds {
+                binds.push(creator.clone());
+            }
+            clauses.push(format!("l.created_by = ${idx}::uuid"));
+            idx += 1;
+        }
+        if let Some(ref assignee) = assigned_to {
+            if assignee == "unassigned" {
+                clauses.push("l.assigned_to IS NULL".to_owned());
+            } else {
+                if record_binds {
+                    binds.push(assignee.clone());
+                }
+                clauses.push(format!("l.assigned_to = ${idx}::uuid"));
+                idx += 1;
+            }
+        }
+        if let Some(ref low) = min_score {
+            if record_binds {
+                binds.push(low.clone());
+            }
+            clauses.push(format!("l.rank_score >= ${idx}::int"));
+            idx += 1;
+        }
+        if let Some(ref high) = max_score {
+            if record_binds {
+                binds.push(high.clone());
+            }
+            clauses.push(format!("l.rank_score <= ${idx}::int"));
         }
         clauses.join(" AND ")
+    };
+
+    // Count SQL is built up front so the filter closure is done before `binds` is read.
+    let count_sql = if sort == "encoded" || sort == "top50" {
+        let where_sql = build_filters("l.created_at", false);
+        format!(
+            r#"
+            SELECT COUNT(*)
+            FROM leads l
+            LEFT JOIN lead_sources src ON src.id = l.source_id
+            LEFT JOIN stages st ON st.id = l.stage_id
+            WHERE {where_sql}
+            "#
+        )
+    } else {
+        let where_history = build_filters("la.assigned_at", false);
+        let where_fallback = build_filters("l.updated_at", false);
+        format!(
+            r#"
+            SELECT COUNT(*)
+            FROM (
+                SELECT l.id
+                FROM lead_assignments la
+                JOIN leads l ON l.id = la.lead_id
+                LEFT JOIN lead_sources src ON src.id = l.source_id
+                LEFT JOIN stages st ON st.id = l.stage_id
+                WHERE l.assigned_to IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM lead_assignments newer
+                      WHERE newer.lead_id = la.lead_id
+                        AND (
+                            newer.assigned_at > la.assigned_at
+                            OR (newer.assigned_at = la.assigned_at AND newer.id > la.id)
+                        )
+                  )
+                  AND {where_history}
+                UNION ALL
+                SELECT l.id
+                FROM leads l
+                LEFT JOIN lead_sources src ON src.id = l.source_id
+                LEFT JOIN stages st ON st.id = l.stage_id
+                WHERE l.assigned_to IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM lead_assignments la WHERE la.lead_id = l.id
+                  )
+                  AND {where_fallback}
+            ) counted
+            "#
+        )
     };
 
     let mut rows: Vec<LeadListItem> = if sort == "encoded" || sort == "top50" {
@@ -808,10 +966,30 @@ async fn list(
         rows.truncate(limit as usize);
     }
 
+    // Total matching rows for "Showing a to b of N" and page counts.
+    let mut count_query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count_sql))
+        .bind(&caller.branch_id)
+        .bind(caller.sees_all)
+        .bind(&caller.staff_id);
+    for value in &binds {
+        count_query = count_query.bind(value);
+    }
+    let total: i64 = count_query
+        .fetch_one(&state.db)
+        .await
+    .map_err(|error| {
+        tracing::error!(%error, "lead list count failed");
+        unexpected()
+    })?;
+    let total = if sort == "top50" { total.min(50) } else { total };
+    let has_more = has_more || offset + (rows.len() as i64) < total;
+
     Ok(Json(LeadListResponse {
         items: rows,
         page,
         limit,
+        per_page: limit,
+        total,
         has_more,
     }))
 }
@@ -2285,7 +2463,18 @@ pub(super) async fn insert_lead(
             WriteError::Http(unexpected())
         })?,
     };
-    let assignee = pick_officer(&mut tx, &caller.branch_id, "case_officer", &day).await?;
+    // Serialize automatic distribution per branch so two leads captured at the
+    // same moment never land on the same officer and slot.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('lead_distribution:' || $1::text))")
+        .bind(&caller.branch_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead distribution lock failed");
+            WriteError::Http(unexpected())
+        })?;
+    let placement = distribute_lead(&mut tx, &caller.branch_id, &day).await?;
+    let assignee = placement.as_ref().map(|slot| slot.officer.clone());
     // Serialize lead_no generation so concurrent captures always get last + 1 without collisions.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('leads_lead_no'))")
         .execute(&mut *tx)
@@ -2355,7 +2544,10 @@ pub(super) async fn insert_lead(
         WriteError::Http(unexpected())
     })?;
     if let Some(officer) = &assignee {
-        place_lead(&mut tx, caller, &id, officer, &day, &draft.starts_at)
+        let slot = placement
+            .as_ref()
+            .expect("assignee comes from the placement");
+        place_lead(&mut tx, caller, &id, officer, &slot.day, &slot.start)
             .await
             .map_err(WriteError::Http)?;
     }
@@ -3905,46 +4097,210 @@ fn clock_time(raw: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
     Ok(format!("{hour:02}:{minute:02}"))
 }
 
-/// Officer in the pool with the fewest leads still in New, skipping anyone absent on `day`.
-/// Equal counts go to the lowest staff id. `None` when every officer is absent.
-async fn pick_officer(
+/// Working day used for automatic lead distribution, in minutes after midnight
+/// (Asia/Manila). Nothing in the configuration sets these, so they follow the
+/// 09:00 default start on the lead capture forms and the 17:00 end of the
+/// working day already used by the frontend schedule check.
+const DIST_DAY_START: u32 = 9 * 60;
+const DIST_LUNCH_START: u32 = 12 * 60;
+const DIST_LUNCH_END: u32 = 13 * 60;
+const DIST_DAY_END: u32 = 17 * 60;
+/// Each lead takes about one hour of the case officer's working time.
+const DIST_INTERVAL: u32 = 60;
+/// How many days ahead to look when the requested day has no room left.
+const DIST_MAX_DAYS: i32 = 60;
+
+/// Where a newly captured lead is placed.
+struct Placement {
+    officer: String,
+    day: String,
+    start: String,
+}
+
+/// One lead block already on an officer's calendar for a day.
+#[derive(Clone, Debug)]
+struct DayBlock {
+    officer: String,
+    start: u32,
+    end: u32,
+    /// Position in the day's ordering (by start, then creation), used to find
+    /// which officer received the first lead of the day.
+    order: usize,
+}
+
+fn clock_minutes(hhmm: &str) -> u32 {
+    let mut parts = hhmm.split(':');
+    let hours: u32 = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    let minutes: u32 = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    hours.min(23) * 60 + minutes.min(59)
+}
+
+fn clock_text(minutes: u32) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// True when a one-hour lead starting at 'start' fits in working time and not in lunch.
+fn slot_fits(start: u32) -> bool {
+    let end = start + DIST_INTERVAL;
+    (start >= DIST_DAY_START && end <= DIST_LUNCH_START)
+        || (start >= DIST_LUNCH_END && end <= DIST_DAY_END)
+}
+
+/// The next free one-hour slot for an officer, one interval after their latest
+/// lead, counting only working time so the slot never starts in lunch.
+fn next_slot(blocks: &[&DayBlock]) -> Option<u32> {
+    if blocks.is_empty() {
+        return Some(DIST_DAY_START);
+    }
+    let latest = blocks.iter().map(|block| block.start).max().unwrap_or(0);
+    let mut candidate = latest + DIST_INTERVAL;
+    if candidate >= DIST_LUNCH_START && candidate < DIST_LUNCH_END {
+        // Carry the part of the interval that fell inside lunch over to after lunch.
+        candidate = DIST_LUNCH_END + (candidate - DIST_LUNCH_START);
+    }
+    if candidate < DIST_DAY_START {
+        candidate = DIST_DAY_START;
+    }
+    loop {
+        if candidate >= DIST_LUNCH_START && candidate < DIST_LUNCH_END {
+            candidate = DIST_LUNCH_END;
+        }
+        if candidate + DIST_INTERVAL > DIST_DAY_END {
+            return None;
+        }
+        let end = candidate + DIST_INTERVAL;
+        let clash = blocks
+            .iter()
+            .filter(|block| block.start < end && candidate < block.end.max(block.start + 1))
+            .map(|block| block.end.max(block.start + 1))
+            .max();
+        match clash {
+            Some(until) if until > candidate => candidate = until,
+            _ => return slot_fits(candidate).then_some(candidate),
+        }
+    }
+}
+
+/// Picks the officer and slot for a new lead on one day.
+///
+/// Only officers in 'officers' (available that day) are considered. The lead
+/// goes to an available officer with the fewest leads that day; officers with
+/// none yet come first. When every officer has the same number, it goes to the
+/// one who received the first lead of the day, then the next in that order.
+/// Each officer's leads are one working hour apart.
+fn choose_slot(officers: &[String], blocks: &[DayBlock]) -> Option<(String, u32)> {
+    let mut ranked: Vec<(usize, usize, usize, &String, u32)> = Vec::new();
+    for (index, officer) in officers.iter().enumerate() {
+        let own: Vec<&DayBlock> = blocks
+            .iter()
+            .filter(|block| &block.officer == officer)
+            .collect();
+        let Some(slot) = next_slot(&own) else {
+            continue;
+        };
+        let first = own.iter().map(|block| block.order).min().unwrap_or(usize::MAX);
+        ranked.push((own.len(), first, index, officer, slot));
+    }
+    ranked.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    ranked
+        .first()
+        .map(|(_, _, _, officer, slot)| ((*officer).clone(), *slot))
+}
+
+/// Distributes a newly captured lead to a case officer who is available on
+/// 'day', spacing each officer's leads one working hour apart. When the day is
+/// full for every available officer, the next day is tried.
+async fn distribute_lead(
     tx: &mut Transaction<'_, Postgres>,
     branch_id: &str,
-    role: &str,
     day: &str,
-) -> Result<Option<String>, WriteError> {
-    sqlx::query_scalar(
-        r#"
-        SELECT u.id::text
-        FROM staff_users u
-        JOIN staff_assignments a ON a.staff_id = u.id AND a.branch_id = $1::uuid
-        JOIN roles r ON r.id = a.role_id AND r.code = $2
-        WHERE NOT EXISTS (
-          SELECT 1
-          FROM staff_absences ab
-          WHERE ab.staff_id = u.id
-            AND ab.absent_on = $3::date
+) -> Result<Option<Placement>, WriteError> {
+    for offset in 0..DIST_MAX_DAYS {
+        let target: String = sqlx::query_scalar("SELECT to_char($1::date + $2::int, 'YYYY-MM-DD')")
+            .bind(day)
+            .bind(offset)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead distribution day failed");
+                WriteError::Http(unexpected())
+            })?;
+        let officers: Vec<String> = sqlx::query_scalar(
+            r#"
+            SELECT DISTINCT u.id::text
+            FROM staff_users u
+            JOIN staff_assignments a ON a.staff_id = u.id AND a.branch_id = $1::uuid
+            JOIN roles r ON r.id = a.role_id AND r.code = 'case_officer'
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM staff_absences ab
+                WHERE ab.staff_id = u.id
+                  AND ab.absent_on = $2::date
+              )
+            ORDER BY u.id::text
+            "#,
         )
-        GROUP BY u.id
-        ORDER BY (
-          SELECT COUNT(*)
-          FROM leads l
-          WHERE l.assigned_to = u.id
-            AND l.branch_id = $1::uuid
-            AND l.status = 'new'
-        ) ASC, u.id ASC
-        LIMIT 1
-        "#,
-    )
-    .bind(branch_id)
-    .bind(role)
-    .bind(day)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "lead officer pick failed");
-        WriteError::Http(unexpected())
-    })
+        .bind(branch_id)
+        .bind(&target)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead officer pool failed");
+            WriteError::Http(unexpected())
+        })?;
+        if officers.is_empty() {
+            continue;
+        }
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            r#"
+            SELECT e.owner_id::text,
+                   to_char(e.starts_at AT TIME ZONE 'Asia/Manila', 'HH24:MI'),
+                   to_char(
+                     COALESCE(e.ends_at, e.starts_at + INTERVAL '1 hour')
+                       AT TIME ZONE 'Asia/Manila',
+                     'HH24:MI'
+                   )
+            FROM calendar_events e
+            JOIN leads l ON l.id = e.related_id AND e.related_type = 'lead'
+            WHERE l.branch_id = $1::uuid
+              AND (e.starts_at AT TIME ZONE 'Asia/Manila')::date = $2::date
+            ORDER BY e.starts_at, e.created_at, e.id
+            "#,
+        )
+        .bind(branch_id)
+        .bind(&target)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead day blocks read failed");
+            WriteError::Http(unexpected())
+        })?;
+        let blocks: Vec<DayBlock> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(order, (officer, start, end))| {
+                let start = clock_minutes(&start);
+                let mut end = clock_minutes(&end);
+                if end <= start {
+                    end = start + DIST_INTERVAL;
+                }
+                DayBlock {
+                    officer,
+                    start,
+                    end,
+                    order,
+                }
+            })
+            .collect();
+        if let Some((officer, slot)) = choose_slot(&officers, &blocks) {
+            return Ok(Some(Placement {
+                officer,
+                day: target,
+                start: clock_text(slot),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 async fn place_lead(
@@ -4566,4 +4922,93 @@ async fn save_patch(
         unexpected()
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod distribution_tests {
+    use super::*;
+
+    fn block(officer: &str, start: &str, order: usize) -> DayBlock {
+        let start = clock_minutes(start);
+        DayBlock {
+            officer: officer.to_owned(),
+            start,
+            end: start + 60,
+            order,
+        }
+    }
+
+    fn officers(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| id.to_string()).collect()
+    }
+
+    fn place(pool: &[String], blocks: &mut Vec<DayBlock>) -> Option<(String, String)> {
+        let (officer, slot) = choose_slot(pool, blocks)?;
+        let order = blocks.len();
+        blocks.push(block(&officer, &clock_text(slot), order));
+        Some((officer, clock_text(slot)))
+    }
+
+    #[test]
+    fn spreads_across_available_officers_before_stacking() {
+        let pool = officers(&["a", "b", "c"]);
+        let mut blocks = Vec::new();
+        let got: Vec<_> = (0..7).map(|_| place(&pool, &mut blocks).unwrap()).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("a".into(), "09:00".into()),
+                ("b".into(), "09:00".into()),
+                ("c".into(), "09:00".into()),
+                ("a".into(), "10:00".into()),
+                ("b".into(), "10:00".into()),
+                ("c".into(), "10:00".into()),
+                ("a".into(), "11:00".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn skips_lunch_and_stops_at_end_of_day() {
+        let pool = officers(&["a"]);
+        let mut blocks = Vec::new();
+        let got: Vec<String> = (0..7)
+            .map(|_| place(&pool, &mut blocks).unwrap().1)
+            .collect();
+        assert_eq!(got, vec!["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"]);
+        assert_eq!(place(&pool, &mut blocks), None);
+    }
+
+    #[test]
+    fn absent_officer_is_not_in_pool() {
+        let pool = officers(&["b", "c"]);
+        let mut blocks = vec![block("a", "09:00", 0)];
+        assert_eq!(place(&pool, &mut blocks), Some(("b".into(), "09:00".into())));
+    }
+
+    #[test]
+    fn existing_stacked_nine_am_leads_move_to_next_free_hour() {
+        // Old data: every lead landed at 09:00. New leads go to the officer
+        // with the fewest, one hour after that officer's latest lead.
+        let pool = officers(&["a", "b"]);
+        let mut blocks = vec![
+            block("a", "09:00", 0),
+            block("a", "09:00", 1),
+            block("b", "09:00", 2),
+        ];
+        assert_eq!(place(&pool, &mut blocks), Some(("b".into(), "10:00".into())));
+        assert_eq!(place(&pool, &mut blocks), Some(("a".into(), "10:00".into())));
+        assert_eq!(place(&pool, &mut blocks), Some(("b".into(), "11:00".into())));
+    }
+
+    #[test]
+    fn second_round_starts_with_officer_who_got_first_lead() {
+        let pool = officers(&["a", "b", "c"]);
+        let blocks = vec![
+            block("c", "09:00", 0),
+            block("a", "09:00", 1),
+            block("b", "09:00", 2),
+        ];
+        assert_eq!(choose_slot(&pool, &blocks), Some(("c".into(), 10 * 60)));
+    }
 }

@@ -117,7 +117,13 @@ async fn main() {
         env::var("INSTANCE_NAME").unwrap_or_else(|_| "worker".into()),
         std::process::id()
     );
-    info!(worker = %worker_name, mode = %mail_cfg.mode, "mail worker started");
+    info!(
+        worker = %worker_name,
+        smtp_host = %mail_cfg.smtp_host,
+        smtp_port = mail_cfg.smtp_port,
+        sandbox = mail_cfg.is_sandbox_host(),
+        "mail worker started"
+    );
 
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);

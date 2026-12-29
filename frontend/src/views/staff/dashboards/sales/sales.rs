@@ -1114,7 +1114,7 @@ pub fn SalesDashboard() -> Element {
     );
 
     rsx! {
-        section { class: "page page--sales",
+        section { class: "page page--sales sales-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Sales" }
                 p { class: "page-sub", "Closed revenue, win rate, and pipeline for the sales team." }

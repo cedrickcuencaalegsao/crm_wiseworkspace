@@ -263,6 +263,44 @@ fn build_rows(mode: LeadTableMode, items: &[LeadListItem]) -> Vec<TableRow> {
         .collect()
 }
 
+const PAGE_SIZE_OPTIONS: [u32; 4] = [10, 25, 50, 100];
+
+/// Page numbers to show around the current page (at most 7, with 0 meaning an ellipsis).
+fn page_window(current: u32, total_pages: u32) -> Vec<u32> {
+    if total_pages <= 7 {
+        return (1..=total_pages).collect();
+    }
+    let mut pages = vec![1u32];
+    let start = current.saturating_sub(1).max(2);
+    let end = (current + 1).min(total_pages - 1);
+    if start > 2 {
+        pages.push(0);
+    }
+    for candidate in start..=end {
+        pages.push(candidate);
+    }
+    if end < total_pages - 1 {
+        pages.push(0);
+    }
+    pages.push(total_pages);
+    pages
+}
+
+fn merge_people(lists: Vec<Vec<(String, String)>>) -> Vec<(String, String)> {
+    let mut people: Vec<(String, String)> = Vec::new();
+    for list in lists {
+        for (id, name) in list {
+            if !id.is_empty() && !people.iter().any(|(existing, _)| existing == &id) {
+                people.push((id, name));
+            }
+        }
+    }
+    people.sort_by(|a: &(String, String), b: &(String, String)| {
+        a.1.to_lowercase().cmp(&b.1.to_lowercase())
+    });
+    people
+}
+
 #[component]
 fn LeadManagementTableView(mode: LeadTableMode) -> Element {
     let nav = navigator();
@@ -276,12 +314,37 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
     let mut source = use_signal(|| "All".to_owned());
     let mut date_from = use_signal(String::new);
     let mut date_to = use_signal(String::new);
+    let mut encoded_by = use_signal(String::new);
+    let mut assigned_to = use_signal(String::new);
+    let mut min_score = use_signal(String::new);
+    let mut max_score = use_signal(String::new);
     let mut page = use_signal(|| 1u32);
+    let mut per_page = use_signal(|| 25u32);
     let mut reload = use_signal(|| 0u32);
+
+    let mut encoders = use_signal(Vec::<(String, String)>::new);
+    let mut assignees = use_signal(Vec::<(String, String)>::new);
 
     let mut data = use_signal(LeadListResponse::default);
     let mut loading = use_signal(|| true);
     let mut error = use_signal(String::new);
+
+    // Staff lists for the "Encoded by" and "Assigned to" filters.
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            let marketers = fetch_officers(&token, "marketing_officer")
+                .await
+                .unwrap_or_default();
+            let officers = fetch_officers(&token, "case_officer")
+                .await
+                .unwrap_or_default();
+            assignees.set(merge_people(vec![officers.clone()]));
+            encoders.set(merge_people(vec![marketers, officers]));
+        });
+    });
 
     use_effect(move || {
         let _tick = reload();
@@ -295,7 +358,12 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             date_from: date_from(),
             date_to: date_to(),
             page: if mode.is_top50() { 1 } else { page() },
-            limit: 50,
+            limit: if mode.is_top50() { 50 } else { per_page() },
+            per_page: if mode.is_top50() { 0 } else { per_page() },
+            encoded_by: encoded_by(),
+            assigned_to: assigned_to(),
+            min_score: min_score(),
+            max_score: max_score(),
         };
         let Some(token) = auth.session().map(|session| session.access_token) else {
             loading.set(false);
@@ -306,7 +374,10 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
         spawn(async move {
             match fetch_lead_list(&token, &filter).await {
                 Ok(response) => data.set(response),
-                Err(failure) => error.set(failure.message),
+                Err(failure) => {
+                    data.set(LeadListResponse::default());
+                    error.set(failure.message);
+                }
             }
             loading.set(false);
         });
@@ -329,7 +400,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Score".to_owned(),
             "Encoded by".to_owned(),
             "Assigned to".to_owned(),
-            "Encoded at".to_owned(),
+            "Encoded at (PHT)".to_owned(),
         ],
         LeadTableMode::Assigned => vec![
             "Lead #".to_owned(),
@@ -339,7 +410,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Score".to_owned(),
             "Assigned to".to_owned(),
             "Assigned by".to_owned(),
-            "Assigned at".to_owned(),
+            "Assigned at (PHT)".to_owned(),
         ],
         LeadTableMode::Top50 | LeadTableMode::MyTop50 => vec![
             "Rank".to_owned(),
@@ -349,7 +420,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Source".to_owned(),
             "Score".to_owned(),
             "Assigned to".to_owned(),
-            "Encoded at".to_owned(),
+            "Encoded at (PHT)".to_owned(),
         ],
         LeadTableMode::Unassigned => vec![
             "Lead #".to_owned(),
@@ -358,7 +429,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Source".to_owned(),
             "Score".to_owned(),
             "Encoded by".to_owned(),
-            "Encoded at".to_owned(),
+            "Encoded at (PHT)".to_owned(),
         ],
         LeadTableMode::MyAssigned => vec![
             "Lead #".to_owned(),
@@ -367,20 +438,35 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Source".to_owned(),
             "Score".to_owned(),
             "Assigned by".to_owned(),
-            "Assigned at".to_owned(),
+            "Assigned at (PHT)".to_owned(),
         ],
     };
 
     let response = data();
     let rows = build_rows(mode, &response.items);
-    let current_page = page();
+    let current_page = page().max(1);
+    let rows_per_page = per_page().max(1);
+    let shown_count = response.items.len() as i64;
+    let total = response.total.max(shown_count);
+    let total_pages = if mode.is_top50() {
+        1
+    } else {
+        ((total + i64::from(rows_per_page) - 1) / i64::from(rows_per_page)).max(1) as u32
+    };
     let has_filters = !applied_search().is_empty()
         || stage() != "All"
         || source() != "All"
         || !date_from().is_empty()
-        || !date_to().is_empty();
+        || !date_to().is_empty()
+        || !encoded_by().is_empty()
+        || !assigned_to().is_empty()
+        || !min_score().is_empty()
+        || !max_score().is_empty();
+    let failed = !error().is_empty();
     let empty_text = if loading() {
         "Loading leads...".to_owned()
+    } else if failed {
+        "Leads could not be loaded.".to_owned()
     } else if has_filters {
         "No leads match the current filters.".to_owned()
     } else {
@@ -388,23 +474,29 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
     };
 
     let date_label = mode.date_label();
-    let shown_count = response.items.len();
     let page_summary = if loading() {
         if mode.is_top50() {
             "Loading Top 50...".to_owned()
         } else {
-            format!("Page {current_page} · Loading...")
+            "Loading leads...".to_owned()
         }
+    } else if failed {
+        "Could not load leads".to_owned()
     } else if mode.is_top50() {
         format!("Showing top {shown_count} active leads ranked by score")
-    } else if response.has_more {
-        format!("Page {current_page} · Showing {shown_count} leads (more available)")
+    } else if shown_count == 0 {
+        format!("Showing 0 of {total}")
     } else {
-        format!("Page {current_page} · Showing {shown_count} leads")
+        let first = i64::from(current_page - 1) * i64::from(rows_per_page) + 1;
+        let last = first + shown_count - 1;
+        format!("Showing {first} to {last} of {total}")
     };
+    let page_label = format!("Page {current_page} of {total_pages}");
+    let pages = page_window(current_page, total_pages);
+    let show_assignee_filter = !matches!(mode, LeadTableMode::Unassigned | LeadTableMode::MyAssigned);
 
     rsx! {
-        section { class: "portal-stack lead-page",
+        section { class: "portal-stack lead-page lead-mgmt-page",
             div { class: "lead-board-bar",
                 div { class: "page-header",
                     h1 { class: "page-title", "{mode.title()}" }
@@ -435,13 +527,15 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
                 }
 
                 form {
-                    class: "lead-mgmt-filter-grid",
+                    class: "lead-mgmt-filter-grid lead-mgmt-filter-grid-wide",
                     onsubmit: move |event: FormEvent| {
                         event.prevent_default();
                         applied_search.set(search_input().trim().to_owned());
+                        min_score.set(min_score().trim().to_owned());
+                        max_score.set(max_score().trim().to_owned());
                         page.set(1);
                     },
-                    label { class: "portal-field",
+                    label { class: "portal-field lead-mgmt-search-field",
                         span { "Search leads" }
                         input {
                             r#type: "search",
@@ -492,6 +586,65 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
                         }
                     }
 
+                    label { class: "portal-field",
+                        span { "Encoded by" }
+                        select {
+                            value: "{encoded_by}",
+                            onchange: move |event: FormEvent| {
+                                encoded_by.set(event.value());
+                                page.set(1);
+                            },
+                            option { value: "", "Anyone" }
+                            for (person_id, person_name) in encoders() {
+                                option { key: "{person_id}", value: "{person_id}", "{person_name}" }
+                            }
+                        }
+                    }
+
+                    if show_assignee_filter {
+                        label { class: "portal-field",
+                            span { "Assigned to" }
+                            select {
+                                value: "{assigned_to}",
+                                onchange: move |event: FormEvent| {
+                                    assigned_to.set(event.value());
+                                    page.set(1);
+                                },
+                                option { value: "", "Anyone" }
+                                option { value: "unassigned", "Unassigned" }
+                                for (person_id, person_name) in assignees() {
+                                    option { key: "{person_id}", value: "{person_id}", "{person_name}" }
+                                }
+                            }
+                        }
+                    }
+
+                    label { class: "portal-field",
+                        span { "Min score" }
+                        input {
+                            r#type: "number",
+                            inputmode: "numeric",
+                            placeholder: "Any",
+                            value: "{min_score}",
+                            oninput: move |event: FormEvent| {
+                                min_score.set(event.value());
+                            },
+                        }
+                    }
+
+                    label { class: "portal-field",
+                        span { "Max score" }
+                        input {
+                            r#type: "number",
+                            inputmode: "numeric",
+                            placeholder: "Any",
+                            value: "{max_score}",
+                            oninput: move |event: FormEvent| {
+                                max_score.set(event.value());
+                            },
+                        }
+                    }
+
                     div { class: "lead-mgmt-filter-actions",
                         PrimaryButton { kind: "submit", "Search" }
                         if has_filters || !search_input().is_empty() {
@@ -503,16 +656,20 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
                                     source.set("All".to_owned());
                                     date_from.set(String::new());
                                     date_to.set(String::new());
+                                    encoded_by.set(String::new());
+                                    assigned_to.set(String::new());
+                                    min_score.set(String::new());
+                                    max_score.set(String::new());
                                     page.set(1);
                                 },
-                                "Clear"
+                                "Clear filters"
                             }
                         }
                     }
                 }
             }
 
-            if !error().is_empty() {
+            if failed {
                 Notice { tone: "error", text: error() }
             }
 
@@ -521,6 +678,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
                     columns,
                     rows,
                     empty: empty_text,
+                    server_paged: true,
                     on_open: move |id: String| {
                         nav.push(lead_detail_route(&access, id));
                     },
@@ -528,22 +686,64 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             }
 
             div { class: "lead-mgmt-pager",
-                span { class: "lead-mgmt-pager-meta", "{page_summary}" }
+                div { class: "lead-mgmt-pager-left",
+                    span { class: "lead-mgmt-pager-meta", "{page_summary}" }
+                    if !mode.is_top50() {
+                        label { class: "lead-mgmt-per-page",
+                            span { "Rows per page" }
+                            select {
+                                value: "{rows_per_page}",
+                                onchange: move |event: FormEvent| {
+                                    if let Ok(value) = event.value().parse::<u32>() {
+                                        if PAGE_SIZE_OPTIONS.contains(&value) {
+                                            per_page.set(value);
+                                            page.set(1);
+                                        }
+                                    }
+                                },
+                                for size in PAGE_SIZE_OPTIONS {
+                                    option { key: "{size}", value: "{size}", "{size}" }
+                                }
+                            }
+                        }
+                    }
+                }
                 if !mode.is_top50() {
-                    div { class: "lead-mgmt-pager-buttons",
+                    nav { class: "lead-mgmt-pager-buttons", "aria-label": "Pagination",
                         SecondaryButton {
                             disabled: loading() || current_page <= 1,
                             onclick: move |_: MouseEvent| {
                                 page.set(current_page.saturating_sub(1).max(1));
                             },
-                            "Previous page"
+                            "Previous"
                         }
+                        div { class: "lead-mgmt-page-numbers",
+                            for (index, number) in pages.iter().copied().enumerate() {
+                                if number == 0 {
+                                    span { key: "gap-{index}", class: "lead-mgmt-page-gap", "…" }
+                                } else {
+                                    button {
+                                        key: "page-{number}",
+                                        r#type: "button",
+                                        class: if number == current_page { "lead-mgmt-page-number is-active" } else { "lead-mgmt-page-number" },
+                                        "aria-current": if number == current_page { "page" } else { "false" },
+                                        "aria-label": "Page {number}",
+                                        disabled: loading(),
+                                        onclick: move |_: MouseEvent| {
+                                            page.set(number);
+                                        },
+                                        "{number}"
+                                    }
+                                }
+                            }
+                        }
+                        span { class: "lead-mgmt-pager-meta lead-mgmt-page-label", "{page_label}" }
                         SecondaryButton {
-                            disabled: loading() || !response.has_more,
+                            disabled: loading() || current_page >= total_pages,
                             onclick: move |_: MouseEvent| {
-                                page.set(current_page.saturating_add(1));
+                                page.set((current_page + 1).min(total_pages));
                             },
-                            "Next page"
+                            "Next"
                         }
                     }
                 }
@@ -1265,6 +1465,7 @@ pub fn LeadManagementReassignment() -> Element {
                 date_to: String::new(),
                 page: 1,
                 limit: 50,
+                ..Default::default()
             };
             if let Ok(res) = fetch_lead_list(&token, &filter).await {
                 lead_options.set(res.items);

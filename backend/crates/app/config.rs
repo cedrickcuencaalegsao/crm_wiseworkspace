@@ -67,17 +67,24 @@ pub struct RedisConfig {
     pub password: String,
 }
 
-/// Mailtrap settings from [mail]. Deliberately has no `Debug` derive so
-/// `api_token` can never leak into logs or error output.
+/// Mailtrap SMTP settings from [mail]. Deliberately has no `Debug` derive so
+/// `smtp_password` can never leak into logs or error output.
+///
+/// Old HTTP API keys (`mode`, `api_token`, `sandbox_inbox_id`) are ignored if
+/// they are still present, so an older config file still parses.
 #[derive(Deserialize)]
 #[allow(dead_code)]
 pub struct MailConfig {
-    /// "sandbox" (Mailtrap Email Sandbox, catches mail) or "live" (real delivery, production only).
-    pub mode: String,
-    pub api_token: String,
-    /// Required when mode = "sandbox".
+    /// SMTP server, for example "sandbox.smtp.mailtrap.io".
     #[serde(default)]
-    pub sandbox_inbox_id: String,
+    pub smtp_host: String,
+    /// 465 uses implicit TLS; every other port uses STARTTLS. Mailtrap: 25, 465, 587, 2525.
+    #[serde(default = "default_smtp_port")]
+    pub smtp_port: u16,
+    #[serde(default)]
+    pub smtp_username: String,
+    #[serde(default)]
+    pub smtp_password: String,
     pub from_email: String,
     #[serde(default = "default_from_name")]
     pub from_name: String,
@@ -107,14 +114,24 @@ pub struct StorageConfig {
     pub upload_dir: Option<String>,
 }
 
+fn default_smtp_port() -> u16 {
+    2525
+}
+
 fn default_from_name() -> String {
     "Wise Workspace".to_owned()
 }
 
 #[allow(dead_code)] // used by the worker binary only
 impl MailConfig {
-    pub fn is_sandbox(&self) -> bool {
-        self.mode == "sandbox"
+    /// True when the SMTP host is a Mailtrap Email Sandbox host (catches mail, never delivers).
+    pub fn is_sandbox_host(&self) -> bool {
+        self.smtp_host.to_ascii_lowercase().contains("sandbox")
+    }
+
+    /// True when port 465 is used, which means implicit TLS (SMTPS).
+    pub fn uses_implicit_tls(&self) -> bool {
+        self.smtp_port == 465
     }
 }
 
@@ -155,35 +172,43 @@ impl Config {
         }
 
         if let Some(mail) = cfg.mail.as_mut() {
-            mail.mode = mail.mode.trim().to_ascii_lowercase();
-            mail.api_token = mail.api_token.trim().to_owned();
-            mail.sandbox_inbox_id = mail.sandbox_inbox_id.trim().to_owned();
+            mail.smtp_host = mail.smtp_host.trim().to_owned();
+            mail.smtp_username = mail.smtp_username.trim().to_owned();
+            mail.smtp_password = mail.smtp_password.trim().to_owned();
             mail.from_email = mail.from_email.trim().to_owned();
             mail.from_name = mail.from_name.trim().to_owned();
 
-            if mail.mode != "sandbox" && mail.mode != "live" {
-                return Err("mail.mode must be \"sandbox\" or \"live\"".into());
-            }
-            if mail.api_token.is_empty() || mail.api_token.starts_with("CHANGE_ME") {
-                return Err("mail.api_token must be a real Mailtrap API token".into());
-            }
-            if mail.mode == "live" && cfg.app.env != "production" {
+            if mail.smtp_host.is_empty() {
                 return Err(
-                    "mail.mode = \"live\" is only allowed when app.env = \"production\"; use \"sandbox\" elsewhere"
-                        .into(),
+                    "mail.smtp_host is required (for example \"sandbox.smtp.mailtrap.io\")".into(),
                 );
             }
-            if mail.mode == "sandbox"
-                && (mail.sandbox_inbox_id.is_empty()
-                    || !mail
-                        .sandbox_inbox_id
-                        .chars()
-                        .all(|c: char| c.is_ascii_digit()))
+            if mail
+                .smtp_host
+                .chars()
+                .any(|c: char| c.is_whitespace() || c.is_control() || "/:@".contains(c))
             {
+                return Err("mail.smtp_host must be a host name without a scheme or port".into());
+            }
+            if mail.smtp_port == 0 {
                 return Err(
-                    "mail.sandbox_inbox_id must be the numeric Sandbox ID when mail.mode = \"sandbox\""
-                        .into(),
+                    "mail.smtp_port must be a valid port (Mailtrap: 25, 465, 587 or 2525)".into(),
                 );
+            }
+            if mail.smtp_username.is_empty() || mail.smtp_username.starts_with("CHANGE_ME") {
+                return Err("mail.smtp_username is required".into());
+            }
+            if mail.smtp_password.is_empty() || mail.smtp_password.starts_with("CHANGE_ME") {
+                return Err("mail.smtp_password must be a real Mailtrap SMTP password".into());
+            }
+            // Safety guard: outside production only the Mailtrap sandbox may be used,
+            // so test mail can never reach real clients.
+            if !mail.is_sandbox_host() && cfg.app.env != "production" {
+                return Err(format!(
+                    "mail.smtp_host '{}' is not a Mailtrap sandbox host; non-sandbox SMTP is only allowed when app.env = \"production\" (use \"sandbox.smtp.mailtrap.io\" elsewhere)",
+                    mail.smtp_host
+                )
+                .into());
             }
             if !is_simple_email(&mail.from_email) {
                 return Err("mail.from_email must be a valid email address".into());
@@ -202,7 +227,7 @@ impl Config {
     #[allow(dead_code)] // used by the worker binary only
     pub fn require_mail(&self) -> Result<&MailConfig, Box<dyn std::error::Error>> {
         self.mail.as_ref().ok_or_else(|| {
-            "missing [mail] section in config.toml (mode, api_token, sandbox_inbox_id, from_email, from_name)"
+            "missing [mail] section in config.toml (smtp_host, smtp_port, smtp_username, smtp_password, from_email, from_name)"
                 .into()
         })
     }

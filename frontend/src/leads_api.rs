@@ -1002,6 +1002,14 @@ pub struct LeadListFilter {
     pub date_to: String,
     pub page: u32,
     pub limit: u32,
+    /// Rows per page sent as `per_page` (10, 25, 50, 100). 0 falls back to `limit`.
+    pub per_page: u32,
+    /// Staff id of the encoder.
+    pub encoded_by: String,
+    /// Staff id of the assignee, or "unassigned".
+    pub assigned_to: String,
+    pub min_score: String,
+    pub max_score: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -1054,6 +1062,10 @@ pub struct LeadListResponse {
     #[serde(default)]
     pub limit: u32,
     #[serde(default)]
+    pub per_page: u32,
+    #[serde(default)]
+    pub total: i64,
+    #[serde(default)]
     pub has_more: bool,
 }
 
@@ -1101,6 +1113,33 @@ pub async fn fetch_lead_list(
         params.push(format!(
             "date_to={}",
             urlencoding_piece(filter.date_to.trim())
+        ));
+    }
+    if filter.per_page > 0 {
+        params.push(format!("per_page={}", filter.per_page));
+    }
+    if !filter.encoded_by.trim().is_empty() {
+        params.push(format!(
+            "encoded_by={}",
+            urlencoding_piece(filter.encoded_by.trim())
+        ));
+    }
+    if !filter.assigned_to.trim().is_empty() {
+        params.push(format!(
+            "assigned_to={}",
+            urlencoding_piece(filter.assigned_to.trim())
+        ));
+    }
+    if !filter.min_score.trim().is_empty() {
+        params.push(format!(
+            "min_score={}",
+            urlencoding_piece(filter.min_score.trim())
+        ));
+    }
+    if !filter.max_score.trim().is_empty() {
+        params.push(format!(
+            "max_score={}",
+            urlencoding_piece(filter.max_score.trim())
         ));
     }
     let path = format!("/api/leads?{}", params.join("&"));

@@ -1348,7 +1348,8 @@ fn time_board(
                                             onclick: {
                                                 let lead_id = block.lead_id.clone();
                                                 let on_open_lead = on_open_lead.clone();
-                                                move |_| {
+                                                move |event: MouseEvent| {
+                                                    event.stop_propagation();
                                                     if !lead_id.is_empty() {
                                                         on_open_lead.call(lead_id.clone());
                                                     }

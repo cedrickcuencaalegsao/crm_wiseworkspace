@@ -1,17 +1,23 @@
-//! Mailtrap HTTP API client and email templates for the mail worker.
+//! Mailtrap SMTP client and email templates for the mail worker.
 //!
-//! Sandbox and live sending use different hosts, so a wrong mail.mode can never
-//! deliver test mail to real clients through the sandbox host.
+//! Mail is sent over SMTP with lettre (rustls). Port 465 uses implicit TLS;
+//! every other port upgrades with STARTTLS when the server offers it.
+//! Outside production, config validation only accepts a Mailtrap sandbox host,
+//! so test mail can never be delivered to real clients.
 
 use std::time::Duration;
 
-use serde::Serialize;
+use lettre::message::header::ContentType;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
+use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::client::{Tls, TlsParameters};
+use lettre::transport::smtp::response::{Code, Response};
+use lettre::transport::smtp::Error as SmtpError;
+use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 use crate::config::{is_simple_email, MailConfig};
 
-const SANDBOX_BASE: &str = "https://sandbox.api.mailtrap.io/api/send";
-const LIVE_URL: &str = "https://send.api.mailtrap.io/api/send";
-const USER_AGENT: &str = "wise-workspace-crm/1.0";
+const SMTP_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A ready-to-send email.
 pub struct OutgoingEmail {
@@ -20,78 +26,60 @@ pub struct OutgoingEmail {
     pub subject: String,
     pub text: String,
     pub html: String,
+    #[allow(dead_code)] // kept for the templates; SMTP has no category field
     pub category: &'static str,
 }
 
-/// Why a send failed. `permanent` means retrying cannot help (bad recipient, bad token).
+/// Why a send failed. `permanent` means retrying cannot help (bad recipient, bad credentials).
 pub struct SendError {
     pub message: String,
     pub permanent: bool,
 }
 
 pub struct MailtrapClient {
-    http: reqwest::Client,
-    url: String,
-    token: String,
+    transport: AsyncSmtpTransport<Tokio1Executor>,
     from_email: String,
     from_name: String,
 }
 
-#[derive(Serialize)]
-struct Address {
-    email: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    name: String,
-}
-
-#[derive(Serialize)]
-struct SendBody<'a> {
-    from: Address,
-    to: Vec<Address>,
-    subject: &'a str,
-    text: &'a str,
-    html: &'a str,
-    category: &'a str,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    attachments: Vec<InlineAttachment>,
-}
-
-/// Inline image shown inside the HTML body through `cid:`.
-#[derive(Serialize)]
-struct InlineAttachment {
-    content: String,
-    filename: &'static str,
-    #[serde(rename = "type")]
-    content_type: &'static str,
-    disposition: &'static str,
-    content_id: &'static str,
-}
-
 impl MailtrapClient {
     pub fn new(mail: &MailConfig) -> Result<Self, String> {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(Duration::from_secs(20))
-            .connect_timeout(Duration::from_secs(10))
-            .build()
-            .map_err(|e: reqwest::Error| {
-                format!("cannot build HTTP client: {}", e.without_url())
+        let tls_parameters =
+            TlsParameters::new(mail.smtp_host.clone()).map_err(|_: SmtpError| {
+                format!("cannot set up TLS for mail.smtp_host '{}'", mail.smtp_host)
             })?;
-        let url = if mail.is_sandbox() {
-            format!("{SANDBOX_BASE}/{}", mail.sandbox_inbox_id)
+        // 465: TLS from the first byte. Other ports: STARTTLS when the server offers it.
+        let tls = if mail.uses_implicit_tls() {
+            Tls::Wrapper(tls_parameters)
         } else {
-            LIVE_URL.to_owned()
+            Tls::Opportunistic(tls_parameters)
         };
+        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&mail.smtp_host)
+            .port(mail.smtp_port)
+            .tls(tls)
+            .credentials(Credentials::new(
+                mail.smtp_username.clone(),
+                mail.smtp_password.clone(),
+            ))
+            .timeout(Some(SMTP_TIMEOUT))
+            .build();
         Ok(Self {
-            http,
-            url,
-            token: mail.api_token.clone(),
+            transport,
             from_email: header_safe(&mail.from_email),
             from_name: header_safe(&mail.from_name),
         })
     }
 
     pub async fn send(&self, email: &OutgoingEmail) -> Result<(), SendError> {
+        let message = self.build_message(email)?;
+        self.transport
+            .send(message)
+            .await
+            .map(|_: Response| ())
+            .map_err(|e: SmtpError| map_smtp_error(&e))
+    }
+
+    fn build_message(&self, email: &OutgoingEmail) -> Result<Message, SendError> {
         let to_email = header_safe(&email.to_email);
         if !is_simple_email(&to_email) {
             return Err(SendError {
@@ -99,64 +87,107 @@ impl MailtrapClient {
                 permanent: true,
             });
         }
-        let subject = header_safe(&email.subject);
-        let body = SendBody {
-            from: Address {
-                email: self.from_email.clone(),
-                name: self.from_name.clone(),
+        let from = mailbox(&self.from_email, &self.from_name).map_err(
+            |_: lettre::address::AddressError| SendError {
+                message: "mail.from_email or mail.from_name is not a valid sender address"
+                    .to_owned(),
+                permanent: true,
             },
-            to: vec![Address {
-                email: to_email,
-                name: header_safe(&email.to_name),
-            }],
-            subject: &subject,
-            text: &email.text,
-            html: &email.html,
-            category: email.category,
-            attachments: logo_attachments(&email.html),
-        };
+        )?;
+        let to = mailbox(&to_email, &header_safe(&email.to_name)).map_err(
+            |_: lettre::address::AddressError| SendError {
+                message: "recipient email address is missing or invalid".to_owned(),
+                permanent: true,
+            },
+        )?;
 
-        let response = self
-            .http
-            .post(&self.url)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Bearer {}", self.token),
-            )
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(reqwest::header::USER_AGENT, USER_AGENT)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e: reqwest::Error| SendError {
-                // without_url keeps the sandbox id and any query data out of logs.
-                message: if e.is_timeout() {
-                    "Mailtrap request timed out".to_owned()
-                } else if e.is_connect() {
-                    "cannot connect to Mailtrap".to_owned()
-                } else {
-                    format!("Mailtrap request failed: {}", e.without_url())
-                },
-                permanent: false,
-            })?;
+        let builder = Message::builder()
+            .from(from)
+            .to(to)
+            .subject(header_safe(&email.subject));
 
-        let status = response.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        // Never store the response body or the token; the status code is enough to debug.
-        let code = status.as_u16();
-        let permanent = matches!(code, 400 | 401 | 403 | 404 | 422);
-        let hint = match code {
-            401 | 403 => " (check mail.api_token and its permissions)",
-            404 => " (check mail.sandbox_inbox_id)",
-            429 => " (rate limited)",
-            _ => "",
+        let built = if email.html.trim().is_empty() {
+            builder.singlepart(SinglePart::plain(email.text.clone()))
+        } else if email.text.trim().is_empty() {
+            builder.singlepart(SinglePart::html(email.html.clone()))
+        } else {
+            let alternative =
+                MultiPart::alternative_plain_html(email.text.clone(), email.html.clone());
+            if email.html.contains("cid:wise-logo") {
+                // multipart/related keeps the inline logo (cid:wise-logo) attached to the HTML part.
+                let logo = Attachment::new_inline_with_name(
+                    WISE_LOGO_CID.to_owned(),
+                    "wise-logo.png".to_owned(),
+                )
+                .body(
+                    WISE_LOGO_PNG.to_vec(),
+                    ContentType::parse("image/png").expect("image/png is a valid content type"),
+                );
+                builder.multipart(MultiPart::related().multipart(alternative).singlepart(logo))
+            } else {
+                builder.multipart(alternative)
+            }
         };
-        Err(SendError {
-            message: format!("Mailtrap returned HTTP {code}{hint}"),
-            permanent,
+        built.map_err(|_: lettre::error::Error| SendError {
+            message: "cannot build the email message".to_owned(),
+            permanent: true,
         })
+    }
+}
+
+fn mailbox(email: &str, name: &str) -> Result<Mailbox, lettre::address::AddressError> {
+    let address: lettre::address::Address = email.parse()?;
+    let name = if name.is_empty() {
+        None
+    } else {
+        Some(name.to_owned())
+    };
+    Ok(Mailbox::new(name, address))
+}
+
+/// Turns an SMTP failure into a short message that never contains credentials.
+fn map_smtp_error(e: &SmtpError) -> SendError {
+    let code = e.status().map(|c: Code| u16::from(c));
+    if e.is_timeout() {
+        return SendError {
+            message: "SMTP connection timed out (check mail.smtp_host and mail.smtp_port)"
+                .to_owned(),
+            permanent: false,
+        };
+    }
+    if let Some(code) = code {
+        // 535 authentication failed, 530 authentication required, 534 mechanism too weak.
+        if matches!(code, 530 | 534 | 535) {
+            return SendError {
+                message: format!(
+                    "SMTP authentication failed ({code}); check mail.smtp_username and mail.smtp_password"
+                ),
+                permanent: true,
+            };
+        }
+        return SendError {
+            message: format!("SMTP server rejected the email ({code})"),
+            permanent: e.is_permanent(),
+        };
+    }
+    if e.is_tls() {
+        return SendError {
+            message: "SMTP TLS handshake failed (check mail.smtp_host and mail.smtp_port)"
+                .to_owned(),
+            permanent: false,
+        };
+    }
+    if e.is_client() {
+        // Includes "STARTTLS is not supported" and "No compatible authentication mechanism".
+        return SendError {
+            message: "SMTP client error: the server did not accept the connection or login (check mail.smtp_host, mail.smtp_port, mail.smtp_username and mail.smtp_password)".to_owned(),
+            permanent: true,
+        };
+    }
+    SendError {
+        message: "cannot connect to the SMTP server (check mail.smtp_host and mail.smtp_port)"
+            .to_owned(),
+        permanent: false,
     }
 }
 
@@ -254,9 +285,7 @@ fn render_portal_email(layout: PortalEmailLayout<'_>) -> (String, String) {
         .paragraphs
         .iter()
         .map(|(_, html)| {
-            format!(
-                "<p style=\"margin:0 0 16px 0;font-size:16px;line-height:24px;\">{html}</p>\n"
-            )
+            format!("<p style=\"margin:0 0 16px 0;font-size:16px;line-height:24px;\">{html}</p>\n")
         })
         .collect();
     let secondary_html = match &layout.secondary {
@@ -351,45 +380,6 @@ fn capitalize_name_word(word: &str) -> String {
 const WISE_LOGO_PNG: &[u8] =
     include_bytes!("../../../frontend/assets/images/company_logo_blue.png");
 const WISE_LOGO_CID: &str = "wise-logo";
-
-fn logo_attachments(html: &str) -> Vec<InlineAttachment> {
-    if !html.contains("cid:wise-logo") {
-        return Vec::new();
-    }
-    vec![InlineAttachment {
-        content: base64_encode(WISE_LOGO_PNG),
-        filename: "wise-logo.png",
-        content_type: "image/png",
-        disposition: "inline",
-        content_id: WISE_LOGO_CID,
-    }]
-}
-
-fn base64_encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 63) as usize] as char);
-        out.push(TABLE[((n >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(n & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
 const PORTAL_ACTIONS: &str =
     "review it, ask for revisions, request updates or leave comments, or confirm it";
 
@@ -454,7 +444,10 @@ fn build_proposal_email(
     let (text, html) = render_portal_email(PortalEmailLayout {
         subject: subject.clone(),
         greeting_name: &greeting_name,
-        paragraphs: vec![(intro_plain, intro_html), (steps.clone(), escape_html(&steps))],
+        paragraphs: vec![
+            (intro_plain, intro_html),
+            (steps.clone(), escape_html(&steps)),
+        ],
         info_box,
         primary_url: &primary_url,
         primary_label,
@@ -467,7 +460,11 @@ fn build_proposal_email(
         subject,
         text,
         html,
-        category: if sent { "proposal_sent" } else { "proposal_approved" },
+        category: if sent {
+            "proposal_sent"
+        } else {
+            "proposal_approved"
+        },
     }
 }
 
@@ -545,8 +542,9 @@ pub fn build_lead_converted_email(
     let profile_url = format!("{base}/portal/profile");
     let greeting_name = greeting(client_first_name);
     let client_no = header_safe(client_no);
-    let welcome_plain =
-        format!("Welcome to Wise Workspace! Your client profile {client_no} has been created and is ready.");
+    let welcome_plain = format!(
+        "Welcome to Wise Workspace! Your client profile {client_no} has been created and is ready."
+    );
     let welcome_html = format!(
         "Welcome to Wise Workspace! Your client profile <strong>{}</strong> has been created and is ready.",
         escape_html(&client_no)
@@ -653,7 +651,7 @@ mod tests {
     }
 
     #[test]
-fn approved_email_links_to_portal_only() {
+    fn approved_email_links_to_portal_only() {
         let mail = build_proposal_approved_email(
             "http://localhost:8080/",
             "Ana",
@@ -766,7 +764,7 @@ fn approved_email_links_to_portal_only() {
     }
 
     #[test]
-        fn converted_email_welcomes_client_and_links_to_profile() {
+    fn converted_email_welcomes_client_and_links_to_profile() {
         let mail = build_lead_converted_email(
             "http://localhost:8080/",
             "Ana",
@@ -879,13 +877,6 @@ fn approved_email_links_to_portal_only() {
         assert!(mail.html.contains("#264dcd"));
         assert!(!mail.html.contains("#0f1b3d"));
         assert!(mail.text.contains("Wise Immigration and Study Services"));
-        let attached = logo_attachments(&mail.html);
-        assert_eq!(attached.len(), 1);
-        assert_eq!(attached[0].content_id, "wise-logo");
-        assert_eq!(attached[0].disposition, "inline");
-        assert!(!attached[0].content.is_empty());
-        assert_eq!(base64_encode(b"Wise"), "V2lzZQ==");
-        assert_eq!(base64_encode(b"Wi"), "V2k=");
-        assert_eq!(base64_encode(b"W"), "Vw==");
+        assert!(!WISE_LOGO_PNG.is_empty());
     }
 }

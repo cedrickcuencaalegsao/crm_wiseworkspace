@@ -964,6 +964,13 @@ pub fn MarketingDashboard() -> Element {
             converted_count: item.value.round().max(0.0) as u32,
         })
         .collect();
+    // Same live "marketers" group as Leads by Marketer, top 10 with at least one captured lead.
+    let top_marketing_agents: Vec<AgentConversions> = leads_by_marketer
+        .iter()
+        .filter(|agent: &&AgentConversions| agent.converted_count > 0)
+        .take(10)
+        .cloned()
+        .collect();
     let qualified_by_marketer: Vec<AgentConversions> = group_items(&model, "qualified-marketers")
         .into_iter()
         .map(|item| AgentConversions {
@@ -1276,11 +1283,10 @@ pub fn MarketingDashboard() -> Element {
                         leads: inbound.clone(),
                         on_view_all: move |_: ()| {},
                     }
-                    TopAgents {
-                        title: "Campaigns by Spend",
-                        description: "Ad and content spend by campaign, December 2026",
-                        tag: "Sample data",
-                        agents: campaigns.clone(),
+                    LeadConversions {
+                        title: "Top Marketing Agents",
+                        description: "Marketing agents with the most captured leads, ranked highest first",
+                        agents: top_marketing_agents.clone(),
                     }
                 }
             }

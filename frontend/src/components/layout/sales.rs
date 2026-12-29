@@ -9,39 +9,54 @@ use super::layout::{group, leaf, NavItem};
 /// Sales group in the main (admin) sidebar.
 pub(super) fn main_group(access: &Access) -> NavItem {
     let mut children = vec![
-        leaf("sales-pipeline", "Pipeline", None, Route::SalesPipeline {}),
-        leaf("sales-clients", "Clients", None, Route::SalesClients {}),
+        leaf(
+            "sales-pipeline",
+            "Pipeline",
+            Some(icons::TRENDING_UP),
+            Route::SalesPipeline {},
+        ),
+        leaf(
+            "sales-clients",
+            "Clients",
+            Some(icons::BRIEFCASE),
+            Route::SalesClients {},
+        ),
         leaf(
             "sales-proposals",
             "Proposals",
-            None,
+            Some(icons::FILE_TEXT),
             Route::SalesProposals {},
         ),
         leaf(
             "sales-appointments",
             "Appointments",
-            None,
+            Some(icons::CALENDAR),
             Route::SalesAppointments {},
         ),
         leaf(
             "sales-followups",
             "Follow-ups",
-            None,
+            Some(icons::BELL),
             Route::SalesFollowUps {},
         ),
-        leaf("sales-lookups", "Lookups", None, Route::SalesLookups {}),
+        leaf(
+            "sales-lookups",
+            "Lookups",
+            Some(icons::CHART_COLUMN),
+            Route::SalesLookups {},
+        ),
     ];
     if access.sales_manager {
         children.push(leaf(
             "sales-approvals",
             "Approvals",
-            None,
+            Some(icons::BADGE_CHECK),
             Route::SalesApprovals {},
         ));
         children.push(leaf(
             "sales-rankings",
             "Rankings",
-            None,
+            Some(icons::ACTIVITY),
             Route::SalesRankings {},
         ));
     }

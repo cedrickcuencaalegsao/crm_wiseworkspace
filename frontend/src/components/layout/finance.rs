@@ -16,19 +16,39 @@ pub(super) fn main_group() -> NavItem {
             leaf(
                 "fin-clients",
                 "Client lookup",
-                None,
+                Some(icons::USERS),
                 Route::FinanceClients {},
             ),
-            leaf("fin-payments", "Payments", None, Route::FinancePayments {}),
+            leaf(
+                "fin-payments",
+                "Payments",
+                Some(icons::WALLET),
+                Route::FinancePayments {},
+            ),
             leaf(
                 "fin-contracts",
                 "Contracts",
-                None,
+                Some(icons::FILE_SIGNATURE),
                 Route::FinanceContracts {},
             ),
-            leaf("fin-invoices", "Invoices", None, Route::FinanceInvoices {}),
-            leaf("fin-renewals", "Renewals", None, Route::FinanceRenewals {}),
-            leaf("fin-reports", "Revenue", None, Route::FinanceReports {}),
+            leaf(
+                "fin-invoices",
+                "Invoices",
+                Some(icons::RECEIPT),
+                Route::FinanceInvoices {},
+            ),
+            leaf(
+                "fin-renewals",
+                "Renewals",
+                Some(icons::CALENDAR),
+                Route::FinanceRenewals {},
+            ),
+            leaf(
+                "fin-reports",
+                "Revenue",
+                Some(icons::TRENDING_UP),
+                Route::FinanceReports {},
+            ),
         ],
     )
 }

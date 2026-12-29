@@ -1013,6 +1013,60 @@ fn LeadProposalCard(
         currency_options.push((current.currency.clone(), current.currency.clone()));
     }
 
+    let save_notes = move |_: MouseEvent| {
+        if saving() || frozen || !under_review {
+            return;
+        }
+        let summary = draft().summary.trim().to_owned();
+        if summary.chars().count() > 4000 {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Check the proposal",
+                "Summary must be 4000 characters or fewer.".to_owned(),
+            );
+            return;
+        }
+        let Some(session) = auth.session() else {
+            push_profile_toast(
+                toasts,
+                toast_seq,
+                "Not signed in",
+                "Sign in to continue.".to_owned(),
+            );
+            return;
+        };
+        let token = session.access_token;
+        let id = lead_id();
+        let body = serde_json::json!({
+            "summary": summary,
+            "notes_only": true,
+        });
+        saving.set(true);
+        spawn(async move {
+            match crate::proposals_api::save_lead_proposal(&token, &id, body).await {
+                Ok(saved) => {
+                    draft.set(ProposalDraft::from_proposal(&saved));
+                    push_profile_toast(
+                        toasts,
+                        toast_seq,
+                        "Notes saved",
+                        format!(
+                            "Summary / notes for {} saved. The proposal is still waiting for internal approval.",
+                            saved.proposal_no
+                        ),
+                    );
+                    proposal.set(Some(saved));
+                    on_changed.call(());
+                }
+                Err(error) => {
+                    push_profile_toast(toasts, toast_seq, "Notes not saved", error.message);
+                }
+            }
+            saving.set(false);
+        });
+    };
+
     let mut persist = move |submit: bool| {
         if saving() || frozen || under_review {
             return;
@@ -1065,6 +1119,16 @@ fn LeadProposalCard(
             return;
         };
         let id = lead_id();
+        let notes_only = !submit
+            && proposal().as_ref().is_some_and(|saved: &crate::proposals_api::LeadProposal| {
+                let before = ProposalDraft::from_proposal(saved);
+                before.summary != next.summary.trim()
+                    && before.title.trim() == next.title.trim()
+                    && before.template == next.template
+                    && before.currency == next.currency
+                    && before.price_minor() == Some(price)
+                    && before.discount.parse::<u32>().unwrap_or(0) == discount
+            });
         let body = serde_json::json!({
             "title": next.title.trim(),
             "template": next.template,
@@ -1088,6 +1152,13 @@ fn LeadProposalCard(
                             toast_seq,
                             "Submitted for internal approval",
                             format!("{} moved to Under Internal Review.", saved.proposal_no),
+                        );
+                    } else if notes_only {
+                        push_profile_toast(
+                            toasts,
+                            toast_seq,
+                            "Notes saved",
+                            format!("Summary / notes for {} saved.", saved.proposal_no),
                         );
                     } else {
                         push_profile_toast(
@@ -1221,6 +1292,11 @@ fn LeadProposalCard(
                     }
                     span { class: "lw-net-hint", "Amount after discount" }
                 }
+            }
+            // Notes stay editable while the proposal waits for internal approval.
+            fieldset {
+                class: "lw-proposal-form",
+                disabled: frozen || saving() || !loaded(),
                 div { class: "portal-form lw-grid-1",
                     AreaField {
                         label: "Summary / notes".to_owned(),
@@ -1231,11 +1307,20 @@ fn LeadProposalCard(
             }
             if !frozen {
                 div { class: "lw-card-foot",
-                    SecondaryButton {
-                        class: "lw-btn".to_owned(),
-                        disabled: saving() || !loaded() || under_review,
-                        onclick: move |_| persist(false),
-                        "Save draft"
+                    if under_review {
+                        SecondaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving() || !loaded(),
+                            onclick: save_notes,
+                            "Save notes"
+                        }
+                    } else {
+                        SecondaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving() || !loaded(),
+                            onclick: move |_: MouseEvent| persist(false),
+                            "Save draft"
+                        }
                     }
                     PrimaryButton {
                         class: "lw-btn".to_owned(),
@@ -1821,7 +1906,7 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
     let activity_count = profile.as_ref().map(|row| activity(row).len()).unwrap_or(0);
 
     rsx! {
-        section { class: "portal-stack lead-detail lw",
+        section { class: if marketing { "portal-stack lead-detail lw" } else { "portal-stack lead-detail lw sales-page" },
             header { class: "lw-topbar",
                 div { class: "lw-topbar-main",
                     button {
@@ -2510,6 +2595,8 @@ pub fn SalesLeads(
         use_signal(|| restore_order(read_lead_stat_order().as_deref(), LEAD_STAT_IDS));
     let mut dragging_stat = use_signal(|| None::<&'static str>);
     let mut drop_stat = use_signal(|| None::<&'static str>);
+    // Sales layout only on /sales/leads; Lead management -> Leads reuses this page.
+    let sales_page = matches!(use_route::<Route>(), Route::SalesLeads {});
 
     let _needle = use_shell_search().get();
     use_effect(move || {
@@ -2753,7 +2840,7 @@ pub fn SalesLeads(
     };
     let funnel_footer_note = format!("Lost: {lost_count} · Open: {open_leads}");
     rsx! {
-        section { class: "portal-stack lead-page",
+        section { class: if sales_page { "portal-stack lead-page sales-page" } else { "portal-stack lead-page" },
             div { class: "lead-board-bar",
                 div { class: "page-header",
                     h1 { class: "page-title", "Leads" }
@@ -3329,7 +3416,7 @@ pub fn SalesPipeline() -> Element {
         .collect();
 
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Pipeline" }
                 p { class: "page-sub", "Move a card to update its stage." }
@@ -3448,12 +3535,16 @@ pub fn SalesPipeline() -> Element {
 
 #[component]
 pub fn SalesAppointments() -> Element {
+    let nav = navigator();
     let store = use_workspace();
     let ws = store.snapshot();
-    let staff_id = use_auth()
+    let access = use_access();
+    let auth = use_auth();
+    let staff_id = auth
         .session()
         .map(|session| session.staff.id)
         .unwrap_or_default();
+    let manages = access.manages_leads();
     let mut title = use_signal(|| "Consultation".to_owned());
     let mut date = use_signal(|| "2026-12-16".to_owned());
     let mut start = use_signal(|| "09:30".to_owned());
@@ -3463,63 +3554,142 @@ pub fn SalesAppointments() -> Element {
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let mut composer_open = use_signal(|| false);
+    let mut loaded = use_signal(|| None::<crate::leads_api::CalendarPayload>);
+    let mut load_error = use_signal(String::new);
     let people = officers(&ws);
     let clients: Vec<(String, String)> = ws
         .clients
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
-    let events: Vec<CalEvent> = ws
-        .calendar
-        .iter()
-        .filter(|item| item.officer == staff_id)
-        .map(|item| {
-            let officer_name = if item.officer.is_empty() {
-                String::new()
-            } else {
-                ws.staff_name(&item.officer)
-            };
-            let client = ws.client_name(&item.client_id);
-            let detail = match (officer_name.is_empty(), client.is_empty()) {
-                (true, true) => item.kind.clone(),
-                (false, true) => officer_name,
-                (true, false) => client,
-                (false, false) => format!("{officer_name} · {client}"),
-            };
-            CalEvent {
-                id: item.id.clone(),
-                title: item.title.clone(),
-                date: item.date.clone(),
-                start: item.start.clone(),
-                end: item.end.clone(),
-                detail,
-                officer: item.officer.clone(),
-                tone: String::new(),
-                lead_id: String::new(),
-                locked: false,
+
+    // Lead schedules live in the backend calendar (calendar_events), the same
+    // source the staff /calendar page reads. For a case officer the API already
+    // returns only their own blocks.
+    use_effect(move || {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            match crate::leads_api::fetch_calendar(&token).await {
+                Ok(body) => {
+                    load_error.set(String::new());
+                    loaded.set(Some(body));
+                }
+                Err(message) => load_error.set(message),
             }
+        });
+    });
+
+    let book = loaded();
+    // Only this officer's lead schedules, even when a manager's account gets
+    // every officer's blocks back from the API.
+    let mut events: Vec<CalEvent> = book
+        .as_ref()
+        .map(|body| {
+            body.events
+                .iter()
+                .filter(|row| row.officer == staff_id)
+                .map(|row| {
+                    let detail = if row.officer_name.is_empty() {
+                        row.stage.clone()
+                    } else {
+                        format!("{} · {}", row.officer_name, row.stage)
+                    };
+                    CalEvent {
+                        id: row.id.clone(),
+                        title: row.title.clone(),
+                        date: row.date.clone(),
+                        start: row.start.clone(),
+                        end: row.end_at.clone(),
+                        detail,
+                        officer: row.officer.clone(),
+                        tone: crate::leads_api::stage_tone(&row.stage).to_owned(),
+                        lead_id: row.lead_id.clone(),
+                        locked: row.converted && !manages,
+                    }
+                })
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
+    // Appointments booked from this page are kept in the local workspace.
+    events.extend(
+        ws.calendar
+            .iter()
+            .filter(|item| item.officer == staff_id)
+            .map(|item| {
+                let officer_name = if item.officer.is_empty() {
+                    String::new()
+                } else {
+                    ws.staff_name(&item.officer)
+                };
+                let client = ws.client_name(&item.client_id);
+                let detail = match (officer_name.is_empty(), client.is_empty()) {
+                    (true, true) => item.kind.clone(),
+                    (false, true) => officer_name,
+                    (true, false) => client,
+                    (false, false) => format!("{officer_name} · {client}"),
+                };
+                CalEvent {
+                    id: item.id.clone(),
+                    title: item.title.clone(),
+                    date: item.date.clone(),
+                    start: item.start.clone(),
+                    end: item.end.clone(),
+                    detail,
+                    officer: item.officer.clone(),
+                    tone: String::new(),
+                    lead_id: String::new(),
+                    locked: false,
+                }
+            }),
+    );
+    let notices: Vec<crate::components::calendar::CalNotice> = book
+        .as_ref()
+        .map(|body| {
+            body.absences
+                .iter()
+                .filter(|row| row.officer == staff_id)
+                .map(|row| crate::components::calendar::CalNotice {
+                    date: row.date.clone(),
+                    officer: row.officer.clone(),
+                    name: row.name.clone(),
+                    kind: "absent".into(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
 
     rsx! {
-        CalendarView {
-            events,
-            roster: Vec::new(),
-            composer_open,
-            notices: Vec::new(),
-            officers: Vec::new(),
-            on_mark_absent: move |_: (String, String)| {},
-            on_clear_absent: move |_: (String, String)| {},
-            on_open_lead: move |_: String| {},
-            on_focus: move |_| {},
-            on_open: move |slot: Option<(String, String)>| {
-                notice.set(String::new());
-                if let Some((next_date, next_start)) = slot {
-                    date.set(next_date);
-                    start.set(next_start.clone());
-                    end.set(hour_later(&next_start));
-                }
-            },
+        div { class: "cal-page sales-page",
+            if !load_error().is_empty() {
+                Notice { tone: "error", text: load_error() }
+            }
+            CalendarView {
+                events,
+                roster: Vec::new(),
+                composer_open,
+                notices,
+                officers: Vec::new(),
+                viewer: staff_id.clone(),
+                on_mark_absent: move |_: (String, String)| {},
+                on_clear_absent: move |_: (String, String)| {},
+                on_open_lead: move |id: String| {
+                    // Open the lead. The lead page loads it with GET /api/leads/{id},
+                    // which records the "viewed" audit entry for this staff member.
+                    if !id.is_empty() {
+                        nav.push(Route::SalesLead { id });
+                    }
+                },
+                on_focus: move |_| {},
+                on_open: move |slot: Option<(String, String)>| {
+                    notice.set(String::new());
+                    if let Some((next_date, next_start)) = slot {
+                        date.set(next_date);
+                        start.set(next_start.clone());
+                        end.set(hour_later(&next_start));
+                    }
+                },
             div { class: "cal-form",
                 p { class: "cal-hint",
                     "A booking is refused when that officer already has an overlapping slot."
@@ -3602,6 +3772,7 @@ pub fn SalesAppointments() -> Element {
                 }
             }
         }
+        }
     }
 }
 
@@ -3624,7 +3795,7 @@ pub fn SalesFollowUps() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Follow-ups" }
                 p { class: "page-sub",
@@ -3702,7 +3873,7 @@ pub fn SalesApprovals() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Approvals" }
                 p { class: "page-sub",
@@ -3767,7 +3938,7 @@ pub fn SalesRankings() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             PageToolbar {
                 title: "Team rankings".to_owned(),
                 subtitle: "Case officers by converted leads, then active clients.".to_owned(),
@@ -3869,7 +4040,7 @@ pub fn SalesLookups() -> Element {
         ],
     };
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack sales-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Lookups" }
                 p { class: "page-sub", "Appointments, schools and programs, contracts, and payments." }

@@ -4967,6 +4967,9 @@ button.cal-mcell-num {
 }
 .cal-block.is-open {
 	cursor: pointer;
+	/* Lead blocks sit on top of the hour slots; without this the click
+	   falls through to the slot and opens the New event form. */
+	pointer-events: auto;
 }
 .cal-block.is-locked {
 	cursor: default;
@@ -10465,15 +10468,21 @@ button.cal-pill:disabled {
 }
 
 /* ---------------------------------------------------------------------
-   Client portal: primary and secondary buttons, redesigned (design_skill.md)
-   Scoped to .portal-shell, so staff screens keep the shared .btn styles.
+   Client portal and Sales proposals: primary and secondary buttons, redesigned (design_skill.md)
+   Scoped to .portal-shell and .sp-page, so other staff screens keep the shared .btn styles.
    One shape for both: 12px rounded rectangle, same height and padding.
    Primary   = filled company blue (#264dcd), white label.
    Secondary = white with a company-blue outline and label.
    --------------------------------------------------------------------- */
 .portal-shell .portal-btn:not(.portal-btn-tinted),
 .portal-shell .btn.btn-primary,
+.sp-page .btn.btn-primary,
+.shell--sales .btn.btn-primary,
+.sales-page .btn.btn-primary,
 .portal-shell .btn.btn-secondary,
+.sp-page .btn.btn-secondary,
+.shell--sales .btn.btn-secondary,
+.sales-page .btn.btn-secondary,
 .portal-shell .portal-mini-btn,
 .portal-shell .portal-profile-retry {
 	box-sizing: border-box;
@@ -10485,7 +10494,7 @@ button.cal-pill:disabled {
 	padding: 9px 20px;
 	border: 1.5px solid transparent;
 	border-radius: 12px;
-	font-family: var(--portal-font);
+	font-family: var(--portal-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
 	font-size: 0.9375rem;
 	font-weight: 600;
 	line-height: 1.25;
@@ -10505,6 +10514,9 @@ button.cal-pill:disabled {
 /* Primary: the one filled action */
 .portal-shell .portal-btn.portal-btn-primary,
 .portal-shell .btn.btn-primary,
+.sp-page .btn.btn-primary,
+.shell--sales .btn.btn-primary,
+.sales-page .btn.btn-primary,
 .portal-shell .portal-proposal-approve .btn.btn-primary,
 .portal-shell .portal-mini-btn.is-primary {
 	background: #264dcd;
@@ -10517,6 +10529,9 @@ button.cal-pill:disabled {
 }
 .portal-shell .portal-btn.portal-btn-primary:hover:not(:disabled),
 .portal-shell .btn.btn-primary:hover:not(:disabled),
+.sp-page .btn.btn-primary:hover:not(:disabled),
+.shell--sales .btn.btn-primary:hover:not(:disabled),
+.sales-page .btn.btn-primary:hover:not(:disabled),
 .portal-shell .portal-proposal-approve .btn.btn-primary:hover:not(:disabled),
 .portal-shell .portal-mini-btn.is-primary:hover:not(:disabled) {
 	background: #3459d6;
@@ -10529,6 +10544,9 @@ button.cal-pill:disabled {
 }
 .portal-shell .portal-btn.portal-btn-primary:active:not(:disabled),
 .portal-shell .btn.btn-primary:active:not(:disabled),
+.sp-page .btn.btn-primary:active:not(:disabled),
+.shell--sales .btn.btn-primary:active:not(:disabled),
+.sales-page .btn.btn-primary:active:not(:disabled),
 .portal-shell .portal-proposal-approve .btn.btn-primary:active:not(:disabled),
 .portal-shell .portal-mini-btn.is-primary:active:not(:disabled) {
 	background: #2049cf;
@@ -10541,6 +10559,9 @@ button.cal-pill:disabled {
 /* Secondary: outlined, clearly a button, clearly not the main action */
 .portal-shell .portal-btn.portal-btn-secondary,
 .portal-shell .btn.btn-secondary,
+.sp-page .btn.btn-secondary,
+.shell--sales .btn.btn-secondary,
+.sales-page .btn.btn-secondary,
 .portal-shell .portal-mini-btn:not(.is-primary),
 .portal-shell .portal-section-revise-btn,
 .portal-shell .portal-profile-retry {
@@ -10551,6 +10572,9 @@ button.cal-pill:disabled {
 }
 .portal-shell .portal-btn.portal-btn-secondary:hover:not(:disabled),
 .portal-shell .btn.btn-secondary:hover:not(:disabled),
+.sp-page .btn.btn-secondary:hover:not(:disabled),
+.shell--sales .btn.btn-secondary:hover:not(:disabled),
+.sales-page .btn.btn-secondary:hover:not(:disabled),
 .portal-shell .portal-mini-btn:not(.is-primary):hover:not(:disabled),
 .portal-shell .portal-section-revise-btn:hover:not(:disabled),
 .portal-shell .portal-profile-retry:hover:not(:disabled) {
@@ -10561,6 +10585,9 @@ button.cal-pill:disabled {
 }
 .portal-shell .portal-btn.portal-btn-secondary:active:not(:disabled),
 .portal-shell .btn.btn-secondary:active:not(:disabled),
+.sp-page .btn.btn-secondary:active:not(:disabled),
+.shell--sales .btn.btn-secondary:active:not(:disabled),
+.sales-page .btn.btn-secondary:active:not(:disabled),
 .portal-shell .portal-mini-btn:not(.is-primary):active:not(:disabled),
 .portal-shell .portal-section-revise-btn:active:not(:disabled),
 .portal-shell .portal-profile-retry:active:not(:disabled) {
@@ -10584,7 +10611,13 @@ button.cal-pill:disabled {
 /* Disabled */
 .portal-shell .portal-btn:disabled,
 .portal-shell .btn.btn-primary:disabled,
+.sp-page .btn.btn-primary:disabled,
+.shell--sales .btn.btn-primary:disabled,
+.sales-page .btn.btn-primary:disabled,
 .portal-shell .btn.btn-secondary:disabled,
+.sp-page .btn.btn-secondary:disabled,
+.shell--sales .btn.btn-secondary:disabled,
+.sales-page .btn.btn-secondary:disabled,
 .portal-shell .portal-mini-btn:disabled,
 .portal-shell .portal-profile-retry:disabled {
 	opacity: 0.45;
@@ -10596,7 +10629,13 @@ button.cal-pill:disabled {
 /* Keyboard focus: visible ring on every portal button */
 .portal-shell .portal-btn:focus-visible,
 .portal-shell .btn.btn-primary:focus-visible,
+.sp-page .btn.btn-primary:focus-visible,
+.shell--sales .btn.btn-primary:focus-visible,
+.sales-page .btn.btn-primary:focus-visible,
 .portal-shell .btn.btn-secondary:focus-visible,
+.sp-page .btn.btn-secondary:focus-visible,
+.shell--sales .btn.btn-secondary:focus-visible,
+.sales-page .btn.btn-secondary:focus-visible,
 .portal-shell .portal-mini-btn:focus-visible,
 .portal-shell .portal-profile-retry:focus-visible {
 	outline: 3px solid #264dcd;
@@ -10607,7 +10646,13 @@ button.cal-pill:disabled {
 @media (max-width: 899px), (pointer: coarse) {
 	.portal-shell .portal-btn:not(.portal-btn-tinted),
 	.portal-shell .btn.btn-primary,
+	.sp-page .btn.btn-primary,
+	.shell--sales .btn.btn-primary,
+	.sales-page .btn.btn-primary,
 	.portal-shell .btn.btn-secondary,
+	.sp-page .btn.btn-secondary,
+	.shell--sales .btn.btn-secondary,
+	.sales-page .btn.btn-secondary,
 	.portal-shell .portal-mini-btn,
 	.portal-shell .portal-profile-retry {
 		min-height: 44px;
@@ -10617,6 +10662,9 @@ button.cal-pill:disabled {
 @media (prefers-contrast: more) {
 	.portal-shell .portal-btn.portal-btn-secondary,
 	.portal-shell .btn.btn-secondary,
+	.sp-page .btn.btn-secondary,
+	.shell--sales .btn.btn-secondary,
+	.sales-page .btn.btn-secondary,
 	.portal-shell .portal-mini-btn:not(.is-primary),
 	.portal-shell .portal-section-revise-btn,
 	.portal-shell .portal-profile-retry {
@@ -10741,13 +10789,17 @@ button.cal-pill:disabled {
 	}
 
 	.portal-shell .btn.btn-primary,
+	.sp-page .btn.btn-primary,
 	.portal-shell .btn.btn-secondary,
+	.sp-page .btn.btn-secondary,
 	.portal-shell .portal-mini-btn,
 	.portal-shell .portal-profile-retry {
 		transition: none;
 	}
 	.portal-shell .btn.btn-primary:active,
+	.sp-page .btn.btn-primary:active,
 	.portal-shell .btn.btn-secondary:active,
+	.sp-page .btn.btn-secondary:active,
 	.portal-shell .portal-mini-btn:active,
 	.portal-shell .portal-profile-retry:active {
 		transform: none;
@@ -12115,6 +12167,1657 @@ button.cal-pill:disabled {
 	box-shadow: none;
 }
 
+
+/* Lead management tables: server-side filters and pagination (shared RecordTable). */
+.lead-mgmt-filter-grid.lead-mgmt-filter-grid-wide {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	align-items: end;
+	gap: var(--space-3);
+}
+.lead-mgmt-filter-grid-wide .lead-mgmt-search-field {
+	grid-column: span 2;
+}
+.lead-mgmt-pager-left {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+}
+.lead-mgmt-per-page {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-size: var(--fs-sm);
+	font-weight: var(--fw-semibold);
+	color: var(--navy);
+}
+.lead-mgmt-per-page select {
+	min-height: 32px;
+	padding: 2px 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--white);
+	color: var(--navy);
+	font: inherit;
+}
+.lead-mgmt-page-numbers {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+.lead-mgmt-page-number {
+	min-width: 32px;
+	height: 32px;
+	padding: 0 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--white);
+	color: var(--navy);
+	font-family: var(--font);
+	font-size: var(--fs-sm);
+	font-weight: var(--fw-semibold);
+	cursor: pointer;
+}
+.lead-mgmt-page-number:hover:not(:disabled) {
+	border-color: var(--blue-100);
+	background: var(--blue-100);
+}
+.lead-mgmt-page-number.is-active {
+	border-color: var(--blue);
+	background: var(--blue);
+	color: var(--white);
+}
+.lead-mgmt-page-number:disabled {
+	cursor: default;
+	opacity: 0.7;
+}
+.lead-mgmt-page-gap {
+	padding: 0 4px;
+	color: var(--muted);
+}
+.lead-mgmt-table .portal-table.is-server-paged {
+	gap: 0;
+}
+@media (max-width: 1024px) {
+	.lead-mgmt-filter-grid.lead-mgmt-filter-grid-wide {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (max-width: 640px) {
+	.lead-mgmt-filter-grid.lead-mgmt-filter-grid-wide {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.lead-mgmt-filter-grid-wide .lead-mgmt-search-field {
+		grid-column: auto;
+	}
+	.lead-mgmt-page-label {
+		display: none;
+	}
+}
+
+
+/* =====================================================================
+   Sales Proposals — Apple HIG redesign (design_skill.md)
+   Scoped to .sp-page so other pages stay untouched. Always light, company
+   blue (--blue #264dcd). Text sizes use rem; secondary text is --muted
+   (#5b6472 on white, about 6:1).
+   ===================================================================== */
+.sp-page {
+	--sp-accent: var(--blue);
+	--sp-label: #0f172a;
+	--sp-label-2: var(--muted);
+	--sp-border: #e1e6f5;
+	--sp-hairline: rgba(60, 60, 67, 0.12);
+	--sp-grouped: #f4f6fc;
+	--sp-tint: var(--blue-50);
+	--sp-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--sp-radius-s: 10px;
+	--sp-radius-m: 14px;
+	--sp-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	color-scheme: light;
+	color: var(--sp-label);
+	gap: var(--space-5);
+}
+
+.sp-page .sp-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	padding: var(--space-5);
+	background: var(--white);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-m);
+	box-shadow: var(--sp-shadow);
+}
+
+.sp-page .sp-card-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.sp-page .sp-card-title {
+	margin: 0;
+	font-size: 1.0625rem;
+	line-height: 1.3;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+}
+
+.sp-page .sp-card-sub {
+	margin: 2px 0 0;
+	font-size: 0.8125rem;
+	line-height: 1.4;
+	color: var(--sp-label-2);
+}
+
+.sp-page .sp-subtitle {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+}
+
+.sp-page .sp-card-foot {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-2);
+	padding-top: var(--space-3);
+	border-top: 1px solid var(--sp-hairline);
+}
+
+.sp-page .portal-field {
+	font-size: 0.8125rem;
+	color: var(--text-secondary);
+}
+
+.sp-page .portal-field input,
+.sp-page .portal-field select,
+.sp-page .portal-field textarea {
+	min-height: 38px;
+	border-radius: var(--sp-radius-s);
+	font-size: 0.9375rem;
+}
+
+.sp-page .sp-empty {
+	margin: 0;
+	padding: var(--space-4);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	color: var(--sp-label-2);
+	font-size: 0.875rem;
+	text-align: center;
+}
+
+/* Status summary tiles double as filters */
+.sp-stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	gap: var(--space-3);
+}
+
+.sp-stat {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-1);
+	min-height: 72px;
+	padding: var(--space-3) var(--space-4);
+	background: var(--white);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-m);
+	box-shadow: var(--sp-shadow);
+	color: var(--sp-label);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		border-color 0.32s var(--sp-ease),
+		background-color 0.32s var(--sp-ease);
+}
+
+.sp-stat:hover {
+	background: var(--sp-grouped);
+}
+
+.sp-stat:focus-visible {
+	outline: var(--ring-lg);
+	outline-offset: var(--ring-offset);
+}
+
+.sp-stat.is-active {
+	border-color: var(--sp-accent);
+	background: var(--sp-tint);
+	box-shadow: inset 0 0 0 1px var(--sp-accent);
+}
+
+.sp-stat-label {
+	font-size: 0.8125rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-stat.is-active .sp-stat-label {
+	color: var(--blue-dark);
+}
+
+.sp-stat-value {
+	font-size: 1.5rem;
+	line-height: 1.2;
+	font-weight: var(--fw-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Proposals table (shared RecordTable) */
+.sp-list .portal-table {
+	gap: var(--space-3);
+}
+
+.sp-list .portal-search {
+	max-width: 360px;
+}
+
+.sp-list .data-table-wrap {
+	border: 1px solid var(--sp-hairline);
+	border-radius: var(--sp-radius-s);
+	overflow: auto;
+}
+
+.sp-list .data-table thead th {
+	background: var(--sp-grouped);
+	font-size: 0.75rem;
+	letter-spacing: 0.02em;
+	color: var(--text-secondary);
+}
+
+.sp-list .data-table tbody td {
+	font-size: 0.875rem;
+	padding-top: var(--space-3);
+	padding-bottom: var(--space-3);
+}
+
+.sp-list .data-table tbody td:first-child {
+	font-weight: var(--fw-medium);
+	color: var(--sp-label);
+}
+
+.sp-list .data-table tbody td:nth-child(4) {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.sp-list .data-table tbody tr.is-clickable:hover td {
+	background: var(--sp-tint);
+}
+
+.sp-list .data-table tbody tr.is-clickable:focus-visible {
+	outline: var(--ring-sm);
+	outline-offset: -2px;
+}
+
+/* Proposal detail header */
+.sp-detail-head {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	padding: var(--space-5);
+	background: var(--white);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-m);
+	box-shadow: var(--sp-shadow);
+}
+
+.sp-page .sp-detail-head > .btn {
+	align-self: flex-start;
+}
+
+.sp-detail-title-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.sp-eyebrow {
+	display: block;
+	margin-bottom: 2px;
+	font-size: 0.75rem;
+	font-weight: var(--fw-semibold);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--sp-label-2);
+}
+
+.sp-detail .page-title {
+	font-size: 1.75rem;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
+}
+
+.sp-status {
+	font-size: 0.8125rem;
+	padding: 4px 12px;
+	text-transform: capitalize;
+}
+
+.sp-meta {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+	gap: var(--space-2);
+	margin: var(--space-2) 0 0;
+}
+
+.sp-meta-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: var(--space-2h) var(--space-3);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+}
+
+.sp-meta dt {
+	font-size: 0.75rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-meta dd {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+	font-variant-numeric: tabular-nums;
+}
+
+.sp-detail-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+	align-items: start;
+	gap: var(--space-5);
+}
+
+.sp-detail-main,
+.sp-detail-side {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-5);
+	min-width: 0;
+}
+
+.sp-builder-form {
+	grid-template-columns: minmax(0, 3fr) minmax(120px, 1fr);
+}
+
+.sp-lines {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+
+.sp-lines-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+
+.sp-lines .data-table-wrap {
+	border: 1px solid var(--sp-hairline);
+	border-radius: var(--sp-radius-s);
+	overflow: auto;
+}
+
+.sp-lines-table th,
+.sp-lines-table td {
+	font-size: 0.875rem;
+}
+
+.sp-lines-table thead th {
+	background: var(--sp-grouped);
+	color: var(--text-secondary);
+}
+
+.sp-lines-table .sp-num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.sp-lines-table tfoot th,
+.sp-lines-table tfoot td {
+	border-top: 1px solid var(--sp-hairline);
+	background: var(--sp-grouped);
+	font-weight: var(--fw-semibold);
+	text-align: left;
+}
+
+.sp-lines-table tfoot td.sp-num {
+	text-align: right;
+}
+
+.sp-add-line {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: end;
+	gap: var(--space-3);
+	padding: var(--space-4);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+}
+
+.sp-add-line-form {
+	grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr);
+}
+
+.sp-actions-row {
+	gap: var(--space-2);
+}
+
+/* Version history timeline */
+.sp-versions {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.sp-version {
+	position: relative;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--space-3);
+	padding-bottom: var(--space-4);
+}
+
+.sp-version:last-child {
+	padding-bottom: 0;
+}
+
+.sp-version:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	left: 15px;
+	top: 28px;
+	bottom: 2px;
+	width: 2px;
+	background: var(--sp-border);
+}
+
+.sp-version-tag {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	height: 26px;
+	padding: 0 8px;
+	border-radius: var(--radius-pill);
+	background: var(--sp-tint);
+	color: var(--blue-dark);
+	font-size: 0.75rem;
+	font-weight: var(--fw-semibold);
+}
+
+.sp-version-note {
+	margin: 0;
+	font-size: 0.875rem;
+	color: var(--sp-label);
+}
+
+.sp-version-at {
+	font-size: 0.75rem;
+	color: var(--sp-label-2);
+}
+
+.sp-page .staff-proposal-comments li {
+	border-color: var(--sp-border);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	font-size: 0.875rem;
+}
+
+@media (max-width: 1000px) {
+	.sp-detail-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 640px) {
+	.sp-builder-form,
+	.sp-add-line,
+	.sp-add-line-form {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.sp-page .sp-card,
+	.sp-detail-head {
+		padding: var(--space-4);
+	}
+	.sp-detail .page-title {
+		font-size: 1.375rem;
+	}
+}
+
+/* Proposal view: linked lead details shown as part of the proposal content. */
+.sp-page .sp-lead .sp-eyebrow {
+	flex: none;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--sp-tint);
+	color: var(--blue);
+}
+
+.sp-lead-rating {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+}
+
+.sp-lead-rating-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.sp-lead-label {
+	font-size: 0.75rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-lead-rating-value {
+	font-size: 1.375rem;
+	line-height: 1.2;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+	font-variant-numeric: tabular-nums;
+}
+
+.sp-lead-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 4px 12px;
+	border-radius: 999px;
+	font-size: 0.8125rem;
+	font-weight: var(--fw-semibold);
+}
+
+.sp-lead-chip-none {
+	background: #f2f4f7;
+	color: var(--muted);
+}
+
+.sp-lead-chip-cold {
+	background: var(--blue-50);
+	color: var(--blue);
+}
+
+.sp-lead-chip-warm {
+	background: #fffaeb;
+	color: #b54708;
+}
+
+.sp-lead-chip-hot {
+	background: #fef3f2;
+	color: #b42318;
+}
+
+.sp-lead-groups {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-5);
+}
+
+.sp-lead-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.sp-lead-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: var(--space-2);
+	margin: 0;
+}
+
+.sp-lead-field {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: var(--space-2h) var(--space-3);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	min-width: 0;
+}
+
+.sp-lead-field dt {
+	font-size: 0.75rem;
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-lead-field dd {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: var(--fw-semibold);
+	color: var(--sp-label);
+	overflow-wrap: anywhere;
+}
+
+.sp-lead-field dd.is-empty {
+	font-weight: var(--fw-medium);
+	color: var(--sp-label-2);
+}
+
+.sp-lead-notes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sp-lead-notes li {
+	padding: var(--space-2h) var(--space-3);
+	border: 1px solid var(--sp-border);
+	border-radius: var(--sp-radius-s);
+	background: var(--sp-grouped);
+	font-size: 0.875rem;
+}
+
+.sp-lead-notes p {
+	margin: 2px 0 0;
+	color: var(--sp-label);
+	overflow-wrap: anywhere;
+}
+
+.sp-lead-note-meta {
+	font-size: 0.75rem;
+	color: var(--sp-label-2);
+}
+
+@media (max-width: 800px) {
+	.sp-lead-groups {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* =====================================================================
+   Sales Department — Apple HIG redesign (design_skill.md)
+   Scoped to .shell--sales and .sales-page so other departments and
+   the client portal remain untouched.
+   ===================================================================== */
+.shell--sales {
+	color-scheme: light;
+	--sales-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--sales-accent: var(--blue);
+	--sales-accent-fill: var(--blue);
+	--sales-accent-hover: var(--blue-hover);
+	--sales-accent-text: var(--blue-dark);
+	--sales-accent-tint: var(--blue-50);
+	--sales-accent-tint-2: var(--blue-100);
+	--sales-label: #0f172a;
+	--sales-label-2: rgba(60, 60, 67, 0.78);
+	--sales-separator: rgba(60, 60, 67, 0.22);
+	--sales-hairline: rgba(60, 60, 67, 0.12);
+	--sales-bg-grouped: #f4f6fc;
+	--sales-bg-cell: #ffffff;
+	--sales-bg-elevated: #f7f8fd;
+	--sales-sidebar-bg: var(--blue);
+	--sales-glass-bg: rgba(255, 255, 255, 0.78);
+	--sales-fill: rgba(38, 77, 205, 0.08);
+	--sales-fill-hover: rgba(38, 77, 205, 0.13);
+	--sales-card-border: #e1e6f5;
+	--sales-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--sales-radius-s: 10px;
+	--sales-radius-m: 14px;
+	--sales-radius-l: 22px;
+	--sales-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--sales-dur: 0.32s;
+	--shell-frame: var(--sales-bg-grouped);
+
+	padding: 0;
+	gap: 0;
+	background: var(--sales-bg-grouped);
+	color: var(--sales-label);
+	font-family: var(--sales-font);
+	-webkit-font-smoothing: antialiased;
+}
+
+.sales-page {
+	--sales-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--sales-accent: var(--blue);
+	--sales-accent-fill: var(--blue);
+	--sales-accent-hover: var(--blue-hover);
+	--sales-accent-text: var(--blue-dark);
+	--sales-accent-tint: var(--blue-50);
+	--sales-accent-tint-2: var(--blue-100);
+	--sales-label: #0f172a;
+	--sales-label-2: rgba(60, 60, 67, 0.78);
+	--sales-separator: rgba(60, 60, 67, 0.22);
+	--sales-hairline: rgba(60, 60, 67, 0.12);
+	--sales-bg-grouped: #f4f6fc;
+	--sales-bg-cell: #ffffff;
+	--sales-bg-elevated: #f7f8fd;
+	--sales-glass-bg: rgba(255, 255, 255, 0.78);
+	--sales-fill: rgba(38, 77, 205, 0.08);
+	--sales-fill-hover: rgba(38, 77, 205, 0.13);
+	--sales-card-border: #e1e6f5;
+	--sales-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+	--sales-radius-s: 10px;
+	--sales-radius-m: 14px;
+	--sales-radius-l: 22px;
+	--sales-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--sales-dur: 0.32s;
+	font-family: var(--sales-font);
+	color: var(--sales-label);
+}
+
+
+/* ---------- Sales shell frame, sidebar & Liquid Glass topbar ---------- */
+.shell--sales .shell-frame {
+	gap: 0;
+	padding: 0;
+	border-radius: 0;
+	background: var(--sales-bg-grouped);
+}
+
+.shell--sales .shell-sidebar {
+	flex: 0 0 256px;
+	width: 256px;
+	gap: 12px;
+	padding: 16px 12px;
+	background: var(--sales-sidebar-bg);
+	color: #ffffff;
+	border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.shell--sales .shell-brand {
+	height: 52px;
+	padding: 6px 12px;
+	border-radius: var(--sales-radius-s);
+}
+
+.shell--sales .shell-nav {
+	padding-right: 4px;
+}
+
+.shell--sales .nav-list {
+	gap: 3px;
+}
+
+.shell--sales .nav-link {
+	min-height: 36px;
+	padding: 7px 10px;
+	border-radius: var(--sales-radius-s);
+	color: rgba(255, 255, 255, 0.88);
+	font-family: var(--sales-font);
+	font-size: 0.875rem;
+	font-weight: 500;
+	transition:
+		background-color var(--sales-dur) var(--sales-ease),
+		color var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--sales .nav-link.is-branch-active {
+	color: #ffffff;
+	font-weight: 600;
+}
+
+.shell--sales .nav-link.is-active,
+.shell--sales .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+	font-weight: 600;
+}
+
+.shell--sales .nav-icon {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	border-radius: 8px;
+}
+
+.shell--sales .nav-link:hover .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--sales .nav-link.is-branch-active .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--sales .nav-link.is-active .nav-icon,
+.shell--sales .nav-link.is-active:hover .nav-icon {
+	background: var(--blue-50);
+	color: var(--blue);
+}
+
+.shell--sales .nav-children {
+	margin: 3px 0 6px 18px;
+	padding-left: 10px;
+	border-left: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.shell--sales .nav-children .nav-link {
+	min-height: 32px;
+	padding: 6px 10px;
+	font-size: 0.8125rem;
+	color: rgba(255, 255, 255, 0.82);
+}
+
+.shell--sales .nav-children .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--sales .nav-children .nav-link.is-active,
+.shell--sales .nav-children .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+}
+
+.shell--sales .nav-subicon {
+	color: rgba(255, 255, 255, 0.78);
+}
+
+.shell--sales .nav-children .nav-link:hover .nav-subicon {
+	color: #ffffff;
+}
+
+.shell--sales .nav-children .nav-link.is-active .nav-subicon {
+	color: var(--blue);
+}
+
+.shell--sales .nav-link:focus-visible {
+	outline: 2.5px solid #ffffff;
+	outline-offset: 2px;
+}
+
+/* Liquid Glass topbar (floating control layer only, never in content) */
+.shell--sales .shell-topbar {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	height: auto;
+	min-height: 60px;
+	margin-bottom: 0;
+	padding: 10px 28px;
+	background: var(--sales-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border-bottom: 0.5px solid var(--sales-separator);
+}
+
+.shell--sales .shell-user {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-user:hover {
+	background: var(--sales-fill);
+	color: var(--sales-label);
+}
+
+.shell--sales .shell-user-name {
+	color: var(--sales-label);
+}
+
+.shell--sales .shell-user-role {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-search input {
+	height: 38px;
+	border: 1px solid var(--sales-separator);
+	border-radius: var(--sales-radius-s);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	font-family: var(--sales-font);
+	font-size: 0.875rem;
+	transition:
+		background-color var(--sales-dur) var(--sales-ease),
+		border-color var(--sales-dur) var(--sales-ease),
+		box-shadow var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .shell-search input::placeholder {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-search-icon,
+.shell--sales .shell-search-filter {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-search-filter:hover {
+	background: var(--sales-fill);
+	color: var(--sales-label);
+}
+
+.shell--sales .shell-topbar .shell-search input:focus {
+	border-color: var(--sales-accent);
+	background: var(--sales-bg-cell);
+	box-shadow: 0 0 0 3px var(--sales-accent-tint-2);
+}
+
+.shell--sales .shell-pill {
+	height: 36px;
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-s);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	font-size: 0.8125rem;
+}
+
+.shell--sales .shell-pill .icon {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .shell-topbar .round-btn {
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--sales-card-border);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	transition:
+		background-color var(--sales-dur) var(--sales-ease),
+		border-color var(--sales-dur) var(--sales-ease),
+		color var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .shell-topbar .round-btn:hover {
+	border-color: var(--sales-accent);
+	background: var(--sales-accent-tint);
+	color: var(--sales-accent-text);
+}
+
+.shell--sales .shell-topbar .round-btn-avatar {
+	border-color: var(--sales-accent-fill);
+	background: var(--sales-accent-fill);
+	color: #ffffff;
+}
+
+.shell--sales .shell-topbar .round-btn-avatar:hover {
+	background: var(--sales-accent-hover);
+	color: #ffffff;
+}
+
+.shell--sales .shell-bell-dot {
+	box-shadow: 0 0 0 2px var(--sales-bg-cell);
+}
+
+.shell--sales .shell-content {
+	padding: 28px 32px 48px;
+	border-radius: 0;
+	background: var(--sales-bg-grouped);
+	color: var(--sales-label);
+}
+
+/* ---------- Shared Sales page typography, cards, forms & tables ---------- */
+.shell--sales .page-title,
+.sales-page .page-title {
+	margin: 0;
+	font-size: 1.75rem;
+	line-height: 1.22;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: var(--sales-label);
+}
+
+.shell--sales .page-sub,
+.sales-page .page-sub {
+	margin: 4px 0 0;
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	color: var(--sales-label-2);
+}
+
+/* Cards, tables, forms & modals inside Sales shell or .sales-page */
+.shell--sales .card,
+.sales-page .card {
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-m);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	box-shadow: none;
+}
+
+.shell--sales .card-title,
+.sales-page .card-title {
+	color: var(--sales-label);
+	font-size: 1.0625rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.shell--sales .card-desc,
+.sales-page .card-desc {
+	color: var(--sales-label-2);
+}
+
+.shell--sales .stat-card,
+.sales-page .stat-card {
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-m);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	box-shadow: none;
+	transition:
+		border-color var(--sales-dur) var(--sales-ease),
+		box-shadow var(--sales-dur) var(--sales-ease),
+		transform var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .stat-card:hover,
+.sales-page .stat-card:hover {
+	border-color: var(--sales-accent);
+	box-shadow: var(--sales-shadow);
+}
+
+.shell--sales .stat-card.is-active,
+.sales-page .stat-card.is-active {
+	border-color: var(--sales-accent);
+	box-shadow: 0 0 0 3px var(--sales-accent-tint-2);
+}
+
+.shell--sales .portal-field,
+.sales-page .portal-field {
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: var(--sales-label);
+}
+
+.shell--sales .portal-field input,
+.shell--sales .portal-field select,
+.shell--sales .portal-field textarea,
+.shell--sales .portal-search input,
+.sales-page .portal-field input,
+.sales-page .portal-field select,
+.sales-page .portal-field textarea,
+.sales-page .portal-search input {
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid var(--sales-separator);
+	border-radius: var(--sales-radius-s);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+	font-family: var(--sales-font);
+	font-size: 0.9375rem;
+	transition:
+		border-color var(--sales-dur) var(--sales-ease),
+		box-shadow var(--sales-dur) var(--sales-ease);
+}
+
+.shell--sales .portal-field input:focus-visible,
+.shell--sales .portal-field select:focus-visible,
+.shell--sales .portal-field textarea:focus-visible,
+.shell--sales .portal-search input:focus-visible,
+.sales-page .portal-field input:focus-visible,
+.sales-page .portal-field select:focus-visible,
+.sales-page .portal-field textarea:focus-visible,
+.sales-page .portal-search input:focus-visible {
+	outline: none;
+	border-color: var(--sales-accent);
+	box-shadow: 0 0 0 3px var(--sales-accent-tint-2);
+}
+
+.shell--sales .data-table,
+.sales-page .data-table {
+	border-collapse: separate;
+	border-spacing: 0;
+	color: var(--sales-label);
+}
+
+.shell--sales .data-table th,
+.sales-page .data-table th {
+	background: var(--sales-bg-elevated);
+	color: var(--sales-label-2);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	border-bottom: 0.5px solid var(--sales-separator);
+}
+
+.shell--sales .data-table td,
+.sales-page .data-table td {
+	border-bottom: 0.5px solid var(--sales-hairline);
+	font-size: 0.875rem;
+	color: var(--sales-label);
+}
+
+.shell--sales .data-table tbody tr.is-clickable:hover td,
+.sales-page .data-table tbody tr.is-clickable:hover td {
+	background: var(--sales-accent-tint);
+}
+
+/* Lead action bar & modals in Sales */
+.shell--sales .lead-action-bar,
+.sales-page .lead-action-bar {
+	background: var(--sales-glass-bg);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border: 0.5px solid var(--sales-separator);
+}
+
+.shell--sales .lead-action-btn,
+.sales-page .lead-action-btn {
+	color: var(--sales-label);
+}
+
+.shell--sales .lead-action-btn.is-lit,
+.sales-page .lead-action-btn.is-lit {
+	color: #ffffff;
+}
+
+.shell--sales .lead-modal,
+.sales-page .lead-modal {
+	border: 1px solid var(--sales-card-border);
+	border-radius: var(--sales-radius-l);
+	background: var(--sales-bg-cell);
+	color: var(--sales-label);
+}
+
+.shell--sales .lead-chip,
+.sales-page .lead-chip {
+	background: var(--sales-accent-tint);
+	color: var(--sales-accent-text);
+}
+
+.shell--sales .lead-card-meta,
+.sales-page .lead-card-meta {
+	color: var(--sales-label-2);
+}
+
+/* Responsive Sales shell and pages */
+@media (max-width: 900px) {
+	.shell--sales .shell-sidebar {
+		background: var(--sales-sidebar-bg);
+		border-right: 0.5px solid var(--sales-separator);
+		padding: 16px 12px;
+		padding-left: max(12px, env(safe-area-inset-left));
+	}
+	.shell--sales .shell-topbar {
+		padding: 10px 16px;
+		padding-left: max(16px, env(safe-area-inset-left));
+		padding-right: max(16px, env(safe-area-inset-right));
+	}
+	.shell--sales .shell-content {
+		padding: 18px 16px 36px;
+		padding-bottom: max(36px, env(safe-area-inset-bottom));
+		border-radius: 0;
+	}
+	.shell--sales .nav-link,
+	.shell--sales .shell-topbar .round-btn {
+		min-height: 44px;
+	}
+	.shell--sales .shell-topbar .round-btn {
+		width: 44px;
+		height: 44px;
+	}
+}
+
+/* Accessibility: reduced transparency & increased contrast */
+@media (prefers-reduced-transparency: reduce) {
+	.shell--sales .shell-topbar,
+	.shell--sales .lead-action-bar,
+	.sales-page .lead-action-bar {
+		background: var(--sales-bg-elevated);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.shell--sales,
+	.sales-page {
+		--sales-label-2: #334155;
+		--sales-separator: rgba(15, 23, 42, 0.55);
+		--sales-card-border: #64748b;
+	}
+	.shell--sales .card,
+	.sales-page .card{
+		border-width: 1.5px;
+	}
+}
+
+/* Sales: the selected stat card stays light (blue tint + blue ring, dark text)
+   instead of the shared dark navy active look. */
+.shell--sales .stat-card.is-active,
+.sales-page .stat-card.is-active {
+	border-color: var(--blue);
+	background: var(--blue-50);
+	color: #0f172a;
+	box-shadow: 0 0 0 3px var(--blue-100);
+}
+.shell--sales .stat-card.is-active .stat-icon,
+.sales-page .stat-card.is-active .stat-icon {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+.shell--sales .stat-card.is-active.stat-accent-blue .stat-icon,
+.sales-page .stat-card.is-active.stat-accent-blue .stat-icon {
+	color: var(--blue-dark);
+}
+.shell--sales .stat-card.is-active .stat-title,
+.shell--sales .stat-card.is-active .stat-trend-period,
+.shell--sales .stat-card.is-active .stat-menu,
+.sales-page .stat-card.is-active .stat-title,
+.sales-page .stat-card.is-active .stat-trend-period,
+.sales-page .stat-card.is-active .stat-menu {
+	color: #4b5563;
+}
+.shell--sales .stat-card.is-active .stat-menu:hover,
+.sales-page .stat-card.is-active .stat-menu:hover {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+.shell--sales .stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.shell--sales .stat-card.is-active .stat-trend.is-up .icon,
+.sales-page .stat-card.is-active .stat-trend.is-up .stat-trend-value,
+.sales-page .stat-card.is-active .stat-trend.is-up .icon {
+	color: #14783a;
+}
+.shell--sales .stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.shell--sales .stat-card.is-active .stat-trend.is-down .icon,
+.sales-page .stat-card.is-active .stat-trend.is-down .stat-trend-value,
+.sales-page .stat-card.is-active .stat-trend.is-down .icon {
+	color: #b42318;
+}
+.shell--sales .stat-card.is-active .stat-spark,
+.sales-page .stat-card.is-active .stat-spark {
+	stroke: var(--blue);
+}
+.shell--sales .stat-card.is-active .stat-area-stop-top,
+.shell--sales .stat-card.is-active .stat-area-stop-bottom,
+.sales-page .stat-card.is-active .stat-area-stop-top,
+.sales-page .stat-card.is-active .stat-area-stop-bottom {
+	stop-color: var(--blue-light);
+}
+.shell--sales .stat-card.is-active:focus-visible,
+.sales-page .stat-card.is-active:focus-visible {
+	outline-color: var(--blue);
+}
+.shell--sales .stat-card.is-drop-target.is-active,
+.sales-page .stat-card.is-drop-target.is-active {
+	outline-color: var(--blue);
+	box-shadow: 0 0 0 6px var(--blue-100);
+}
+.shell--sales .stat-deck-dot.is-active::before,
+.sales-page .stat-deck-dot.is-active::before {
+	background: var(--blue);
+}
+
+/* ---------- Sales pages: spacing, grouping, headers, tables, filters ---------- */
+.shell--sales .shell-content > .portal-stack,
+.shell--sales .shell-content > .page,
+.shell--sales .shell-content > .cal-page,
+.sales-page.portal-stack,
+.sales-page.page {
+	gap: 20px;
+}
+
+/* Page header sits in its own light card so every Sales page starts the same way. */
+.shell--sales .shell-content > :not(.sp-page) > .page-header,
+.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+.sales-page:not(.sp-page) > .page-header,
+.sales-page:not(.sp-page) > .portal-toolbar,
+.sales-page:not(.sp-page) > .lead-board-bar {
+	margin: 0;
+	padding: 20px 24px;
+	border: 1px solid var(--sales-card-border, #e1e6f5);
+	border-radius: 22px;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+}
+
+.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+.sales-page:not(.sp-page) > .portal-toolbar {
+	align-items: center;
+}
+
+.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+.sales-page:not(.sp-page) > .lead-board-bar {
+	align-items: center;
+}
+
+/* Tables are grouped in a white card. */
+.shell--sales .shell-content .portal-table,
+.sales-page .portal-table {
+	gap: 12px;
+	padding: 16px 20px 20px;
+	border: 1px solid #e1e6f5;
+	border-radius: 14px;
+	background: #ffffff;
+}
+
+.shell--sales .shell-content .sp-page .portal-table,
+.sp-page .portal-table {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+
+.shell--sales .shell-content .data-table-wrap,
+.sales-page .data-table-wrap {
+	margin-inline: 0;
+	border: 1px solid rgba(60, 60, 67, 0.12);
+	border-radius: 10px;
+	overflow: auto;
+}
+
+.shell--sales .shell-content .portal-search,
+.sales-page .portal-search {
+	max-width: 360px;
+}
+
+/* Segmented filters: light track, white selected segment, company-blue label. */
+.shell--sales .shell-content .log-filters,
+.sales-page .log-filters {
+	align-self: flex-start;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 10px;
+	background: rgba(120, 120, 128, 0.12);
+}
+
+.shell--sales .shell-content .log-filter,
+.sales-page .log-filter {
+	min-height: 32px;
+	padding: 5px 14px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: #3f4754;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.shell--sales .shell-content .log-filter:hover,
+.sales-page .log-filter:hover {
+	color: #0f172a;
+}
+
+.shell--sales .shell-content .log-filter.is-active,
+.sales-page .log-filter.is-active {
+	background: #ffffff;
+	color: var(--blue-dark);
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.12);
+}
+
+.shell--sales .shell-content .log-filter:focus-visible,
+.sales-page .log-filter:focus-visible {
+	outline: 2.5px solid var(--blue);
+	outline-offset: 2px;
+}
+
+/* Kanban columns read as grouped lanes on the grouped background. */
+.shell--sales .shell-content .kanban-col,
+.sales-page .kanban-col {
+	border: 1px solid #e1e6f5;
+	border-radius: 14px;
+	background: #f7f8fd;
+}
+
+.shell--sales .shell-content .kanban-col > strong,
+.sales-page .kanban-col > strong {
+	font-size: 0.8125rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	color: #3f4754;
+}
+
+.shell--sales .shell-content .kanban-card,
+.sales-page .kanban-card {
+	border: 1px solid #e1e6f5;
+	border-radius: 10px;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04);
+}
+
+.shell--sales .shell-content .kanban-card select,
+.sales-page .kanban-card select {
+	min-height: 32px;
+	border: 1px solid rgba(60, 60, 67, 0.22);
+	border-radius: 8px;
+	background: #ffffff;
+	color: #0f172a;
+	font-size: 0.8125rem;
+}
+
+/* Client detail: the back link reads as a secondary action without a new style. */
+.shell--sales .shell-content .card-link,
+.sales-page .card-link {
+	align-self: flex-start;
+}
+
+/* Appointments and the shared Calendar in the Sales shell: light card, light side panel.
+   Event colors are unchanged. */
+.shell--sales .shell-content .cal,
+.sales-page .cal {
+	border: 1px solid #e1e6f5;
+	border-radius: 22px;
+	overflow: hidden;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+}
+
+.shell--sales .shell-content .cal-side,
+.sales-page .cal-side {
+	background: #f7f8fd;
+	color: #0f172a;
+	border-right: 1px solid rgba(60, 60, 67, 0.12);
+}
+
+.shell--sales .shell-content .cal-side .cal-add,
+.sales-page .cal-side .cal-add {
+	background: var(--blue);
+	color: #ffffff;
+}
+
+.shell--sales .shell-content .cal-side .cal-add:hover,
+.sales-page .cal-side .cal-add:hover {
+	background: var(--blue-hover);
+}
+
+.shell--sales .shell-content .cal-side .cal-mini-wd,
+.shell--sales .shell-content .cal-side .cal-mini-day.is-out,
+.shell--sales .shell-content .cal-side .cal-yday.is-out,
+.shell--sales .shell-content .cal-side .cal-agenda-empty,
+.shell--sales .shell-content .cal-side .cal-agenda-date,
+.shell--sales .shell-content .cal-side .cal-agenda-time,
+.shell--sales .shell-content .cal-side .cal-agenda-detail,
+.sales-page .cal-side .cal-mini-wd,
+.sales-page .cal-side .cal-mini-day.is-out,
+.sales-page .cal-side .cal-yday.is-out,
+.sales-page .cal-side .cal-agenda-empty,
+.sales-page .cal-side .cal-agenda-date,
+.sales-page .cal-side .cal-agenda-time,
+.sales-page .cal-side .cal-agenda-detail {
+	color: #5b6472;
+}
+
+.shell--sales .shell-content .cal-side .cal-icon-btn:hover,
+.shell--sales .shell-content .cal-side .cal-mini-day:hover,
+.shell--sales .shell-content .cal-side .cal-yday:hover,
+.shell--sales .shell-content .cal-side .cal-agenda-item:hover,
+.sales-page .cal-side .cal-icon-btn:hover,
+.sales-page .cal-side .cal-mini-day:hover,
+.sales-page .cal-side .cal-yday:hover,
+.sales-page .cal-side .cal-agenda-item:hover {
+	background: rgba(38, 77, 205, 0.13);
+}
+
+.shell--sales .shell-content .cal-side .cal-agenda,
+.sales-page .cal-side .cal-agenda {
+	border-top: 1px solid rgba(60, 60, 67, 0.12);
+}
+
+.shell--sales .shell-content .cal-side .cal-mini-day.is-cursor:not(.is-today) .cal-mini-num,
+.sales-page .cal-side .cal-mini-day.is-cursor:not(.is-today) .cal-mini-num {
+	box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+/* Lead workspace keeps its own card, title, and field styling (same as Marketing). */
+.shell--sales .lw .card,
+.sales-page.lw .card {
+	border: 1px solid var(--stat-card-border);
+	border-radius: var(--radius-xl);
+	background: var(--stat-card-bg);
+	box-shadow: var(--shadow-xs);
+	color: var(--navy);
+}
+.shell--sales .lw .lw-topbar-title .page-title,
+.sales-page.lw .lw-topbar-title .page-title {
+	font-size: var(--fs-2xl);
+	font-weight: var(--fw-bold);
+	letter-spacing: normal;
+	color: inherit;
+}
+.shell--sales .lw .page-sub,
+.sales-page.lw .page-sub {
+	color: var(--muted);
+}
+.shell--sales .lw .portal-field,
+.sales-page.lw .portal-field {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink-2, #344054);
+}
+.shell--sales .lw .portal-field input,
+.shell--sales .lw .portal-field select,
+.shell--sales .lw .portal-field textarea,
+.sales-page.lw .portal-field input,
+.sales-page.lw .portal-field select,
+.sales-page.lw .portal-field textarea {
+	min-height: 0;
+	padding: 9px 11px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface, #ffffff);
+	color: var(--ink, #101828);
+	font-family: inherit;
+	font-size: 14px;
+}
+.shell--sales .lw .portal-field input:focus-visible,
+.shell--sales .lw .portal-field select:focus-visible,
+.shell--sales .lw .portal-field textarea:focus-visible,
+.sales-page.lw .portal-field input:focus-visible,
+.sales-page.lw .portal-field select:focus-visible,
+.sales-page.lw .portal-field textarea:focus-visible {
+	outline: var(--ring-sm);
+	outline-offset: var(--ring-offset);
+	border-color: var(--border);
+	box-shadow: none;
+}
+
+/* Sales proposals keep today's redesign unchanged inside the Sales shell. */
+.shell--sales .sp-page .page-title {
+	font-size: var(--fs-2xl);
+	font-weight: var(--fw-bold);
+	letter-spacing: normal;
+	color: inherit;
+}
+.shell--sales .sp-detail .page-title {
+	font-size: 1.75rem;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
+}
+.shell--sales .sp-page .page-sub {
+	margin: 0;
+	font-size: inherit;
+	line-height: inherit;
+	color: var(--muted);
+}
+.shell--sales .sp-page .card {
+	border: 1px solid var(--stat-card-border);
+	border-radius: var(--radius-xl);
+	background: var(--stat-card-bg);
+	box-shadow: var(--shadow-xs);
+	color: var(--navy);
+}
+.shell--sales .sp-page .sp-card {
+	border: 1px solid #e1e6f5;
+	border-radius: 14px;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
+}
+.shell--sales .sp-page .card-title {
+	color: inherit;
+	font-size: inherit;
+	font-weight: inherit;
+	letter-spacing: normal;
+}
+.shell--sales .sp-page .sp-card-title {
+	font-size: 1.0625rem;
+	line-height: 1.3;
+	font-weight: var(--fw-semibold);
+	color: #0f172a;
+}
+.shell--sales .sp-page .portal-field {
+	font-size: 0.8125rem;
+	font-weight: inherit;
+	color: var(--text-secondary);
+}
+.shell--sales .sp-page .portal-field input,
+.shell--sales .sp-page .portal-field select,
+.shell--sales .sp-page .portal-field textarea,
+.shell--sales .sp-page .portal-search input {
+	min-height: 38px;
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	font-size: 0.9375rem;
+}
+.shell--sales .sp-list .data-table thead th {
+	background: #f4f6fc;
+	font-size: 0.75rem;
+	letter-spacing: 0.02em;
+	color: var(--text-secondary);
+}
+.shell--sales .sp-list .data-table tbody td {
+	font-size: 0.875rem;
+	color: inherit;
+}
+.shell--sales .sp-list .data-table tbody tr.is-clickable:hover td {
+	background: var(--blue-50);
+}
+
+@media (max-width: 640px) {
+	.shell--sales .shell-content > :not(.sp-page) > .page-header,
+	.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+	.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+	.sales-page:not(.sp-page) > .page-header,
+	.sales-page:not(.sp-page) > .portal-toolbar,
+	.sales-page:not(.sp-page) > .lead-board-bar {
+		padding: 16px;
+		border-radius: 14px;
+	}
+	.shell--sales .shell-content .portal-table,
+	.sales-page .portal-table {
+		padding: 12px;
+	}
+	.shell--sales .shell-content .sp-page .portal-table {
+		padding: 0;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.portal-shell .portal-pay-method,
 	.shell--marketing .nav-link,
@@ -12130,7 +13833,398 @@ button.cal-pill:disabled {
 	.shell--marketing .portal-field textarea,
 	.mkt-page .portal-field input,
 	.mkt-page .portal-field select,
-	.mkt-page .portal-field textarea {
+	.mkt-page .portal-field textarea,
+	.sp-stat,
+	.shell--sales .nav-link,
+	.shell--sales .shell-search input,
+	.shell--sales .shell-topbar .round-btn,
+	.shell--sales .stat-card,
+	.sales-page .stat-card,
+	.shell--sales .portal-field input,
+	.shell--sales .portal-field select,
+	.shell--sales .portal-field textarea,
+	.sales-page .portal-field input,
+	.sales-page .portal-field select,
+	.sales-page .portal-field textarea {
 		transition: none;
 	}
+}
+
+/* =====================================================================
+   Sales — consistent card spacing and stronger light-theme contrast.
+   Applies only to the Sales department. Preserve active, hover and chart data colors.
+   ===================================================================== */
+
+.shell--sales,
+.sales-page {
+	--sales-card-gap: var(--space-5);
+	--sales-card-padding: var(--space-5);
+	--sales-bg-grouped: #e8ecf5;
+	--sales-card-border: var(--border-control);
+	--sales-label-2: #3f4754;
+	--sales-separator: rgba(51, 65, 85, 0.36);
+	--sales-hairline: rgba(51, 65, 85, 0.26);
+	--sales-shadow: 0 1px 3px rgba(15, 27, 61, 0.12), 0 4px 12px rgba(15, 27, 61, 0.08);
+	--muted: #3f4754;
+	--chart-axis: #3f4754;
+	--text-placeholder: #3f4754;
+	--text-secondary: #3f4754;
+	--stat-up: #116b33;
+	--stat-down: #b42318;
+	--shell-frame: var(--sales-bg-grouped);
+}
+
+/* Spacing between cards */
+
+.shell--sales .shell-content > .page.page--sales.sales-page,
+.page--sales.sales-page {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .shell-content > .page--sales.sales-page > .page-header,
+.page--sales.sales-page.sales-page > .page-header {
+	margin: 0 0 var(--sales-card-gap);
+}
+
+.page--sales.sales-page > .department-portal {
+	margin: var(--sales-card-gap) 0 0;
+}
+
+.shell--sales .shell-content > .portal-stack,
+.shell--sales .shell-content > .cal-page,
+.sales-page.portal-stack,
+.sales-page.cal-page,
+.shell--sales .portal-stack,
+.sales-page .portal-stack,
+.shell--sales .sp-page,
+.sales-page .sp-page {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .stat-grid,
+.sales-page .stat-grid,
+.shell--sales .chart-grid,
+.sales-page .chart-grid,
+.shell--sales .detail-grid,
+.sales-page .detail-grid,
+.shell--sales .lead-metrics,
+.sales-page .lead-metrics,
+.shell--sales .lead-detail-split,
+.sales-page .lead-detail-split,
+.shell--sales .lead-profile-layout,
+.sales-page .lead-profile-layout,
+.shell--sales .lead-profile-main,
+.sales-page .lead-profile-main,
+.shell--sales .lead-profile-summary,
+.sales-page .lead-profile-summary,
+.shell--sales .lw-layout,
+.sales-page .lw-layout,
+.shell--sales .lw-main,
+.sales-page .lw-main,
+.shell--sales .lw-pane,
+.sales-page .lw-pane,
+.shell--sales .lw-manage-split,
+.sales-page .lw-manage-split,
+.shell--sales .sp-stats,
+.sales-page .sp-stats,
+.shell--sales .sp-detail-grid,
+.sales-page .sp-detail-grid,
+.shell--sales .sp-detail-main,
+.sales-page .sp-detail-main,
+.shell--sales .sp-detail-side,
+.sales-page .sp-detail-side {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .portal-stack > .chart-grid,
+.sales-page .portal-stack > .chart-grid,
+.shell--sales .portal-stack > .detail-grid,
+.sales-page .portal-stack > .detail-grid,
+.shell--sales .card > .chart-grid,
+.sales-page .card > .chart-grid,
+.shell--sales .card > .detail-grid,
+.sales-page .card > .detail-grid,
+.sales-page.portal-stack > .chart-grid,
+.sales-page.portal-stack > .detail-grid {
+	margin-top: 0;
+}
+
+.shell--sales .kanban,
+.sales-page .kanban {
+	gap: var(--sales-card-gap);
+}
+
+.shell--sales .kanban-col,
+.sales-page .kanban-col {
+	gap: var(--space-4);
+	padding: var(--space-4);
+}
+
+/* Card surfaces and internal padding */
+
+.shell--sales .card,
+.sales-page .card,
+.shell--sales .line-chart,
+.sales-page .line-chart,
+.shell--sales .stat-card,
+.sales-page .stat-card {
+	padding: var(--sales-card-padding);
+	background: var(--sales-bg-cell, #ffffff);
+	border-color: var(--sales-card-border, #7b8698);
+	border-radius: var(--sales-radius-m, 14px);
+	box-shadow: var(--sales-shadow, 0 1px 3px rgba(15, 27, 61, 0.12));
+}
+
+.shell--sales .shell-content > :not(.sp-page) > .page-header,
+.sales-page:not(.sp-page) > .page-header,
+.shell--sales .shell-content > :not(.sp-page) > .portal-toolbar,
+.sales-page:not(.sp-page) > .portal-toolbar,
+.shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
+.sales-page:not(.sp-page) > .lead-board-bar {
+	padding: var(--sales-card-padding, var(--space-5));
+	border-color: var(--sales-card-border, #7b8698);
+	border-radius: var(--sales-radius-m, 14px);
+	background: #ffffff;
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .shell-content .portal-table,
+.sales-page .portal-table {
+	padding: var(--sales-card-padding, var(--space-5));
+	gap: var(--space-4);
+	border-color: var(--sales-card-border, #7b8698);
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .shell-content .sp-page .portal-table,
+.shell--sales .sp-page .portal-table,
+.sales-page.sp-page .portal-table,
+.sales-page .sp-page .portal-table {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	gap: var(--space-3);
+}
+
+.shell--sales.shell--sales .lw .card,
+.shell--sales .lw .card.lw-card,
+.sales-page.lw.sales-page .card,
+.shell--sales.shell--sales .sp-page .card,
+.shell--sales.shell--sales .sp-page .sp-card {
+	border-color: var(--sales-card-border);
+	background: #ffffff;
+	box-shadow: var(--sales-shadow);
+}
+
+.shell--sales .sp-page {
+	--sp-label-2: #3f4754;
+	--sp-border: var(--border-control);
+	--sp-hairline: rgba(51, 65, 85, 0.26);
+	--sp-shadow: 0 1px 3px rgba(15, 27, 61, 0.12), 0 4px 12px rgba(15, 27, 61, 0.08);
+}
+
+.shell--sales .sp-page .sp-detail-head,
+.shell--sales .sp-page .sp-stat {
+	padding: var(--space-5);
+	border-color: var(--sales-card-border);
+	box-shadow: var(--sales-shadow);
+}
+
+.shell--sales .sp-page .sp-stat.is-active {
+	border-color: var(--blue);
+	background: var(--blue-50);
+}
+
+.shell--sales .sp-page .sp-stat:hover:not(.is-active) {
+	border-color: var(--blue);
+}
+
+.shell--sales .shell-content .cal,
+.sales-page .cal,
+.shell--sales .lead-modal,
+.sales-page .lead-modal {
+	border-color: var(--sales-card-border, #7b8698);
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .shell-content .kanban-col,
+.sales-page .kanban-col {
+	border-color: #a7b2c8;
+	min-width: 0;
+}
+
+.shell--sales .shell-content .kanban-card,
+.sales-page .kanban-card {
+	padding: var(--space-4);
+	border-color: var(--sales-card-border, #7b8698);
+	box-shadow: var(--sales-shadow, none);
+}
+
+.shell--sales .lead-kanban .kanban-card.lead-card:hover,
+.sales-page .lead-kanban .kanban-card.lead-card:hover {
+	border-color: var(--blue);
+}
+
+.shell--sales .lw .lw-metric,
+.sales-page .lw .lw-metric {
+	padding: var(--space-5);
+}
+
+/* Preserve selected and hovered stat cards */
+
+.shell--sales .stat-card.is-active,
+.sales-page .stat-card.is-active {
+	background: var(--blue-50);
+	border-color: var(--blue);
+	box-shadow: 0 0 0 3px var(--blue-100);
+}
+
+.shell--sales .stat-card:hover:not(.is-active),
+.sales-page .stat-card:hover:not(.is-active) {
+	border-color: var(--blue);
+	box-shadow: var(--sales-shadow, none);
+}
+
+/* Text, subtitles and placeholders */
+
+.shell--sales .shell-content > * .page-sub,
+.sales-page .page-sub,
+.shell--sales .sp-page .page-sub.page-sub,
+.shell--sales .stat-card:not(.is-active) .stat-title,
+.sales-page .stat-card:not(.is-active) .stat-title,
+.shell--sales .stat-card:not(.is-active) .stat-trend-period,
+.sales-page .stat-card:not(.is-active) .stat-trend-period,
+.shell--sales .stat-card.is-active .stat-title,
+.sales-page .stat-card.is-active .stat-title,
+.shell--sales .stat-card.is-active .stat-trend-period,
+.sales-page .stat-card.is-active .stat-trend-period,
+.shell--sales .sp-lead-chip-none,
+.sales-page .sp-lead-chip-none,
+.shell--sales .lead-card-officer,
+.sales-page .lead-card-officer {
+	color: var(--sales-label-2, #3f4754);
+}
+
+.shell--sales input::placeholder,
+.sales-page input::placeholder,
+.shell--sales textarea::placeholder,
+.sales-page textarea::placeholder,
+.shell--sales .shell-search input::placeholder,
+.sales-page .shell-search input::placeholder {
+	color: #3f4754;
+	opacity: 1;
+}
+
+.shell--sales .shell-search input::placeholder {
+	color: #3f4754;
+	opacity: 1;
+}
+
+.shell--sales .shell-topbar {
+	background: rgba(255, 255, 255, 0.96);
+	border-bottom: 1px solid var(--sales-card-border);
+}
+
+.shell--sales .shell-search input,
+.shell--sales .portal-field input,
+.sales-page .portal-field input,
+.shell--sales .portal-field select,
+.sales-page .portal-field select,
+.shell--sales .portal-field textarea,
+.sales-page .portal-field textarea,
+.shell--sales .portal-search input,
+.sales-page .portal-search input,
+.shell--sales .kanban-card select,
+.sales-page .kanban-card select,
+.shell--sales .lw .portal-field input,
+.sales-page.lw .portal-field input,
+.shell--sales .sp-page .portal-field input,
+.shell--sales .lw .portal-field select,
+.sales-page.lw .portal-field select,
+.shell--sales .sp-page .portal-field select,
+.shell--sales .lw .portal-field textarea,
+.sales-page.lw .portal-field textarea,
+.shell--sales .sp-page .portal-field textarea,
+.shell--sales .sp-page .portal-search input {
+	border-color: var(--border-control);
+}
+
+.shell--sales .shell-topbar .shell-search input:focus,
+.shell--sales .shell-search input:focus,
+.shell--sales .portal-field input:focus-visible,
+.sales-page .portal-field input:focus-visible,
+.shell--sales .portal-field select:focus-visible,
+.sales-page .portal-field select:focus-visible,
+.shell--sales .portal-field textarea:focus-visible,
+.sales-page .portal-field textarea:focus-visible,
+.shell--sales .portal-search input:focus-visible,
+.sales-page .portal-search input:focus-visible,
+.shell--sales .kanban-card select:focus-visible,
+.sales-page .kanban-card select:focus-visible,
+.shell--sales .sp-page .portal-field input:focus-visible,
+.shell--sales .sp-page .portal-field select:focus-visible,
+.shell--sales .sp-page .portal-field textarea:focus-visible {
+	border-color: var(--blue);
+}
+
+.shell--sales .shell-content .cal-side .cal-mini-wd,
+.sales-page .cal-side .cal-mini-wd,
+.shell--sales .shell-content .cal-side .cal-mini-day.is-out,
+.sales-page .cal-side .cal-mini-day.is-out,
+.shell--sales .shell-content .cal-side .cal-yday.is-out,
+.sales-page .cal-side .cal-yday.is-out,
+.shell--sales .shell-content .cal-side .cal-agenda-empty,
+.sales-page .cal-side .cal-agenda-empty,
+.shell--sales .shell-content .cal-side .cal-agenda-date,
+.sales-page .cal-side .cal-agenda-date,
+.shell--sales .shell-content .cal-side .cal-agenda-time,
+.sales-page .cal-side .cal-agenda-time,
+.shell--sales .shell-content .cal-side .cal-agenda-detail,
+.sales-page .cal-side .cal-agenda-detail {
+	color: var(--sales-label-2, #3f4754);
+}
+
+@media (max-width: 640px) {
+	.shell--sales,
+	.sales-page {
+		--sales-card-gap: var(--space-4);
+		--sales-card-padding: var(--space-4);
+	}
+
+	.shell--sales .sp-page .sp-detail-head,
+	.shell--sales .sp-page .sp-stat {
+		padding: var(--space-4);
+	}
+
+	.shell--sales .lw .lw-metric,
+	.sales-page .lw .lw-metric,
+	.shell--sales .kanban-col,
+	.sales-page .kanban-col {
+		padding: var(--space-4);
+	}
+}
+
+@media (prefers-contrast: more) {
+	.shell--sales,
+	.sales-page {
+		--sales-label-2: #1e293b;
+		--muted: #1e293b;
+		--chart-axis: #1e293b;
+		--text-placeholder: #1e293b;
+		--text-secondary: #1e293b;
+		--sales-separator: rgba(15, 23, 42, 0.55);
+		--sales-card-border: #475569;
+	}
+
+	.shell--sales .sp-page {
+		--sp-label-2: #1e293b;
+		--sp-border: #475569;
+	}
+}
+
+.page--sales.sales-page > .chart-grid,
+.page--sales.sales-page > .detail-grid {
+	margin-top: var(--sales-card-gap);
 }

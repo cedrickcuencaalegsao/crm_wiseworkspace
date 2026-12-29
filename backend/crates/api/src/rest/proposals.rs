@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     routing::get,
     Json, Router,
@@ -116,6 +116,104 @@ struct ProposalBody {
     confirmed: bool,
     /// Set only on the approval response: "queued", "skipped_no_email", or null.
     approval_email_status: Option<String>,
+    /// Lead this proposal belongs to, with its stored details. Null when not linked.
+    lead: Option<ProposalLeadBody>,
+}
+
+/// A note (lead comment) or engagement logged on the linked lead.
+#[derive(Clone, serde::Serialize)]
+struct ProposalLeadNote {
+    author: String,
+    kind: String,
+    body: String,
+    at: String,
+}
+
+/// Lead data shown as part of the proposal content.
+#[derive(Clone, serde::Serialize)]
+struct ProposalLeadBody {
+    id: String,
+    lead_no: String,
+    first_name: String,
+    middle_name: String,
+    last_name: String,
+    email: String,
+    phone: String,
+    date_of_birth: String,
+    nationality: String,
+    residence: String,
+    home_address: String,
+    preferred_language: String,
+    timezone: String,
+    facebook: String,
+    instagram: String,
+    tiktok: String,
+    linkedin: String,
+    source: String,
+    interest: String,
+    inquiry_type: String,
+    inquiry_other: String,
+    destination: String,
+    stage: String,
+    status: String,
+    is_fsw: bool,
+    score: i32,
+    assignee_name: String,
+    created_by_name: String,
+    client_no: String,
+    partner_name: String,
+    partner_kind: String,
+    created_at: String,
+    updated_at: String,
+    notes: Vec<ProposalLeadNote>,
+    engagements: Vec<ProposalLeadNote>,
+}
+
+#[derive(sqlx::FromRow)]
+struct LeadLinkRow {
+    proposal_id: String,
+    id: String,
+    lead_no: String,
+    first_name: String,
+    middle_name: String,
+    last_name: String,
+    email: String,
+    phone: String,
+    date_of_birth: String,
+    nationality: String,
+    residence: String,
+    home_address: String,
+    preferred_language: String,
+    timezone: String,
+    facebook: String,
+    instagram: String,
+    tiktok: String,
+    linkedin: String,
+    source: String,
+    interest: String,
+    inquiry_type: String,
+    inquiry_other: String,
+    destination: String,
+    stage: String,
+    status: String,
+    is_fsw: bool,
+    score: i32,
+    assignee_name: String,
+    created_by_name: String,
+    client_no: String,
+    partner_name: String,
+    partner_kind: String,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct LeadNoteRow {
+    lead_id: String,
+    author: String,
+    kind: String,
+    body: String,
+    at: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -179,12 +277,27 @@ struct Stored {
     is_locked: bool,
 }
 
+/// Optional filters for the proposal list. The search term matches the proposal
+/// number, title, client (or lead) name, template, and displayed status.
+#[derive(Deserialize, Default)]
+struct ListQuery {
+    #[serde(default)]
+    search: Option<String>,
+}
+
 async fn list(
     State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
+    Query(query): Query<ListQuery>,
 ) -> Result<Json<Vec<ProposalBody>>, (StatusCode, Json<ErrorBody>)> {
     let caller = authorize(&state, &headers).await?;
-    let heads = load_heads(&state.db, &caller.branch_id, None).await?;
+    let search = query
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(like_pattern);
+    let heads = load_heads(&state.db, &caller.branch_id, None, search.as_deref()).await?;
     Ok(Json(assemble(&state.db, heads).await?))
 }
 
@@ -197,7 +310,7 @@ async fn one(
     let Some(id) = uuid_id(&id) else {
         return Err(not_found());
     };
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id)).await?;
+    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
     assemble(&state.db, heads)
         .await?
         .into_iter()
@@ -255,7 +368,7 @@ async fn create(
     let Some(id) = created else {
         return Err(unexpected());
     };
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id)).await?;
+    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
     let body = assemble(&state.db, heads)
         .await?
         .into_iter()
@@ -304,7 +417,7 @@ async fn update(
         tracing::error!(%error, "proposal update commit failed");
         unexpected()
     })?;
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id)).await?;
+    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
     let mut proposal = assemble(&state.db, heads)
         .await?
         .into_iter()
@@ -574,7 +687,14 @@ async fn apply_fields(
               proposal_id, version_no, content, subtotal_minor, discount_minor, tax_minor,
               total_minor, currency, is_locked, created_by
             )
-            SELECT $1::uuid, $2, $3, $4, 0, 0, $4, $5, FALSE, owner_id
+            SELECT $1::uuid, $2,
+                   $3 || COALESCE(
+                     (SELECT jsonb_build_object('summary', old.content->'summary')
+                      FROM proposal_versions old
+                      WHERE old.id = $6::uuid AND old.content ? 'summary'),
+                     '{}'::jsonb
+                   ),
+                   $4, 0, 0, $4, $5, FALSE, owner_id
             FROM proposals WHERE id = $1::uuid
             RETURNING id::text
             "#,
@@ -584,6 +704,7 @@ async fn apply_fields(
         .bind(&content)
         .bind(price)
         .bind(&currency)
+        .bind(&stored.version_id)
         .fetch_one(&mut **tx)
         .await
         .map_err(|error| {
@@ -1320,6 +1441,7 @@ async fn load_heads(
     db: &PgPool,
     branch_id: &str,
     id: Option<&str>,
+    search: Option<&str>,
 ) -> Result<Vec<Head>, (StatusCode, Json<ErrorBody>)> {
     sqlx::query_as(
         r#"
@@ -1348,11 +1470,26 @@ async fn load_heads(
         LEFT JOIN proposal_templates t ON t.id = p.template_id
         WHERE p.branch_id = $1::uuid
           AND ($2::text IS NULL OR p.id::text = $2)
+          AND (
+            $3::text IS NULL
+            OR p.proposal_no ILIKE $3 ESCAPE '\'
+            OR COALESCE(NULLIF(v.content->>'title', ''), p.proposal_no) ILIKE $3 ESCAPE '\'
+            OR COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''),
+                        trim(ld.first_name || ' ' || ld.last_name), '') ILIKE $3 ESCAPE '\'
+            OR COALESCE(NULLIF(v.content->>'template', ''), t.name, '') ILIKE $3 ESCAPE '\'
+            OR (CASE p.status
+                  WHEN 'pending_approval' THEN 'pending'
+                  WHEN 'accepted' THEN 'confirmed'
+                  WHEN 'negotiation' THEN 'revision'
+                  ELSE p.status
+                END) ILIKE $3 ESCAPE '\'
+          )
         ORDER BY p.created_at DESC, p.id DESC
         "#,
     )
     .bind(branch_id)
     .bind(id)
+    .bind(search)
     .fetch_all(db)
     .await
     .map_err(|error| {
@@ -1434,6 +1571,8 @@ async fn assemble(
         unexpected()
     })?;
 
+    let mut leads_by_proposal = load_proposal_leads(db, &proposal_ids).await?;
+
     let mut items_by_version: HashMap<String, Vec<ItemBody>> = HashMap::new();
     for row in items {
         items_by_version
@@ -1491,7 +1630,7 @@ async fn assemble(
                     .get(&head.id)
                     .cloned()
                     .unwrap_or_default(),
-                id: head.id,
+                id: head.id.clone(),
                 proposal_no: head.proposal_no,
                 client_id: head.client_id,
                 client_name: head.client_name,
@@ -1506,7 +1645,191 @@ async fn assemble(
                 approvals_done: done,
                 confirmed,
                 approval_email_status: None,
+                lead: leads_by_proposal.remove(&head.id),
             }
+        })
+        .collect())
+}
+
+/// Loads the lead each proposal belongs to: proposals.lead_id first, otherwise
+/// the lead behind the proposal's client (clients.lead_id or leads.converted_client_id).
+async fn load_proposal_leads(
+    db: &PgPool,
+    proposal_ids: &[String],
+) -> Result<HashMap<String, ProposalLeadBody>, (StatusCode, Json<ErrorBody>)> {
+    let rows: Vec<LeadLinkRow> = sqlx::query_as(
+        r#"
+        SELECT p.id::text AS proposal_id,
+               l.id::text AS id,
+               l.lead_no,
+               l.first_name,
+               COALESCE(l.middle_name, '') AS middle_name,
+               l.last_name,
+               COALESCE(l.email::text, '') AS email,
+               COALESCE(l.phone, '') AS phone,
+               COALESCE(to_char(l.date_of_birth, 'YYYY-MM-DD'), '') AS date_of_birth,
+               COALESCE(nat.name, '') AS nationality,
+               COALESCE(res.name, '') AS residence,
+               COALESCE(l.home_address, '') AS home_address,
+               COALESCE(l.preferred_language, '') AS preferred_language,
+               COALESCE(l.timezone, '') AS timezone,
+               COALESCE(l.social_media->>'facebook', '') AS facebook,
+               COALESCE(l.social_media->>'instagram', '') AS instagram,
+               COALESCE(l.social_media->>'tiktok', '') AS tiktok,
+               COALESCE(l.social_media->>'linkedin', '') AS linkedin,
+               COALESCE(src.name, '') AS source,
+               COALESCE(l.interest, '') AS interest,
+               COALESCE(l.inquiry_type, '') AS inquiry_type,
+               COALESCE(l.inquiry_other, '') AS inquiry_other,
+               COALESCE(dst.name, '') AS destination,
+               COALESCE(st.name, CASE WHEN l.status = 'qualified' THEN 'Under Internal Review' ELSE initcap(l.status) END) AS stage,
+               l.status,
+               l.is_fsw,
+               l.rank_score AS score,
+               COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
+               COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
+               COALESCE(c.client_no, '') AS client_no,
+               COALESCE(partner.name, '') AS partner_name,
+               COALESCE(partner.kind, '') AS partner_kind,
+               to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_at,
+               to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS updated_at
+        FROM proposals p
+        JOIN leads l ON l.branch_id = p.branch_id
+          AND l.id = COALESCE(
+                p.lead_id,
+                (SELECT cl.lead_id FROM clients cl WHERE cl.id = p.client_id),
+                (SELECT l2.id FROM leads l2
+                  WHERE l2.converted_client_id = p.client_id
+                  ORDER BY l2.created_at DESC LIMIT 1)
+              )
+        LEFT JOIN lead_sources src ON src.id = l.source_id
+        LEFT JOIN partner_institutions partner ON partner.id = l.partner_institution_id
+        LEFT JOIN stages st ON st.id = l.stage_id
+        LEFT JOIN staff_users u ON u.id = l.assigned_to
+        LEFT JOIN staff_users creator ON creator.id = l.created_by
+        LEFT JOIN countries nat ON nat.id = l.nationality_country_id
+        LEFT JOIN countries res ON res.id = l.residence_country_id
+        LEFT JOIN countries dst ON dst.id = l.destination_country_id
+        LEFT JOIN clients c ON c.id = l.converted_client_id
+        WHERE p.id::text = ANY($1::text[])
+        "#,
+    )
+    .bind(proposal_ids)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal lead read failed");
+        unexpected()
+    })?;
+    if rows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let lead_ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
+    let notes: Vec<LeadNoteRow> = sqlx::query_as(
+        r#"
+        SELECT c.lead_id::text AS lead_id,
+               COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS author,
+               '' AS kind,
+               c.body,
+               to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS at
+        FROM lead_comments c
+        LEFT JOIN staff_users u ON u.id = c.author_id
+        WHERE c.lead_id::text = ANY($1::text[])
+        ORDER BY c.created_at DESC, c.id DESC
+        "#,
+    )
+    .bind(&lead_ids)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal lead notes read failed");
+        unexpected()
+    })?;
+    let engagements: Vec<LeadNoteRow> = sqlx::query_as(
+        r#"
+        SELECT e.lead_id::text AS lead_id,
+               COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS author,
+               e.kind,
+               e.summary AS body,
+               to_char(e.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS at
+        FROM lead_engagements e
+        LEFT JOIN staff_users u ON u.id = e.staff_id
+        WHERE e.lead_id::text = ANY($1::text[])
+        ORDER BY e.occurred_at DESC, e.id DESC
+        "#,
+    )
+    .bind(&lead_ids)
+    .fetch_all(db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal lead engagements read failed");
+        unexpected()
+    })?;
+    let mut notes_by_lead: HashMap<String, Vec<ProposalLeadNote>> = HashMap::new();
+    for row in notes {
+        notes_by_lead
+            .entry(row.lead_id)
+            .or_default()
+            .push(ProposalLeadNote {
+                author: row.author,
+                kind: row.kind,
+                body: row.body,
+                at: row.at,
+            });
+    }
+    let mut engagements_by_lead: HashMap<String, Vec<ProposalLeadNote>> = HashMap::new();
+    for row in engagements {
+        engagements_by_lead
+            .entry(row.lead_id)
+            .or_default()
+            .push(ProposalLeadNote {
+                author: row.author,
+                kind: row.kind,
+                body: row.body,
+                at: row.at,
+            });
+    }
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let lead = ProposalLeadBody {
+                notes: notes_by_lead.get(&row.id).cloned().unwrap_or_default(),
+                engagements: engagements_by_lead.get(&row.id).cloned().unwrap_or_default(),
+                id: row.id,
+                lead_no: row.lead_no,
+                first_name: row.first_name,
+                middle_name: row.middle_name,
+                last_name: row.last_name,
+                email: row.email,
+                phone: row.phone,
+                date_of_birth: row.date_of_birth,
+                nationality: row.nationality,
+                residence: row.residence,
+                home_address: row.home_address,
+                preferred_language: row.preferred_language,
+                timezone: row.timezone,
+                facebook: row.facebook,
+                instagram: row.instagram,
+                tiktok: row.tiktok,
+                linkedin: row.linkedin,
+                source: row.source,
+                interest: row.interest,
+                inquiry_type: row.inquiry_type,
+                inquiry_other: row.inquiry_other,
+                destination: row.destination,
+                stage: row.stage,
+                status: row.status,
+                is_fsw: row.is_fsw,
+                score: row.score,
+                assignee_name: row.assignee_name,
+                created_by_name: row.created_by_name,
+                client_no: row.client_no,
+                partner_name: row.partner_name,
+                partner_kind: row.partner_kind,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+            };
+            (row.proposal_id, lead)
         })
         .collect())
 }
@@ -1618,6 +1941,21 @@ fn content_json(
         "signature": signature,
         "note": note,
     })
+}
+
+/// Wraps a search term for a case-insensitive partial ILIKE match, escaping
+/// the LIKE wildcards so percent, underscore, and backslash match literally.
+fn like_pattern(term: &str) -> String {
+    let mut out = String::with_capacity(term.len() + 2);
+    out.push('%');
+    for ch in term.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    out
 }
 
 fn ui_status(status: &str) -> String {
@@ -1829,6 +2167,9 @@ pub(super) struct LeadProposalIn {
     /// True saves the proposal and submits it for internal approval.
     #[serde(default)]
     submit: bool,
+    /// True saves only the summary / notes and keeps the proposal's status.
+    #[serde(default)]
+    notes_only: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -2006,6 +2347,23 @@ pub(super) async fn save_lead_proposal(
     if !lead_branch(&state.db, &id, &caller.branch_id).await? {
         return Err(lead_not_found());
     }
+    if body.notes_only {
+        if body.submit {
+            return Err(invalid(
+                "Save the notes or submit the proposal, not both at once.".into(),
+            ));
+        }
+        let summary = summary_text(&body.summary)?;
+        let Some(current) = load_lead_proposal(&state.db, &caller.branch_id, &id).await? else {
+            return Err(not_found());
+        };
+        save_lead_proposal_notes(&state.db, &caller, &current.id, &summary).await?;
+        return load_lead_proposal(&state.db, &caller.branch_id, &id)
+            .await?
+            .map(Json)
+            .ok_or_else(unexpected);
+    }
+
     let title = required_title(&body.title)?;
     let template = label(&body.template, "Service")?;
     let currency = currency_code(if body.currency.trim().is_empty() {
@@ -2035,18 +2393,29 @@ pub(super) async fn save_lead_proposal(
                     "This proposal is already approved and can no longer be edited here.".into(),
                 ));
             }
-            update_lead_proposal(
-                &state.db,
-                &caller,
-                &current.id,
-                &title,
-                &template,
-                &currency,
-                body.price,
-                discount,
-                &summary,
-            )
-            .await?;
+            let pending_notes_only = current.status == "pending"
+                && !body.submit
+                && current.title.trim() == title
+                && current.template == template
+                && current.currency == currency
+                && current.price == body.price
+                && current.discount_pct == discount;
+            if pending_notes_only {
+                save_lead_proposal_notes(&state.db, &caller, &current.id, &summary).await?;
+            } else {
+                update_lead_proposal(
+                    &state.db,
+                    &caller,
+                    &current.id,
+                    &title,
+                    &template,
+                    &currency,
+                    body.price,
+                    discount,
+                    &summary,
+                )
+                .await?;
+            }
             current.id
         }
         None => {
@@ -2257,6 +2626,94 @@ async fn insert_lead_proposal(
     Ok(id)
 }
 
+/// Saves only the Summary / notes of the current version. Price, approvals,
+/// version and status stay as they are, so a pending proposal remains in review.
+async fn save_lead_proposal_notes(
+    db: &PgPool,
+    caller: &Caller,
+    proposal_id: &str,
+    summary: &str,
+) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    let failed = |error: sqlx::Error, what: &str| {
+        if is_locked_edit(&error) {
+            return invalid("This proposal version is locked.".into());
+        }
+        tracing::error!(%error, "lead proposal notes {what} failed");
+        unexpected()
+    };
+    let mut tx = db
+        .begin()
+        .await
+        .map_err(|error: sqlx::Error| failed(error, "transaction"))?;
+    let Some(stored) = lock_proposal(&mut tx, proposal_id, &caller.branch_id).await? else {
+        return Err(not_found());
+    };
+    if matches!(stored.status.as_str(), "approved" | "sent" | "viewed" | "accepted") {
+        return Err(invalid(
+            "This proposal is already approved and can no longer be edited here.".into(),
+        ));
+    }
+    if stored.is_locked {
+        return Err(invalid("This proposal version is locked.".into()));
+    }
+    let previous: Option<String> = sqlx::query_scalar(
+        "SELECT COALESCE(content->>'summary', '') FROM proposal_versions
+         WHERE id = $1::uuid AND proposal_id = $2::uuid
+         FOR UPDATE",
+    )
+    .bind(&stored.version_id)
+    .bind(proposal_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error: sqlx::Error| failed(error, "read"))?;
+    let Some(previous) = previous else {
+        return Err(not_found());
+    };
+    if previous != summary {
+        let updated = sqlx::query(
+            r#"
+            UPDATE proposal_versions
+            SET content = content || jsonb_build_object('summary', $3::text)
+            WHERE id = $1::uuid AND proposal_id = $2::uuid AND is_locked = FALSE
+            "#,
+        )
+        .bind(&stored.version_id)
+        .bind(proposal_id)
+        .bind(summary)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error: sqlx::Error| failed(error, "update"))?;
+        if updated.rows_affected() != 1 {
+            return Err(invalid("This proposal version is locked.".into()));
+        }
+        sqlx::query("UPDATE proposals SET updated_at = now() WHERE id = $1::uuid")
+            .bind(proposal_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error: sqlx::Error| failed(error, "timestamp"))?;
+        let meta = serde_json::json!({
+            "reason": "Proposal summary / notes updated",
+            "version_id": stored.version_id,
+            "status": stored.status,
+        });
+        sqlx::query(
+            "INSERT INTO audit_logs (actor_type, actor_id, action, entity_type, entity_id, branch_id, meta)
+             VALUES ('staff', $1::uuid, 'updated', 'proposal', $2::uuid, $3::uuid, $4)",
+        )
+        .bind(&caller.staff_id)
+        .bind(proposal_id)
+        .bind(&caller.branch_id)
+        .bind(meta)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error: sqlx::Error| failed(error, "audit"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|error: sqlx::Error| failed(error, "commit"))?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn update_lead_proposal(
     db: &PgPool,
@@ -2283,6 +2740,12 @@ async fn update_lead_proposal(
     let Some(stored) = lock_proposal(&mut tx, proposal_id, &caller.branch_id).await? else {
         return Err(not_found());
     };
+    // Another user may have approved or sent it since it was read.
+    if matches!(stored.status.as_str(), "approved" | "sent" | "viewed" | "accepted") {
+        return Err(invalid(
+            "This proposal is already approved and can no longer be edited here.".into(),
+        ));
+    }
     let line = if template.is_empty() { title } else { template };
     let content = serde_json::json!({
         "title": title,
@@ -2342,7 +2805,7 @@ async fn update_lead_proposal(
         .await
         .map_err(|error| failed(error, "version link"))?;
     } else {
-        sqlx::query(
+        let updated = sqlx::query(
             r#"
             UPDATE proposal_versions
             SET content = content || $2,
@@ -2358,7 +2821,10 @@ async fn update_lead_proposal(
         .bind(currency)
         .execute(&mut *tx)
         .await
-        .map_err(|error| failed(error, "version update"))?;
+        .map_err(|error: sqlx::Error| failed(error, "version update"))?;
+        if updated.rows_affected() == 0 {
+            return Err(invalid("This proposal version is locked.".into()));
+        }
         sqlx::query(
             "UPDATE proposal_items SET unit_price_minor = $2, description = $3 WHERE version_id = $1::uuid",
         )

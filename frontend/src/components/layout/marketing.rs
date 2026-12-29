@@ -13,10 +13,30 @@ pub(super) fn main_group() -> NavItem {
         icons::MEGAPHONE,
         false,
         vec![
-            leaf("mkt-events", "Events", None, Route::MarketingEvents {}),
-            leaf("mkt-fsw", "FSW leads", None, Route::MarketingFsw {}),
-            leaf("mkt-forms", "Web forms", None, Route::MarketingForms {}),
-            leaf("mkt-walk-in", "Walk-in", None, Route::MarketingWalkIn {}),
+            leaf(
+                "mkt-events",
+                "Events",
+                Some(icons::CALENDAR),
+                Route::MarketingEvents {},
+            ),
+            leaf(
+                "mkt-fsw",
+                "FSW leads",
+                Some(icons::MEGAPHONE),
+                Route::MarketingFsw {},
+            ),
+            leaf(
+                "mkt-forms",
+                "Web forms",
+                Some(icons::FILE_TEXT),
+                Route::MarketingForms {},
+            ),
+            leaf(
+                "mkt-walk-in",
+                "Walk-in",
+                Some(icons::PERSON_WALKING),
+                Route::MarketingWalkIn {},
+            ),
         ],
     )
 }
