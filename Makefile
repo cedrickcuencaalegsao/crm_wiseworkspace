@@ -34,6 +34,7 @@ help:
 	@echo "make docker-migrate      - apply SQL migrations to the Docker (make run) database"
 	@echo "make docker-migrate-refresh - drop the Docker database schema and re-apply all migrations (DESTRUCTIVE)"
 	@echo "make docker-seed         - migrate, then wipe and reload dev data in the Docker database"
+	@echo "make seed-admin          - server: migrate and create one admin account, without demo data (keeps existing data)"
 	@echo "make check-config        - create/repair config.toml, fill missing secrets, check required values"
 	@echo "make check-app-key       - read-only check that [app] AppKey is set (never prints it)"
 	@echo "make docker-clean        - stop containers and delete the CRM images (keeps DB data)"
@@ -237,6 +238,13 @@ docker-seed: docker-migrate
 	$(call db_confirm,config.toml,docker-seed will TRUNCATE all CRM tables in the Docker database and reload dev data)
 	@echo "[db] docker-seed: truncating and reseeding the Docker database"
 	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed --yes
+
+# Server seed: creates one administrator only. Safe to rerun; never deletes or resets existing data.
+# Optional initial password: export ADMIN_SEED_PASSWORD before running make seed-admin.
+.PHONY: seed-admin
+seed-admin: docker-migrate
+	@echo "[db] seed-admin: creating one administrator in the Docker database if none exists"
+	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=0 $(if $(filter undefined,$(origin ADMIN_SEED_PASSWORD)),,-e ADMIN_SEED_PASSWORD )api1 seed --admin-only
 
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)

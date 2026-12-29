@@ -6,6 +6,8 @@
 //! and occasional add-on services every month from 1 Jan 2026 up to today. Payments follow
 //! invoices with realistic delays, instalments, failed card attempts, unpaid invoices and refunds.
 
+#[path = "admin.rs"]
+mod admin;
 #[path = "../../crates/app/config.rs"]
 mod config;
 #[path = "../../crates/app/db_events.rs"]
@@ -57,6 +59,9 @@ async fn main() {
 }
 
 async fn run() -> Result<(), Box<dyn Error>> {
+    if std::env::args().any(|arg: String| arg == "--admin-only") {
+        return admin::run().await;
+    }
     let cfg = config::Config::load().map_err(|e| format!("failed to load config: {e}"))?;
 
     // This seed truncates CRM tables. Require an explicit opt-in and reject production-like DB names.
