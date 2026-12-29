@@ -4,6 +4,8 @@
 [app]
 name = "Wise CRM"
 env = "development"
+# Required before the app starts. Generate with:  openssl rand -hex 32
+# The Makefile and the app refuse to start if this is missing, empty, or still CHANGE_ME.
 AppKey = "CHANGE_ME"
 # Public address of the CRM, used for links inside emails (production: https://your-crm-domain).
 public_base_url = "http://localhost:8080"

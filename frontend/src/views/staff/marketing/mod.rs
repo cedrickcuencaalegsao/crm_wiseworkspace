@@ -868,111 +868,114 @@ pub fn MarketingEvents() -> Element {
                 }
             }
             div { class: "mkt-events-calendar",
-                crate::components::calendar::CalendarView {
-                    key: "{calendar_key}",
-                    events: cal_events,
-                    composer_open,
-                    roster: Vec::new(),
-                    notices: Vec::new(),
-                    officers: Vec::new(),
-                    initial_mode: "month".to_owned(),
-                    initial_date,
-                    on_mark_absent: move |_: (String, String)| {},
-                    on_clear_absent: move |_: (String, String)| {},
-                    on_focus: move |_: String| {},
-                    on_open_lead: move |id: String| {
-                        if !id.is_empty() {
-                            nav.push(Route::MarketingEvent { id });
-                        }
-                    },
-                    on_open: move |slot: Option<(String, String)>| {
-                        form_notice.set(String::new());
-                        name.set(String::new());
-                        place.set("Manila".to_owned());
-                        match slot {
-                            Some((date, _start)) => when.set(date),
-                            None => when.set(crate::leads_api::manila_today()),
-                        }
-                    },
-                    div { class: "cal-form",
-                        if !form_notice().is_empty() {
-                            Notice { tone: "error", text: form_notice() }
-                        }
-                        p { class: "mkt-card-sub", "Schedule an event so staff can register leads directly into the funnel." }
-                        div { class: "portal-form",
-                            TextField {
-                                label: "Name".to_owned(),
-                                value: name(),
-                                on_input: move |v: String| name.set(v),
+                // Dioxus only applies keys to the root of a list item.
+                for (calendar_key, cal_events, initial_date) in std::iter::once((calendar_key, cal_events, initial_date)) {
+                    crate::components::calendar::CalendarView {
+                        key: "{calendar_key}",
+                        events: cal_events,
+                        composer_open,
+                        roster: Vec::new(),
+                        notices: Vec::new(),
+                        officers: Vec::new(),
+                        initial_mode: "month".to_owned(),
+                        initial_date,
+                        on_mark_absent: move |_: (String, String)| {},
+                        on_clear_absent: move |_: (String, String)| {},
+                        on_focus: move |_: String| {},
+                        on_open_lead: move |id: String| {
+                            if !id.is_empty() {
+                                nav.push(Route::MarketingEvent { id });
                             }
-                            TextField {
-                                label: "Date (YYYY-MM-DD)".to_owned(),
-                                value: when(),
-                                on_input: move |v: String| when.set(v),
+                        },
+                        on_open: move |slot: Option<(String, String)>| {
+                            form_notice.set(String::new());
+                            name.set(String::new());
+                            place.set("Manila".to_owned());
+                            match slot {
+                                Some((date, _start)) => when.set(date),
+                                None => when.set(crate::leads_api::manila_today()),
                             }
-                            TextField {
-                                label: "Place".to_owned(),
-                                value: place(),
-                                on_input: move |v: String| place.set(v),
+                        },
+                        div { class: "cal-form",
+                            if !form_notice().is_empty() {
+                                Notice { tone: "error", text: form_notice() }
                             }
-                        }
-                        div { class: "portal-inline mkt-events-form-actions",
-                            SecondaryButton {
-                                disabled: saving(),
-                                onclick: move |_| composer_open.set(false),
-                                "Cancel"
+                            p { class: "mkt-card-sub", "Schedule an event so staff can register leads directly into the funnel." }
+                            div { class: "portal-form",
+                                TextField {
+                                    label: "Name".to_owned(),
+                                    value: name(),
+                                    on_input: move |v: String| name.set(v),
+                                }
+                                TextField {
+                                    label: "Date (YYYY-MM-DD)".to_owned(),
+                                    value: when(),
+                                    on_input: move |v: String| when.set(v),
+                                }
+                                TextField {
+                                    label: "Place".to_owned(),
+                                    value: place(),
+                                    on_input: move |v: String| place.set(v),
+                                }
                             }
-                            PrimaryButton {
-                                disabled: saving(),
-                                onclick: move |_| {
-                                    if saving() {
-                                        return;
-                                    }
-                                    if name().trim().is_empty() {
-                                        form_notice.set("Name the event.".to_owned());
-                                        return;
-                                    }
-                                    let date = when().trim().to_owned();
-                                    if !valid_event_day(&date) {
-                                        form_notice.set("Date must be YYYY-MM-DD.".to_owned());
-                                        return;
-                                    }
-                                    let Some(token) = auth.session().map(|session| session.access_token) else {
-                                        form_notice.set("Sign in to continue.".to_owned());
-                                        return;
-                                    };
-                                    let body = serde_json::json!(
-                                        { "name" : name().trim(), "date" : date.clone(), "place" : place().trim(), }
-                                    );
-                                    form_notice.set(String::new());
-                                    saving.set(true);
-                                    spawn(async move {
-                                        match crate::leads_api::create_marketing_event(&token, body).await {
-                                            Ok(saved) => {
-                                                tone.set("ok");
-                                                notice.set(format!("{} saved.", saved.name));
-                                                name.set(String::new());
-                                                let saved_day: String = if saved.starts_on.trim().is_empty() {
-                                                    date.clone()
-                                                } else {
-                                                    saved.starts_on.trim().chars().take(10).collect()
-                                                };
-                                                anchor.set(saved_day);
-                                                anchor_tick.with_mut(|tick| *tick += 1);
-                                                composer_open.set(false);
-                                                reload.with_mut(|tick| *tick += 1);
-                                            }
-                                            Err(error) => {
-                                                form_notice.set(error.message);
-                                            }
+                            div { class: "portal-inline mkt-events-form-actions",
+                                SecondaryButton {
+                                    disabled: saving(),
+                                    onclick: move |_| composer_open.set(false),
+                                    "Cancel"
+                                }
+                                PrimaryButton {
+                                    disabled: saving(),
+                                    onclick: move |_| {
+                                        if saving() {
+                                            return;
                                         }
-                                        saving.set(false);
-                                    });
-                                },
-                                if saving() {
-                                    "Saving..."
-                                } else {
-                                    "Create event"
+                                        if name().trim().is_empty() {
+                                            form_notice.set("Name the event.".to_owned());
+                                            return;
+                                        }
+                                        let date = when().trim().to_owned();
+                                        if !valid_event_day(&date) {
+                                            form_notice.set("Date must be YYYY-MM-DD.".to_owned());
+                                            return;
+                                        }
+                                        let Some(token) = auth.session().map(|session| session.access_token) else {
+                                            form_notice.set("Sign in to continue.".to_owned());
+                                            return;
+                                        };
+                                        let body = serde_json::json!(
+                                            { "name" : name().trim(), "date" : date.clone(), "place" : place().trim(), }
+                                        );
+                                        form_notice.set(String::new());
+                                        saving.set(true);
+                                        spawn(async move {
+                                            match crate::leads_api::create_marketing_event(&token, body).await {
+                                                Ok(saved) => {
+                                                    tone.set("ok");
+                                                    notice.set(format!("{} saved.", saved.name));
+                                                    name.set(String::new());
+                                                    let saved_day: String = if saved.starts_on.trim().is_empty() {
+                                                        date.clone()
+                                                    } else {
+                                                        saved.starts_on.trim().chars().take(10).collect()
+                                                    };
+                                                    anchor.set(saved_day);
+                                                    anchor_tick.with_mut(|tick| *tick += 1);
+                                                    composer_open.set(false);
+                                                    reload.with_mut(|tick| *tick += 1);
+                                                }
+                                                Err(error) => {
+                                                    form_notice.set(error.message);
+                                                }
+                                            }
+                                            saving.set(false);
+                                        });
+                                    },
+                                    if saving() {
+                                        "Saving..."
+                                    } else {
+                                        "Create event"
+                                    }
                                 }
                             }
                         }

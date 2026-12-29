@@ -19,7 +19,7 @@ ALL_PROFILES   := --profile quick --profile named
 .PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra worker-restart docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
 
 help:
-	@echo "make init                - server setup: link config.toml, generate passwords, initialize and run infra/deploy.sh"
+	@echo "make init                - server setup: link config.toml, generate AppKey and passwords, initialize and run infra/deploy.sh"
 	@echo "make deploy              - safe deploy via infra/deploy.sh (keeps nginx up with 503 maintenance page)"
 	@echo "make docker-rebuild      - rebuild and restart only the app (api1, api2, web, worker) --no-cache; run make init first"
 	@echo "make docker-rebuild-app  - fast cached rebuild of app code only (api1, api2, web, worker); run make init first"
@@ -35,6 +35,7 @@ help:
 	@echo "make docker-migrate-refresh - drop the Docker database schema and re-apply all migrations (DESTRUCTIVE)"
 	@echo "make docker-seed         - migrate, then wipe and reload dev data in the Docker database"
 	@echo "make check-config        - create/repair config.toml, fill missing secrets, check required values"
+	@echo "make check-app-key       - read-only check that [app] AppKey is set (never prints it)"
 	@echo "make docker-clean        - stop containers and delete the CRM images (keeps DB data)"
 	@echo "make docker-clean-all    - same, plus delete DB/Redis/tunnel volumes (DESTRUCTIVE)"
 	@echo "make clean               - delete the Rust target/ folder"
@@ -56,8 +57,8 @@ SERVER_CONFIG := $(if $(CONFIG_FILE),$(CONFIG_FILE),$(HOME)/crm/config.toml)
 
 # Server setup (safe to re-run):
 # 1. create $(SERVER_CONFIG) (moves an existing repo config.toml there, so DB passwords keep matching)
-# 2. replace the repo config.toml with a symlink to it   3. CRLF -> LF, generate missing secrets, check
-# 4. initialize deploy directories/permissions and run safe deployment via infra/deploy.sh
+# 2. replace the repo config.toml with a symlink to it   3. generate [app] AppKey if missing, empty, or CHANGE_ME   4. CRLF -> LF, generate missing secrets, check
+# 5. initialize deploy directories/permissions and run safe deployment via infra/deploy.sh
 init:
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed. Install Docker first."; exit 1; }
 	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start Docker and re-run 'make init'."; exit 1; }
@@ -78,6 +79,7 @@ init:
 	ln -sfn "$$cfg" config.toml; \
 	chmod 600 "$$cfg"; \
 	echo "config.toml -> $$cfg"
+	@/bin/sh infra/scripts/init-app-key.sh config.toml
 	@$(MAKE) --no-print-directory check-config
 	@mkdir -p infra/nginx/maintenance infra/logs
 	@chmod +x infra/deploy.sh
@@ -85,12 +87,23 @@ init:
 	@$(COMPOSE) up -d --no-build nginx
 	@$(MAKE) --no-print-directory deploy
 
+# Read-only AppKey check. Never creates or changes the config and never prints the key.
+define require_app_key
+/bin/sh infra/scripts/check-app-key.sh "$(1)"
+endef
+
+.PHONY: check-app-key
+check-app-key:
+	@$(call require_app_key,config.toml)
+
+
 # 1. create config.toml if missing   2. CRLF -> LF   3. fill empty / CHANGE_ME secrets with random values
 # Safe to re-run: values that are already set are never touched.
 config-init:
 	@if [ ! -f config.toml ]; then \
 	    cp config.example.toml config.toml && echo "Created config.toml from config.example.toml"; \
 	fi
+	@$(call require_app_key,config.toml)
 	@if grep -q "$$(printf '\r')" config.toml; then \
 	    tr -d '\r' < config.toml > config.toml.tmp && cat config.toml.tmp > config.toml && rm -f config.toml.tmp; \
 	    echo "Fixed config.toml: converted Windows (CRLF) line endings to LF"; \
@@ -302,6 +315,7 @@ seed: migrate
 
 local-config: check-config
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")
+	@$(call require_app_key,config.local.toml)
 
 local-infra: local-config
 	$(LOCAL_COMPOSE) up -d --wait postgres redis

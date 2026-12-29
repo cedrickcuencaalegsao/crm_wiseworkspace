@@ -135,11 +135,34 @@ impl MailConfig {
     }
 }
 
+/// Fail closed unless [app] AppKey is a non-empty string other than the example placeholder.
+/// The error deliberately does not include the configured value.
+fn check_app_key(raw: &str) -> Result<(), Box<dyn std::error::Error>> {
+    // Preserve the normal parser error for invalid TOML.
+    let Ok(table) = toml::from_str::<toml::Table>(raw) else {
+        return Ok(());
+    };
+    let key = table
+        .get("app")
+        .and_then(|app| app.get("AppKey"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if key.is_empty() || key.starts_with("CHANGE_ME") {
+        return Err(
+            "app.AppKey is required: set AppKey under [app] to a non-empty string other than CHANGE_ME"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 impl Config {
     pub fn load() -> Result<Self, Box<dyn std::error::Error>> {
         let path = env::var("APP_CONFIG").unwrap_or_else(|_| "config.toml".into());
         let raw = fs::read_to_string(&path)
             .map_err(|e| format!("cannot read config file '{path}': {e}"))?;
+        check_app_key(&raw)?;
         let mut cfg: Config = toml::from_str(&raw)?;
 
         let secrets = [
@@ -265,4 +288,25 @@ pub fn is_simple_email(value: &str) -> bool {
         && !domain.starts_with('.')
         && !domain.ends_with('.')
         && !domain.contains("..")
+}
+
+#[cfg(test)]
+mod app_key_tests {
+    use super::check_app_key;
+
+    #[test]
+    fn app_key_is_required() {
+        for raw in [
+            "[app]\nname = \"Wise CRM\"\n",
+            "[app]\nAppKey = \"\"\n",
+            "[app]\nAppKey = \"   \"\n",
+            "[app]\nAppKey = \"CHANGE_ME\"\n",
+            "[app]\nAppKey = \" CHANGE_ME \"\n",
+            "[app]\nAppKey = 123\n",
+            "[auth]\nAppKey = \"fake-test-key\"\n",
+        ] {
+            assert!(check_app_key(raw).is_err());
+        }
+        assert!(check_app_key("[app]\nAppKey = \"fake-test-key\"\n").is_ok());
+    }
 }
