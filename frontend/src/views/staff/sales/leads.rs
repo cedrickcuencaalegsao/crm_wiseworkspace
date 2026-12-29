@@ -2839,24 +2839,20 @@ pub fn SalesLeads(
         "No leads in the current view".to_owned()
     };
     let funnel_footer_note = format!("Lost: {lost_count} · Open: {open_leads}");
+    let view_switch = rsx! {
+        div { class: "lead-view-switch",
+            FilterBar {
+                options: vec!["Board".into(), "List".into()],
+                current: view(),
+                on_pick: move |value| view.set(value),
+            }
+        }
+    };
+
     rsx! {
         section { class: if sales_page { "portal-stack lead-page sales-page" } else { "portal-stack lead-page" },
-            div { class: "lead-board-bar",
-                div { class: "page-header",
-                    h1 { class: "page-title", "Leads" }
-                    p { class: "page-sub",
-                        if view() == "Board" {
-                            "Drag a card to change its stage."
-                        } else {
-                            "Listings, assignments, engagements, and the top 50 by score."
-                        }
-                    }
-                }
-                FilterBar {
-                    options: vec!["Board".into(), "List".into()],
-                    current: view(),
-                    on_pick: move |value| view.set(value),
-                }
+            if view() != "Board" {
+                {view_switch.clone()}
             }
 
             if view() == "Board" {
@@ -3079,6 +3075,9 @@ pub fn SalesLeads(
                         },
                         "Score 70+"
                     }
+                }
+                {
+                    view_switch.clone()
                 }
                 {
                     let shown: Vec<_> = loaded
@@ -3416,7 +3415,7 @@ pub fn SalesPipeline() -> Element {
         .collect();
 
     rsx! {
-        section { class: "portal-stack sales-page",
+        section { class: "portal-stack sales-page lead-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Pipeline" }
                 p { class: "page-sub", "Move a card to update its stage." }
@@ -3431,17 +3430,23 @@ pub fn SalesPipeline() -> Element {
             }
             if board() == "Leads" {
                 div {
-                    class: "kanban",
+                    class: "kanban lead-kanban",
                     "aria-busy": if leads_loading() { "true" } else { "false" },
                     "aria-label": if leads_loading() { "Loading leads" } else { "Lead pipeline" },
                     for stage in lead_stages.iter() {
-                        div { key: "{stage}", class: "kanban-col",
-                            strong { "{stage}" }
+                        div { key: "{stage}", class: "kanban-col", "data-stage": "{stage.to_ascii_lowercase()}",
+                            div { class: "kanban-col-head",
+                                div { class: "kanban-col-title",
+                                    span { class: "kanban-col-dot", "aria-hidden": "true" }
+                                    strong { "{stage}" }
+                                    span { class: "kanban-col-count", "{leads().iter().filter(|l| l.stage == *stage).count()}" }
+                                }
+                            }
                             if leads_loading() {
                                 crate::components::lead_board::KanbanSkeletonCards { cards: 3 }
                             }
                             for lead in leads().iter().filter(|l| l.stage == *stage) {
-                                div { key: "{lead.id}", class: "kanban-card",
+                                div { key: "{lead.id}", class: "kanban-card lead-card",
                                     span { "{lead.name()}" }
                                     select {
                                         value: "{lead.stage}",
@@ -3492,12 +3497,18 @@ pub fn SalesPipeline() -> Element {
                     }
                 }
             } else {
-                div { class: "kanban",
+                div { class: "kanban lead-kanban",
                     for stage in client_stages.iter() {
-                        div { key: "{stage}", class: "kanban-col",
-                            strong { "{stage}" }
+                        div { key: "{stage}", class: "kanban-col", "data-stage": "{stage.to_ascii_lowercase()}",
+                            div { class: "kanban-col-head",
+                                div { class: "kanban-col-title",
+                                    span { class: "kanban-col-dot", "aria-hidden": "true" }
+                                    strong { "{stage}" }
+                                    span { class: "kanban-col-count", "{ws.clients.iter().filter(|c| c.stage == *stage).count()}" }
+                                }
+                            }
                             for client in ws.clients.iter().filter(|c| c.stage == *stage) {
-                                div { key: "{client.id}", class: "kanban-card",
+                                div { key: "{client.id}", class: "kanban-card lead-card",
                                     span { "{client.name}" }
                                     select {
                                         value: "{client.stage}",

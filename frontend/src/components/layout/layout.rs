@@ -265,7 +265,6 @@ pub(super) struct NavItem {
     /// Red count pill. Used for the number of new sales leads.
     count: Option<u32>,
     route: Option<Route>,
-    open_by_default: bool,
     children: Vec<NavItem>,
 }
 
@@ -277,7 +276,6 @@ pub(super) fn leaf(id: &str, label: &str, icon: Option<&'static str>, route: Rou
         badge: None,
         count: None,
         route: Some(route),
-        open_by_default: false,
         children: Vec::new(),
     }
 }
@@ -286,7 +284,6 @@ pub(super) fn group(
     id: &str,
     label: &str,
     icon: &'static str,
-    open: bool,
     children: Vec<NavItem>,
 ) -> NavItem {
     NavItem {
@@ -296,7 +293,6 @@ pub(super) fn group(
         badge: None,
         count: None,
         route: None,
-        open_by_default: open,
         children,
     }
 }
@@ -358,7 +354,6 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
             "dashboards",
             "Dashboards",
             icons::LAYOUT_DASHBOARD,
-            true,
             dashboards,
         ));
     }
@@ -429,7 +424,6 @@ fn department_groups(access: &Access) -> Vec<NavItem> {
             "admin",
             "Admin",
             icons::SETTINGS,
-            false,
             vec![
                 leaf(
                     "admin-home",
@@ -771,7 +765,6 @@ fn lead_management_group(include_my_assigned: bool) -> NavItem {
         "lead-management",
         "Lead management",
         icons::USERS,
-        false,
         children,
     )
 }
@@ -794,7 +787,6 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
             "switch",
             "Switch",
             icons::LAYOUT_DASHBOARD,
-            false,
             switches,
         ));
     }
@@ -839,6 +831,102 @@ fn is_branch_active(item: &NavItem, current: &Route) -> bool {
             .any(|c: &NavItem| is_branch_active(c, current))
 }
 
+/// Sidebar expansion state. Manual choices persist; groups opened because they
+/// contain the current page close again when the user leaves that section.
+#[derive(Clone, Default, PartialEq)]
+struct NavGroupState {
+    pinned: Vec<String>,
+    automatic: Vec<String>,
+    expanded: Vec<String>,
+    last_route: Option<Route>,
+}
+
+impl NavGroupState {
+    fn toggle(&mut self, id: &str) {
+        if self.expanded.iter().any(|g| g == id) {
+            self.expanded.retain(|g| g != id);
+            self.pinned.retain(|g| g != id);
+        } else {
+            self.expanded.push(id.to_owned());
+            if !self.pinned.iter().any(|g| g == id) {
+                self.pinned.push(id.to_owned());
+            }
+        }
+    }
+
+    fn sync(&mut self, menu: &[NavItem], current: &Route) {
+        // Session refreshes on the same page must not undo the user's toggle.
+        if self.last_route.as_ref() == Some(current) {
+            return;
+        }
+
+        let parents: Vec<Route> = match current {
+            Route::SalesLead { .. } => vec![Route::SalesLeads {}, Route::LeadManagementLeads {}],
+            Route::MarketingLead { .. } => {
+                vec![Route::MarketingLeads {}, Route::LeadManagementLeads {}]
+            }
+            Route::SalesClient { .. } => vec![Route::SalesClients {}],
+            Route::SalesProposal { .. } => vec![Route::SalesProposals {}],
+            Route::DocumentationClient { .. } => vec![Route::DocumentationClients {}],
+            Route::MarketingEvent { .. } => vec![Route::MarketingEvents {}],
+            other => vec![other.clone()],
+        };
+
+        let groups: Vec<&NavItem> = menu
+            .iter()
+            .filter(|group| !group.children.is_empty())
+            .collect();
+
+        let mut automatic: Vec<String> = groups
+            .iter()
+            .filter(|group| is_branch_active(group, current))
+            .map(|group| group.id.clone())
+            .collect();
+
+        if automatic.is_empty() && parents.as_slice() != std::slice::from_ref(current) {
+            // A detail page belongs to the section the user opened it from.
+            if let Some(previous) = self.last_route.as_ref() {
+                let previous_lead = matches!(
+                    current,
+                    Route::SalesLead { .. } | Route::MarketingLead { .. }
+                ) && self.automatic.iter().any(|id| id == "lead-management");
+                for group in &groups {
+                    let related = parents
+                        .iter()
+                        .any(|parent| is_branch_active(group, parent));
+                    if (related && (is_branch_active(group, previous) || self.automatic.contains(&group.id)))
+                        || (previous_lead && group.id == "lead-management")
+                    {
+                        automatic.push(group.id.clone());
+                    }
+                }
+            }
+            if automatic.is_empty() {
+                for parent in &parents {
+                    automatic = groups
+                        .iter()
+                        .filter(|group| is_branch_active(group, parent))
+                        .map(|group| group.id.clone())
+                        .collect();
+                    if !automatic.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let mut expanded = self.pinned.clone();
+        for id in &automatic {
+            if !expanded.contains(id) {
+                expanded.push(id.clone());
+            }
+        }
+        self.automatic = automatic;
+        self.expanded = expanded;
+        self.last_route = Some(current.clone());
+    }
+}
+
 /// The item's Lucide icon. Top-level rows get the rounded tile, submenu rows a small plain icon.
 #[component]
 fn NavItemIcon(svg: &'static str, nested: bool) -> Element {
@@ -877,13 +965,13 @@ fn NavBadgeDot(badge: NavBadge) -> Element {
 fn NavRow(
     item: NavItem,
     current: Route,
-    open: Signal<Vec<String>>,
+    open: Signal<NavGroupState>,
     #[props(default = false)] nested: bool,
 ) -> Element {
     let children = item.children.clone();
     // ---------- group with children ----------
     if !children.is_empty() {
-        let is_open = open.read().iter().any(|g| g == &item.id);
+        let is_open = open.read().expanded.iter().any(|g| g == &item.id);
         let branch_active = is_branch_active(&item, &current);
         let id = item.id.clone();
         let list_id = format!("nav-group-{id}");
@@ -897,12 +985,7 @@ fn NavRow(
                     "aria-controls": "{list_id}",
                     onclick: move |_: MouseEvent| {
                         let mut open = open;
-                        let mut list = open.write();
-                        if let Some(pos) = list.iter().position(|g| g == &id) {
-                            list.remove(pos);
-                        } else {
-                            list.push(id.clone());
-                        }
+                        open.write().toggle(&id);
                     },
                     if let Some(svg) = item.icon {
                         NavItemIcon { svg, nested }
@@ -1042,15 +1125,18 @@ pub fn AuthenticatedLayout() -> Element {
     if let Some(department) = department {
         shell_class.push_str(" is-department ");
         shell_class.push_str(department.class_name());
+    } else if access.admin {
+        // Admin shell: light company-blue layout (design_skill.md).
+        shell_class.push_str(" shell--admin");
     }
 
     let mut drawer_open = use_signal(|| false);
     let mut open_groups = use_signal(|| {
-        build_nav(&Access::from_session(None))
-            .into_iter()
-            .filter(|g| g.open_by_default)
-            .map(|g| g.id)
-            .collect::<Vec<String>>()
+        let mut state = NavGroupState::default();
+        if status == AuthStatus::SignedIn && access.allows(&route) {
+            state.sync(&menu, &route);
+        }
+        state
     });
     if drawer_open() {
         shell_class.push_str(" is-drawer-open");
@@ -1079,15 +1165,9 @@ pub fn AuthenticatedLayout() -> Element {
         if !access.allows(&route) {
             return;
         }
-        for group in shell_menu(&route, &access) {
-            let open_group = group.open_by_default
-                || (!group.children.is_empty() && is_branch_active(&group, &route));
-            if open_group {
-                let mut list = open_groups.write();
-                if !list.contains(&group.id) {
-                    list.push(group.id);
-                }
-            }
+        if open_groups.peek().last_route.as_ref() != Some(&route) {
+            let menu = shell_menu(&route, &access);
+            open_groups.write().sync(&menu, &route);
         }
     }));
 

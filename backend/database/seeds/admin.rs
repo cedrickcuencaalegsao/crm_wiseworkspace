@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-const ADMIN_EMAIL: &str = "admin_1@wizeworkspace.local";
+const ADMIN_EMAIL: &str = "admin_1@wiseworkspace.local";
 const MIN_PASSWORD_LEN: usize = 8;
 
 pub async fn run() -> Result<(), Box<dyn Error>> {

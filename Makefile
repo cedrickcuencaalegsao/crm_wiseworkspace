@@ -81,6 +81,7 @@ init:
 	chmod 600 "$$cfg"; \
 	echo "config.toml -> $$cfg"
 	@/bin/sh infra/scripts/init-app-key.sh config.toml
+	@/bin/sh infra/scripts/ensure-mail-section.sh config.toml
 	@$(MAKE) --no-print-directory check-config
 	@mkdir -p infra/nginx/maintenance infra/logs
 	@chmod +x infra/deploy.sh
@@ -105,6 +106,7 @@ config-init:
 	    cp config.example.toml config.toml && echo "Created config.toml from config.example.toml"; \
 	fi
 	@$(call require_app_key,config.toml)
+	@/bin/sh infra/scripts/ensure-mail-section.sh config.toml
 	@if grep -q "$$(printf '\r')" config.toml; then \
 	    tr -d '\r' < config.toml > config.toml.tmp && cat config.toml.tmp > config.toml && rm -f config.toml.tmp; \
 	    echo "Fixed config.toml: converted Windows (CRLF) line endings to LF"; \

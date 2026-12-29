@@ -253,6 +253,14 @@ pub fn LeadBoard(
                                     if show_summary {
                                         span { class: "kanban-col-count", "{count}" }
                                     }
+                                    if !show_summary && !loading {
+                                        span {
+                                            class: "kanban-col-count sales-kanban-extra",
+                                            title: "{count} leads in this stage",
+                                            "aria-label": "{count} leads in this stage",
+                                            "{count}"
+                                        }
+                                    }
                                 }
                                 if loading {
                                     span {

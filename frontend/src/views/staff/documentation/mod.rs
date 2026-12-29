@@ -292,17 +292,23 @@ pub fn DocumentationStages() -> Element {
         .map(|s| s.to_string())
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack lead-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Progress" }
                 p { class: "page-sub", "Client stages from intake through completion." }
             }
-            div { class: "kanban",
+            div { class: "kanban lead-kanban",
                 for stage in stages.iter() {
-                    div { key: "{stage}", class: "kanban-col",
-                        strong { "{stage}" }
+                    div { key: "{stage}", class: "kanban-col", "data-stage": "{stage.to_ascii_lowercase()}",
+                        div { class: "kanban-col-head",
+                            div { class: "kanban-col-title",
+                                span { class: "kanban-col-dot", "aria-hidden": "true" }
+                                strong { "{stage}" }
+                                span { class: "kanban-col-count", "{ws.clients.iter().filter(|c| c.stage == *stage).count()}" }
+                            }
+                        }
                         for client in ws.clients.iter().filter(|c| c.stage == *stage).take(8) {
-                            div { key: "{client.id}", class: "kanban-card",
+                            div { key: "{client.id}", class: "kanban-card lead-card",
                                 span { "{client.name}" }
                                 select {
                                     value: "{client.stage}",

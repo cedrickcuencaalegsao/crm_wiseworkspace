@@ -11,7 +11,6 @@ pub(super) fn main_group() -> NavItem {
         "marketing",
         "Marketing",
         icons::MEGAPHONE,
-        false,
         vec![
             leaf(
                 "mkt-events",

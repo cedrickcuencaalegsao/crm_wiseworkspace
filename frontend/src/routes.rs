@@ -55,6 +55,7 @@ use crate::views::staff::shared::{
 #[derive(Routable, PartialEq, Clone, Debug)]
 #[rustfmt::skip]
 pub enum Route {
+    #[layout(BrowserTitleLayout)]
     // Public pages: landing, client sign-in, staff and admin sign-in, plus staff account recovery.
     #[layout(PublicLayout)]
         #[route("/")]
@@ -326,4 +327,60 @@ pub enum Route {
     #[layout(ErrorLayout)]
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },
+}
+
+/// Sets the browser tab title inside the router, on the first load and on navigation.
+#[component]
+fn BrowserTitleLayout() -> Element {
+    let route = use_route::<Route>();
+    let title = route.browser_title();
+    rsx! {
+        document::Title { "{title}" }
+        Outlet::<Route> {}
+    }
+}
+
+impl Route {
+    fn browser_title(&self) -> String {
+        if matches!(self, Route::NotFound { .. }) {
+            return shared::APP_NAME.to_owned();
+        }
+        let url = self.to_string();
+        let path = url.split(['?', '#']).next().unwrap_or("");
+        let mut segments = path.split('/').filter(|segment| !segment.is_empty());
+        let first = segments.next().unwrap_or("");
+        let second = segments.next().unwrap_or("");
+
+        let label = match first {
+            "portal" => "Client",
+            "dashboard" => match second {
+                "sales" => "Sales",
+                "marketing" => "Marketing",
+                "finance" => "Finance",
+                "documentation" => "Documentation",
+                _ => "Dashboards",
+            },
+            "sales" => "Sales",
+            "marketing" => "Marketing",
+            "finance" => "Finance",
+            "documentation" => "Documentation",
+            "admin" => "Admin",
+            "lead-management" => "Marketing",
+            "auth" => match second {
+                "client" => "Client",
+                "admin" => "Admin",
+                _ => "Sign in",
+            },
+            "notifications" => "Notifications",
+            "tasks" => "Tasks",
+            "calendar" => "Calendar",
+            "chats" => "Chats",
+            "settings" => match second {
+                "security" => "Security",
+                _ => "Settings",
+            },
+            _ => return shared::APP_NAME.to_owned(),
+        };
+        format!("{label} | {}", shared::APP_NAME)
+    }
 }
