@@ -204,7 +204,7 @@ mod tests {
     ) -> StaffAccount {
         StaffAccount::restore(
             StaffId::new(Uuid::from_u128(1)),
-            Email::parse("person@wizeworkspace.local").unwrap(),
+            Email::parse("person@wiseworkspace.local").unwrap(),
             "hash".to_owned(),
             "Elena".to_owned(),
             "Cruz".to_owned(),

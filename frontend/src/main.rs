@@ -17,7 +17,6 @@ use assets::{
 use dioxus::prelude::*;
 use hooks::use_auth::use_auth_provider;
 use routes::Route;
-use shared::APP_NAME;
 use state::use_workspace_provider;
 
 fn main() {
@@ -53,7 +52,6 @@ fn App() -> Element {
     use_workspace_provider();
 
     rsx! {
-        document::Title { "{APP_NAME}" }
         document::Link { rel: "icon", r#type: "image/png", href: FAVICON }
         document::Style { "{fonts}" }
         document::Stylesheet { href: DESIGN_CSS }

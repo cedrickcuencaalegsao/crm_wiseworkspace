@@ -11,7 +11,6 @@ pub(super) fn main_group() -> NavItem {
         "finance",
         "Finance",
         icons::CHART_COLUMN,
-        false,
         vec![
             leaf(
                 "fin-clients",

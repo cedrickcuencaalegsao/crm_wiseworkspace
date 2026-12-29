@@ -11,7 +11,6 @@ pub(super) fn main_group() -> NavItem {
         "documentation",
         "Documentation",
         icons::FILE_TEXT,
-        false,
         vec![
             leaf(
                 "doc-clients",

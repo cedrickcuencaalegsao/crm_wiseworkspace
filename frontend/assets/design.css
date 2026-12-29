@@ -59,8 +59,11 @@
 
 	/* ---- 1.2 Neutrals and tints ---- */
 	--muted: #5b6472;
-	--border: #d0d5dd;
-	--border-soft: #e4e7ec;
+	--separator: rgba(11, 36, 71, 0.14);
+	--border: var(--separator);
+	--border-soft: var(--separator);
+	--control-border: #d0d5dd; /* preserved button, form and status boundaries */
+	--control-border-soft: #e4e7ec;
 	--surface-subtle: #f9fafb;
 	--surface-hover: #f2f4f7;
 	--text-placeholder: #667085;
@@ -190,7 +193,7 @@
 
 	/* Stat cards */
 	--stat-card-bg: #ffffff;
-	--stat-card-border: var(--border-soft);
+	--stat-card-border: var(--separator);
 	--stat-active-bg: var(--navy-deep);
 
 	/* Charts (the --chart-* names are used from Rust inline styles) */
@@ -199,7 +202,7 @@
 	--chart-orange: var(--orange);
 	--chart-teal: var(--teal);
 	--chart-navy: var(--navy-deep);
-	--chart-grid: var(--border-soft);
+	--chart-grid: var(--separator);
 	--chart-axis: #5b6472;
 	/* Text-safe stage colours: same hue family, dark enough for 4.5:1 on the pale washes */
 	--orange-text: #9a3412;
@@ -1098,7 +1101,7 @@ body {
 .auth-content input,
 .auth-content textarea {
 	width: 100%;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-sm);
 	font: inherit;
 	font-size: var(--fs-md);
@@ -1232,7 +1235,7 @@ body {
 	width: 6px;
 	height: 6px;
 	border-radius: var(--radius-circle);
-	background: var(--border);
+	background: var(--control-border);
 	flex-shrink: 0;
 	transition: background var(--dur-fast) var(--ease);
 }
@@ -1293,7 +1296,7 @@ body {
 	width: 38px;
 	height: 38px;
 	padding: 0;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-circle);
 	background: var(--white);
 	color: var(--navy);
@@ -1748,7 +1751,7 @@ body {
 }
 .note-page-mark {
 	padding: var(--space-2) var(--space-3);
-	border-color: var(--border);
+	border-color: var(--control-border);
 	background: var(--white);
 }
 .note-pop-list {
@@ -1808,7 +1811,7 @@ body {
 	height: 34px;
 	background: var(--surface-subtle);
 	color: var(--muted);
-	border: 1px solid var(--border-soft);
+	border: 1px solid var(--control-border-soft);
 }
 .note-pop-item.is-unread .note-pop-icon,
 .note-page-item.is-unread .note-page-icon {
@@ -1989,7 +1992,7 @@ body {
 	min-width: 20px;
 	padding: 0 var(--space-1h);
 	border-radius: var(--radius-pill);
-	background: var(--border-soft);
+	background: var(--control-border-soft);
 	color: var(--text-secondary);
 	font-size: var(--fs-xs);
 	font-weight: var(--fw-semibold);
@@ -2598,7 +2601,7 @@ body {
 	width: 8px;
 	height: 8px;
 	border-radius: var(--radius-pill);
-	background: var(--border);
+	background: var(--control-border);
 	transition:
 		width var(--dur-base) var(--ease),
 		background-color var(--dur-base) var(--ease);
@@ -2756,7 +2759,7 @@ body {
 	top: 0;
 	bottom: 0;
 	width: 0;
-	border-left: 1px dashed var(--chart-axis);
+	border-left: 1px dashed var(--separator);
 	transform: translateX(-0.5px);
 	pointer-events: none;
 }
@@ -3095,7 +3098,7 @@ body {
 }
 .log-filter {
 	padding: 2px 8px;
-	border: 1px solid var(--stat-card-border);
+	border: 1px solid var(--control-border-soft);
 	border-radius: var(--radius-sm);
 	background: transparent;
 	font-family: var(--font);
@@ -3137,7 +3140,7 @@ body {
 	justify-content: center;
 	width: 32px;
 	height: 32px;
-	border: 1px solid var(--avatar-border, var(--border-soft));
+	border: 1px solid var(--avatar-border, var(--control-border-soft));
 	border-radius: var(--radius-circle);
 	background: var(--avatar-bg, var(--surface-hover));
 	color: var(--navy);
@@ -3177,7 +3180,7 @@ body {
 	align-items: center;
 	gap: var(--space-1h);
 	padding: 2px var(--space-2h);
-	border: 1px solid var(--badge-border, var(--border-soft));
+	border: 1px solid var(--badge-border, var(--control-border-soft));
 	border-radius: var(--radius-pill);
 	background: var(--badge-bg, var(--surface-hover));
 	color: var(--badge-fg, var(--text-secondary));
@@ -3472,7 +3475,7 @@ fieldset.portal-form-lock {
 .portal-field textarea,
 .portal-search input {
 	width: 100%;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-sm);
 	padding: var(--space-2) var(--space-3);
 	font: inherit;
@@ -3592,7 +3595,7 @@ fieldset.portal-form-lock {
 }
 .lead-filter-chip {
 	padding: var(--space-1h) var(--space-3);
-	border: 1px solid var(--border-soft);
+	border: 1px solid var(--control-border-soft);
 	border-radius: var(--radius-pill);
 	background: var(--white);
 	color: var(--text-secondary);
@@ -4375,7 +4378,7 @@ fieldset.portal-form-lock {
 }
 .step {
 	padding: var(--space-1h) var(--space-3);
-	border: 1px solid var(--border-soft);
+	border: 1px solid var(--control-border-soft);
 	border-radius: var(--radius-pill);
 	font-size: var(--fs-xs);
 	font-weight: var(--fw-semibold);
@@ -4669,7 +4672,7 @@ button.cal-mcell-num {
 .cal-today {
 	height: 32px;
 	padding: 0 var(--space-3);
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-md);
 	background: var(--white);
 	color: var(--navy);
@@ -4708,7 +4711,7 @@ button.cal-mcell-num {
 	max-width: 220px;
 	margin-left: auto;
 	padding: 0 var(--space-3);
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-pill);
 	background: var(--white);
 	color: var(--muted);
@@ -4802,7 +4805,7 @@ button.cal-mcell-num {
 	max-width: 100%;
 	margin: 0;
 	padding: 1px 2px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-xs);
 	background: var(--white);
 	color: var(--navy);
@@ -6009,7 +6012,7 @@ button.cal-pill:disabled {
 	background: linear-gradient(
 		90deg,
 		var(--surface-hover) 25%,
-		var(--border-soft) 50%,
+		var(--control-border-soft) 50%,
 		var(--surface-hover) 75%
 	);
 	background-size: 200% 100%;
@@ -6425,7 +6428,7 @@ button.cal-pill:disabled {
 	gap: var(--space-1);
 }
 .pin-map-move {
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-sm);
 	background: var(--white);
 	color: var(--navy);
@@ -6488,7 +6491,7 @@ button.cal-pill:disabled {
 	width: calc(100% - 40px);
 	height: 2px;
 	border-radius: var(--radius-pill);
-	background: var(--border);
+	background: var(--control-border);
 }
 .wizard-step.is-done:not(:last-child)::after {
 	background: var(--blue);
@@ -6538,7 +6541,7 @@ button.cal-pill:disabled {
 	align-items: center;
 	justify-content: center;
 	border-radius: var(--radius-circle);
-	border: 2px solid var(--border);
+	border: 2px solid var(--control-border);
 	background: var(--white);
 	color: var(--muted);
 	font-weight: var(--fw-semibold);
@@ -6745,7 +6748,7 @@ button.cal-pill:disabled {
 	gap: var(--space-2h);
 	min-height: 46px;
 	padding: var(--space-3) var(--space-4);
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-md);
 	background: var(--white);
 	color: var(--navy);
@@ -6859,7 +6862,7 @@ button.cal-pill:disabled {
 	align-items: center;
 	justify-content: center;
 	border-radius: var(--radius-circle);
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--white);
 	font-size: var(--fs-2xs);
 	font-weight: var(--fw-semibold);
@@ -7083,7 +7086,7 @@ button.cal-pill:disabled {
 	flex: 0 0 auto;
 	width: 56px;
 	height: 56px;
-	border: 1px solid var(--border-soft);
+	border: 1px solid var(--control-border-soft);
 	border-radius: var(--radius-circle);
 	object-fit: cover;
 	background: var(--surface-subtle);
@@ -7115,7 +7118,7 @@ button.cal-pill:disabled {
 	gap: 6px;
 	align-self: stretch;
 	padding: 8px 14px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-pill);
 	background: #fff;
 	color: var(--blue);
@@ -7348,8 +7351,8 @@ button.cal-pill:disabled {
 		to right,
 		var(--blue) 0%,
 		var(--blue) var(--lead-rating-fill, 0%),
-		var(--border) var(--lead-rating-fill, 0%),
-		var(--border) 100%
+		var(--control-border) var(--lead-rating-fill, 0%),
+		var(--control-border) 100%
 	);
 	cursor: pointer;
 }
@@ -7397,8 +7400,8 @@ button.cal-pill:disabled {
 		to right,
 		#2e90fa 0%,
 		#2e90fa var(--lead-rating-fill, 0%),
-		var(--border) var(--lead-rating-fill, 0%),
-		var(--border) 100%
+		var(--control-border) var(--lead-rating-fill, 0%),
+		var(--control-border) 100%
 	);
 }
 .lw-rating-slider-warm {
@@ -7406,8 +7409,8 @@ button.cal-pill:disabled {
 		to right,
 		#f79009 0%,
 		#f79009 var(--lead-rating-fill, 0%),
-		var(--border) var(--lead-rating-fill, 0%),
-		var(--border) 100%
+		var(--control-border) var(--lead-rating-fill, 0%),
+		var(--control-border) 100%
 	);
 }
 .lw-rating-slider-hot {
@@ -7415,8 +7418,8 @@ button.cal-pill:disabled {
 		to right,
 		#f04438 0%,
 		#f04438 var(--lead-rating-fill, 0%),
-		var(--border) var(--lead-rating-fill, 0%),
-		var(--border) 100%
+		var(--control-border) var(--lead-rating-fill, 0%),
+		var(--control-border) 100%
 	);
 }
 .lw-rating-slider-cold::-webkit-slider-thumb {
@@ -7449,7 +7452,7 @@ button.cal-pill:disabled {
 	gap: 4px;
 	height: 40px;
 	padding: 0 10px 0 4px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-md);
 	background: #fff;
 	color: var(--muted);
@@ -7486,7 +7489,7 @@ button.cal-pill:disabled {
 	display: inline-flex;
 	gap: 2px;
 	padding: 3px;
-	border: 1px solid var(--border-soft);
+	border: 1px solid var(--control-border-soft);
 	border-radius: var(--radius-pill);
 	background: var(--surface-subtle, #f8fafc);
 }
@@ -8096,6 +8099,7 @@ button.cal-pill:disabled {
 		--text-placeholder: #4b5563;
 		--border-control: #4b5563;
 		--sidebar-text-soon: rgba(195, 203, 230, 0.9);
+		--separator: #344965;
 	}
 	.btn:focus-visible,
 	.round-btn:focus-visible,
@@ -8136,7 +8140,7 @@ button.cal-pill:disabled {
 	border-radius: 999px;
 	font-size: 12px;
 	font-weight: 600;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface-2, #f9fafb);
 	color: var(--ink-2, #344054);
 }
@@ -8224,7 +8228,7 @@ button.cal-pill:disabled {
 	margin-top: 12px;
 	padding: 8px 14px;
 	border-radius: 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
 	font-size: 14px;
@@ -8306,7 +8310,7 @@ button.cal-pill:disabled {
 	padding: 6px 12px;
 	border-radius: 999px;
 	font-size: 13px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface-2, #f9fafb);
 	color: var(--muted, #667085);
 }
@@ -8453,7 +8457,7 @@ button.cal-pill:disabled {
 	align-items: center;
 	padding: 5px 10px;
 	border-radius: 7px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
 	font-size: 12px;
@@ -8488,7 +8492,7 @@ button.cal-pill:disabled {
 	width: 100%;
 	padding: 9px 11px;
 	border-radius: 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
 	font-size: 14px;
@@ -8502,7 +8506,7 @@ button.cal-pill:disabled {
 	gap: 10px;
 	padding: 14px 16px;
 	border-radius: 10px;
-	border: 1.5px dashed var(--accent, #264dcd);
+	border: 1px dashed var(--separator);
 	background: #f5f7ff;
 	color: var(--accent, #264dcd);
 	font-size: 13px;
@@ -8579,7 +8583,7 @@ button.cal-pill:disabled {
 	width: 100%;
 	padding: 10px 12px;
 	border-radius: 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
 	font-size: 14px;
@@ -8707,7 +8711,7 @@ button.cal-pill:disabled {
 	flex: 1;
 	padding: 10px 12px;
 	border-radius: 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
 	font-size: 14px;
@@ -8739,7 +8743,7 @@ button.cal-pill:disabled {
 .portal-tab {
 	padding: 7px 12px;
 	border-radius: 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	background: var(--surface-2, #f9fafb);
 	color: var(--ink-2, #344054);
 	font-size: 13px;
@@ -8805,7 +8809,7 @@ button.cal-pill:disabled {
 
 .staff-proposal-comments li {
 	padding: 8px 10px;
-	border: 1px solid #e4e7ec;
+	border: 1px solid var(--separator);
 	border-radius: 8px;
 }
 
@@ -8850,8 +8854,8 @@ button.cal-pill:disabled {
 	--portal-teal: #0b6e78;
 	--portal-label: #000000;
 	--portal-label-2: rgba(60, 60, 67, 0.73);
-	--portal-separator: rgba(60, 60, 67, 0.29);
-	--portal-hairline: rgba(60, 60, 67, 0.16);
+	--portal-separator: var(--separator);
+	--portal-hairline: var(--separator);
 	--portal-bg: #ffffff;
 	--portal-bg-grouped: #f4f6fc;
 	--portal-bg-cell: #ffffff;
@@ -8861,7 +8865,7 @@ button.cal-pill:disabled {
 	--portal-bg-elevated: #f7f8fd;
 	--portal-sidebar-bg: #ffffff;
 	--portal-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.07);
-	--portal-card-border: #e1e6f5;
+	--portal-card-border: var(--separator);
 	--portal-radius-s: 10px;
 	--portal-radius-m: 14px;
 	--portal-radius-l: 22px;
@@ -10901,7 +10905,7 @@ button.cal-pill:disabled {
 	padding: 16px;
 	border-radius: 14px;
 	background: #f7f8fd;
-	border: 1px solid #e1e6f5;
+	border: 1px solid var(--separator);
 }
 .portal-shell .portal-pay-detail-head {
 	display: flex;
@@ -11006,7 +11010,8 @@ button.cal-pill:disabled {
 	--mkt-accent-tint-2: var(--blue-100);
 	--mkt-label: #0f172a;
 	--mkt-label-2: rgba(60, 60, 67, 0.78);
-	--mkt-separator: rgba(60, 60, 67, 0.22);
+	--mkt-separator: var(--separator);
+	--mkt-control-separator: rgba(60, 60, 67, 0.22);
 	--mkt-hairline: rgba(60, 60, 67, 0.12);
 	--mkt-bg-grouped: #f4f6fc;
 	--mkt-bg-cell: #ffffff;
@@ -11015,7 +11020,8 @@ button.cal-pill:disabled {
 	--mkt-glass-bg: rgba(255, 255, 255, 0.78);
 	--mkt-fill: rgba(38, 77, 205, 0.08);
 	--mkt-fill-hover: rgba(38, 77, 205, 0.13);
-	--mkt-card-border: #e1e6f5;
+	--mkt-card-border: var(--separator);
+	--mkt-control-border: #e1e6f5;
 	--mkt-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
 	--mkt-radius-s: 10px;
 	--mkt-radius-m: 14px;
@@ -11042,7 +11048,8 @@ button.cal-pill:disabled {
 	--mkt-accent-tint-2: var(--blue-100);
 	--mkt-label: #0f172a;
 	--mkt-label-2: rgba(60, 60, 67, 0.78);
-	--mkt-separator: rgba(60, 60, 67, 0.22);
+	--mkt-separator: var(--separator);
+	--mkt-control-separator: rgba(60, 60, 67, 0.22);
 	--mkt-hairline: rgba(60, 60, 67, 0.12);
 	--mkt-bg-grouped: #f4f6fc;
 	--mkt-bg-cell: #ffffff;
@@ -11050,7 +11057,8 @@ button.cal-pill:disabled {
 	--mkt-glass-bg: rgba(255, 255, 255, 0.78);
 	--mkt-fill: rgba(38, 77, 205, 0.08);
 	--mkt-fill-hover: rgba(38, 77, 205, 0.13);
-	--mkt-card-border: #e1e6f5;
+	--mkt-card-border: var(--separator);
+	--mkt-control-border: #e1e6f5;
 	--mkt-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
 	--mkt-radius-s: 10px;
 	--mkt-radius-m: 14px;
@@ -11221,7 +11229,7 @@ button.cal-pill:disabled {
 
 .shell--marketing .shell-search input {
 	height: 38px;
-	border: 1px solid var(--mkt-separator);
+	border: 1px solid var(--mkt-control-separator);
 	border-radius: var(--mkt-radius-s);
 	background: var(--mkt-bg-cell);
 	color: var(--mkt-label);
@@ -11255,7 +11263,7 @@ button.cal-pill:disabled {
 
 .shell--marketing .shell-pill {
 	height: 36px;
-	border: 1px solid var(--mkt-card-border);
+	border: 1px solid var(--mkt-control-border);
 	border-radius: var(--mkt-radius-s);
 	background: var(--mkt-bg-cell);
 	color: var(--mkt-label);
@@ -11269,7 +11277,7 @@ button.cal-pill:disabled {
 .shell--marketing .shell-topbar .round-btn {
 	width: 36px;
 	height: 36px;
-	border: 1px solid var(--mkt-card-border);
+	border: 1px solid var(--mkt-control-border);
 	background: var(--mkt-bg-cell);
 	color: var(--mkt-label);
 	transition:
@@ -11720,7 +11728,7 @@ button.cal-pill:disabled {
 .mkt-page .portal-search input {
 	min-height: 40px;
 	padding: 8px 12px;
-	border: 1px solid var(--mkt-separator);
+	border: 1px solid var(--mkt-control-separator);
 	border-radius: var(--mkt-radius-s);
 	background: var(--mkt-bg-cell);
 	color: var(--mkt-label);
@@ -11894,7 +11902,9 @@ button.cal-pill:disabled {
 	.mkt-page {
 		--mkt-label-2: #334155;
 		--mkt-separator: rgba(15, 23, 42, 0.55);
+		--mkt-control-separator: rgba(15, 23, 42, 0.55);
 		--mkt-card-border: #64748b;
+		--mkt-control-border: #64748b;
 	}
 	.shell--marketing .card,
 	.mkt-page .card,
@@ -12002,7 +12012,7 @@ button.cal-pill:disabled {
 	height: clamp(380px, calc(100vh - 340px), 540px);
 	min-height: 380px;
 	margin-bottom: 16px;
-	border: 1px solid #cbd5f0;
+	border: 1px solid var(--separator);
 	border-radius: var(--mkt-radius-l);
 	overflow: hidden;
 	background: var(--mkt-bg-cell);
@@ -12151,7 +12161,7 @@ button.cal-pill:disabled {
 .shell--marketing .lw .portal-field textarea {
 	min-height: 0;
 	padding: 9px 11px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: 8px;
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
@@ -12163,7 +12173,7 @@ button.cal-pill:disabled {
 .shell--marketing .lw .portal-field textarea:focus-visible {
 	outline: var(--ring-sm);
 	outline-offset: var(--ring-offset);
-	border-color: var(--border);
+	border-color: var(--control-border);
 	box-shadow: none;
 }
 
@@ -12195,7 +12205,7 @@ button.cal-pill:disabled {
 .lead-mgmt-per-page select {
 	min-height: 32px;
 	padding: 2px 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-sm);
 	background: var(--white);
 	color: var(--navy);
@@ -12210,7 +12220,7 @@ button.cal-pill:disabled {
 	min-width: 32px;
 	height: 32px;
 	padding: 0 8px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: var(--radius-sm);
 	background: var(--white);
 	color: var(--navy);
@@ -12267,7 +12277,7 @@ button.cal-pill:disabled {
 	--sp-accent: var(--blue);
 	--sp-label: #0f172a;
 	--sp-label-2: var(--muted);
-	--sp-border: #e1e6f5;
+	--sp-border: var(--separator);
 	--sp-hairline: rgba(60, 60, 67, 0.12);
 	--sp-grouped: #f4f6fc;
 	--sp-tint: var(--blue-50);
@@ -12868,7 +12878,8 @@ button.cal-pill:disabled {
 	--sales-accent-tint-2: var(--blue-100);
 	--sales-label: #0f172a;
 	--sales-label-2: rgba(60, 60, 67, 0.78);
-	--sales-separator: rgba(60, 60, 67, 0.22);
+	--sales-separator: var(--separator);
+	--sales-control-separator: rgba(60, 60, 67, 0.22);
 	--sales-hairline: rgba(60, 60, 67, 0.12);
 	--sales-bg-grouped: #f4f6fc;
 	--sales-bg-cell: #ffffff;
@@ -12877,7 +12888,8 @@ button.cal-pill:disabled {
 	--sales-glass-bg: rgba(255, 255, 255, 0.78);
 	--sales-fill: rgba(38, 77, 205, 0.08);
 	--sales-fill-hover: rgba(38, 77, 205, 0.13);
-	--sales-card-border: #e1e6f5;
+	--sales-card-border: var(--separator);
+	--sales-control-border: #e1e6f5;
 	--sales-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
 	--sales-radius-s: 10px;
 	--sales-radius-m: 14px;
@@ -12904,7 +12916,8 @@ button.cal-pill:disabled {
 	--sales-accent-tint-2: var(--blue-100);
 	--sales-label: #0f172a;
 	--sales-label-2: rgba(60, 60, 67, 0.78);
-	--sales-separator: rgba(60, 60, 67, 0.22);
+	--sales-separator: var(--separator);
+	--sales-control-separator: rgba(60, 60, 67, 0.22);
 	--sales-hairline: rgba(60, 60, 67, 0.12);
 	--sales-bg-grouped: #f4f6fc;
 	--sales-bg-cell: #ffffff;
@@ -12912,7 +12925,8 @@ button.cal-pill:disabled {
 	--sales-glass-bg: rgba(255, 255, 255, 0.78);
 	--sales-fill: rgba(38, 77, 205, 0.08);
 	--sales-fill-hover: rgba(38, 77, 205, 0.13);
-	--sales-card-border: #e1e6f5;
+	--sales-card-border: var(--separator);
+	--sales-control-border: #e1e6f5;
 	--sales-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
 	--sales-radius-s: 10px;
 	--sales-radius-m: 14px;
@@ -13083,7 +13097,7 @@ button.cal-pill:disabled {
 
 .shell--sales .shell-search input {
 	height: 38px;
-	border: 1px solid var(--sales-separator);
+	border: 1px solid var(--sales-control-separator);
 	border-radius: var(--sales-radius-s);
 	background: var(--sales-bg-cell);
 	color: var(--sales-label);
@@ -13117,7 +13131,7 @@ button.cal-pill:disabled {
 
 .shell--sales .shell-pill {
 	height: 36px;
-	border: 1px solid var(--sales-card-border);
+	border: 1px solid var(--sales-control-border);
 	border-radius: var(--sales-radius-s);
 	background: var(--sales-bg-cell);
 	color: var(--sales-label);
@@ -13131,7 +13145,7 @@ button.cal-pill:disabled {
 .shell--sales .shell-topbar .round-btn {
 	width: 36px;
 	height: 36px;
-	border: 1px solid var(--sales-card-border);
+	border: 1px solid var(--sales-control-border);
 	background: var(--sales-bg-cell);
 	color: var(--sales-label);
 	transition:
@@ -13252,7 +13266,7 @@ button.cal-pill:disabled {
 .sales-page .portal-search input {
 	min-height: 40px;
 	padding: 8px 12px;
-	border: 1px solid var(--sales-separator);
+	border: 1px solid var(--sales-control-separator);
 	border-radius: var(--sales-radius-s);
 	background: var(--sales-bg-cell);
 	color: var(--sales-label);
@@ -13387,7 +13401,9 @@ button.cal-pill:disabled {
 	.sales-page {
 		--sales-label-2: #334155;
 		--sales-separator: rgba(15, 23, 42, 0.55);
+		--sales-control-separator: rgba(15, 23, 42, 0.55);
 		--sales-card-border: #64748b;
+		--sales-control-border: #64748b;
 	}
 	.shell--sales .card,
 	.sales-page .card{
@@ -13480,7 +13496,7 @@ button.cal-pill:disabled {
 .sales-page:not(.sp-page) > .lead-board-bar {
 	margin: 0;
 	padding: 20px 24px;
-	border: 1px solid var(--sales-card-border, #e1e6f5);
+	border: 1px solid var(--sales-card-border, var(--separator));
 	border-radius: 22px;
 	background: #ffffff;
 	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
@@ -13501,7 +13517,7 @@ button.cal-pill:disabled {
 .sales-page .portal-table {
 	gap: 12px;
 	padding: 16px 20px 20px;
-	border: 1px solid #e1e6f5;
+	border: 1px solid var(--separator);
 	border-radius: 14px;
 	background: #ffffff;
 }
@@ -13570,7 +13586,7 @@ button.cal-pill:disabled {
 /* Kanban columns read as grouped lanes on the grouped background. */
 .shell--sales .shell-content .kanban-col,
 .sales-page .kanban-col {
-	border: 1px solid #e1e6f5;
+	border: 1px solid var(--separator);
 	border-radius: 14px;
 	background: #f7f8fd;
 }
@@ -13585,7 +13601,7 @@ button.cal-pill:disabled {
 
 .shell--sales .shell-content .kanban-card,
 .sales-page .kanban-card {
-	border: 1px solid #e1e6f5;
+	border: 1px solid var(--separator);
 	border-radius: 10px;
 	background: #ffffff;
 	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04);
@@ -13611,7 +13627,7 @@ button.cal-pill:disabled {
    Event colors are unchanged. */
 .shell--sales .shell-content .cal,
 .sales-page .cal {
-	border: 1px solid #e1e6f5;
+	border: 1px solid var(--separator);
 	border-radius: 22px;
 	overflow: hidden;
 	background: #ffffff;
@@ -13708,7 +13724,7 @@ button.cal-pill:disabled {
 .sales-page.lw .portal-field textarea {
 	min-height: 0;
 	padding: 9px 11px;
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: 8px;
 	background: var(--surface, #ffffff);
 	color: var(--ink, #101828);
@@ -13723,7 +13739,7 @@ button.cal-pill:disabled {
 .sales-page.lw .portal-field textarea:focus-visible {
 	outline: var(--ring-sm);
 	outline-offset: var(--ring-offset);
-	border-color: var(--border);
+	border-color: var(--control-border);
 	box-shadow: none;
 }
 
@@ -13753,7 +13769,7 @@ button.cal-pill:disabled {
 	color: var(--navy);
 }
 .shell--sales .sp-page .sp-card {
-	border: 1px solid #e1e6f5;
+	border: 1px solid var(--separator);
 	border-radius: 14px;
 	background: #ffffff;
 	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04), 0 6px 20px rgba(38, 77, 205, 0.06);
@@ -13781,7 +13797,7 @@ button.cal-pill:disabled {
 .shell--sales .sp-page .portal-search input {
 	min-height: 38px;
 	padding: var(--space-2) var(--space-3);
-	border: 1px solid var(--border);
+	border: 1px solid var(--control-border);
 	border-radius: 10px;
 	font-size: 0.9375rem;
 }
@@ -13860,10 +13876,12 @@ button.cal-pill:disabled {
 	--sales-card-gap: var(--space-5);
 	--sales-card-padding: var(--space-5);
 	--sales-bg-grouped: #e8ecf5;
-	--sales-card-border: var(--border-control);
+	--sales-card-border: var(--separator);
+	--sales-control-border: var(--border-control);
 	--sales-label-2: #3f4754;
-	--sales-separator: rgba(51, 65, 85, 0.36);
-	--sales-hairline: rgba(51, 65, 85, 0.26);
+	--sales-separator: var(--separator);
+	--sales-control-separator: rgba(51, 65, 85, 0.36);
+	--sales-hairline: var(--separator);
 	--sales-shadow: 0 1px 3px rgba(15, 27, 61, 0.12), 0 4px 12px rgba(15, 27, 61, 0.08);
 	--muted: #3f4754;
 	--chart-axis: #3f4754;
@@ -13970,7 +13988,7 @@ button.cal-pill:disabled {
 .sales-page .stat-card {
 	padding: var(--sales-card-padding);
 	background: var(--sales-bg-cell, #ffffff);
-	border-color: var(--sales-card-border, #7b8698);
+	border-color: var(--sales-card-border, var(--separator));
 	border-radius: var(--sales-radius-m, 14px);
 	box-shadow: var(--sales-shadow, 0 1px 3px rgba(15, 27, 61, 0.12));
 }
@@ -13982,7 +14000,7 @@ button.cal-pill:disabled {
 .shell--sales .shell-content > :not(.sp-page) > .lead-board-bar,
 .sales-page:not(.sp-page) > .lead-board-bar {
 	padding: var(--sales-card-padding, var(--space-5));
-	border-color: var(--sales-card-border, #7b8698);
+	border-color: var(--sales-card-border, var(--separator));
 	border-radius: var(--sales-radius-m, 14px);
 	background: #ffffff;
 	box-shadow: var(--sales-shadow, none);
@@ -13992,7 +14010,7 @@ button.cal-pill:disabled {
 .sales-page .portal-table {
 	padding: var(--sales-card-padding, var(--space-5));
 	gap: var(--space-4);
-	border-color: var(--sales-card-border, #7b8698);
+	border-color: var(--sales-card-border, var(--separator));
 	box-shadow: var(--sales-shadow, none);
 }
 
@@ -14020,8 +14038,8 @@ button.cal-pill:disabled {
 
 .shell--sales .sp-page {
 	--sp-label-2: #3f4754;
-	--sp-border: var(--border-control);
-	--sp-hairline: rgba(51, 65, 85, 0.26);
+	--sp-border: var(--separator);
+	--sp-hairline: var(--separator);
 	--sp-shadow: 0 1px 3px rgba(15, 27, 61, 0.12), 0 4px 12px rgba(15, 27, 61, 0.08);
 }
 
@@ -14045,20 +14063,20 @@ button.cal-pill:disabled {
 .sales-page .cal,
 .shell--sales .lead-modal,
 .sales-page .lead-modal {
-	border-color: var(--sales-card-border, #7b8698);
+	border-color: var(--sales-card-border, var(--separator));
 	box-shadow: var(--sales-shadow, none);
 }
 
 .shell--sales .shell-content .kanban-col,
 .sales-page .kanban-col {
-	border-color: #a7b2c8;
+	border-color: var(--separator);
 	min-width: 0;
 }
 
 .shell--sales .shell-content .kanban-card,
 .sales-page .kanban-card {
 	padding: var(--space-4);
-	border-color: var(--sales-card-border, #7b8698);
+	border-color: var(--sales-card-border, var(--separator));
 	box-shadow: var(--sales-shadow, none);
 }
 
@@ -14215,7 +14233,9 @@ button.cal-pill:disabled {
 		--text-placeholder: #1e293b;
 		--text-secondary: #1e293b;
 		--sales-separator: rgba(15, 23, 42, 0.55);
+		--sales-control-separator: rgba(15, 23, 42, 0.55);
 		--sales-card-border: #475569;
+		--sales-control-border: #475569;
 	}
 
 	.shell--sales .sp-page {
@@ -14227,4 +14247,4054 @@ button.cal-pill:disabled {
 .page--sales.sales-page > .chart-grid,
 .page--sales.sales-page > .detail-grid {
 	margin-top: var(--sales-card-gap);
+}
+
+/* =====================================================================
+   6  SALES LEADS: vibrant /sales/leads board only
+   Marketing and Lead management reuse the board without .sales-page.
+   ===================================================================== */
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+	--lb-color: #264dcd;
+	--lb-color-2: #1d3dbd;
+	--lb-on: #ffffff;
+	--lb-lane: #dbe5ff;
+	--lb-border: var(--separator);
+	--lb-ink: #1d3dbd;
+	border-color: var(--lb-border);
+	background: linear-gradient(180deg, var(--lb-lane) 0%, color-mix(in srgb, var(--lb-lane) 65%, var(--white)) 100%);
+	box-shadow: var(--sales-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage="new"] {
+	--lb-color: #264dcd;
+	--lb-color-2: #1d3dbd;
+	--lb-on: #ffffff;
+	--lb-lane: #dbe5ff;
+	--lb-border: var(--separator);
+	--lb-ink: #1d3dbd;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage="contacted"] {
+	--lb-color: #7c3aed;
+	--lb-color-2: #6d28d9;
+	--lb-on: #ffffff;
+	--lb-lane: #ebddff;
+	--lb-border: var(--separator);
+	--lb-ink: #5b21b6;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage="under internal review"],
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage="qualified"] {
+	--lb-color: #fbbf24;
+	--lb-color-2: #f59e0b;
+	--lb-on: #431407;
+	--lb-lane: #ffedb8;
+	--lb-border: var(--separator);
+	--lb-ink: #8a3b06;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage="converted"] {
+	--lb-color: #047857;
+	--lb-color-2: #065f46;
+	--lb-on: #ffffff;
+	--lb-lane: #ccf5e2;
+	--lb-border: var(--separator);
+	--lb-ink: #065f46;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage="lost"] {
+	--lb-color: #be123c;
+	--lb-color-2: #9f1239;
+	--lb-on: #ffffff;
+	--lb-lane: #ffdce4;
+	--lb-border: var(--separator);
+	--lb-ink: #9f1239;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	padding: var(--space-3);
+	border-radius: var(--radius-lg);
+	background: linear-gradient(120deg, var(--lb-color), var(--lb-color-2));
+	color: var(--lb-on);
+	box-shadow: 0 3px 8px color-mix(in srgb, var(--lb-color) 25%, transparent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title {
+	flex-wrap: wrap;
+	color: var(--lb-on);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title strong {
+	color: var(--lb-on);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+	background: var(--lb-on);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--lb-on) 22%, transparent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+	padding: 2px var(--space-2);
+	border-radius: var(--radius-pill);
+	background: var(--white);
+	color: var(--lb-ink);
+	font-weight: var(--fw-bold);
+	white-space: nowrap;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta {
+	margin-left: auto;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary {
+	border: 1px solid var(--lb-border);
+	background: var(--white);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-kicker,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-row {
+	color: var(--lb-ink);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-value,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-row strong {
+	color: var(--lb-ink);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-add {
+	color: var(--lb-ink);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+	border-color: var(--lb-border);
+	background: linear-gradient(135deg, color-mix(in srgb, var(--lb-lane) 48%, var(--white)) 0%, var(--white) 48%);
+	box-shadow: inset 4px 0 0 var(--lb-color), var(--sales-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover {
+	border-color: var(--lb-ink);
+	box-shadow: inset 4px 0 0 var(--lb-color), 0 8px 18px color-mix(in srgb, var(--lb-color) 24%, transparent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-name {
+	color: #0f172a;
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-date,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-interest {
+	color: #334155;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-status-row {
+	border-top-color: var(--lb-lane);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar {
+	background: linear-gradient(135deg, var(--lb-color), var(--lb-color-2));
+	color: var(--lb-on);
+	font-size: var(--fs-xs);
+	font-weight: var(--fw-bold);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--lb-color) 18%, var(--white));
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profile.avatar.avatar-purple {
+	--avatar-bg: #6d28d9;
+	--avatar-border: var(--white);
+	background: var(--avatar-bg);
+	border-color: var(--avatar-border);
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profile.avatar.avatar-blue {
+	--avatar-bg: #0f766e;
+	--avatar-border: var(--white);
+	background: var(--avatar-bg);
+	border-color: var(--avatar-border);
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+	padding: 2px var(--space-2);
+	border: 1px solid transparent;
+	font-weight: var(--fw-bold);
+	white-space: nowrap;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: var(--radius-circle);
+	background: currentColor;
+	flex: 0 0 auto;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-hot {
+	background: #be123c;
+	color: #ffffff;
+	border: 1px solid #be123c;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-warm {
+	background: #ffcf40;
+	color: #592900;
+	border: 1px solid #d99a00;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-cold {
+	background: #0369a1;
+	color: #ffffff;
+	border: 1px solid #0369a1;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-none {
+	background: #e2e8f0;
+	color: #1e293b;
+	border: 1px dashed #64748b;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw {
+	background: #fce7f3;
+	color: #9d174d;
+	border-color: #ec4899;
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn:hover:not(:disabled):not(.is-danger) {
+	border-color: var(--lb-ink);
+	background: var(--lb-lane);
+	color: var(--lb-ink);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active {
+	opacity: 1;
+	border-color: var(--lb-color);
+	background: var(--lb-color);
+	color: var(--lb-on);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over:hover {
+	border-color: var(--lb-ink);
+	background: var(--lb-lane);
+	outline: 3px dashed var(--lb-ink);
+	outline-offset: -3px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:focus-visible {
+	outline: 3px solid #0f172a;
+	outline-offset: 3px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.stat-accent-blue {
+	--lb-color: #264dcd;
+	--lb-color-2: #1d3dbd;
+	--lb-lane: #dbe5ff;
+	--lb-border: var(--separator);
+	--lb-ink: #1d3dbd;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.stat-accent-purple {
+	--lb-color: #7c3aed;
+	--lb-color-2: #6d28d9;
+	--lb-lane: #ebddff;
+	--lb-border: var(--separator);
+	--lb-ink: #5b21b6;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.stat-accent-orange {
+	--lb-color: #c2410c;
+	--lb-color-2: #9a3412;
+	--lb-lane: #ffe6c7;
+	--lb-border: var(--separator);
+	--lb-ink: #9a3412;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.stat-accent-teal {
+	--lb-color: #047857;
+	--lb-color-2: #065f46;
+	--lb-lane: #ccf5e2;
+	--lb-border: var(--separator);
+	--lb-ink: #065f46;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+	border-color: var(--lb-border, var(--sales-card-border));
+	background: linear-gradient(135deg, var(--lb-lane, var(--white)) 0%, color-mix(in srgb, var(--lb-lane, var(--white)) 35%, var(--white)) 100%);
+	box-shadow: inset 0 5px 0 var(--lb-color, var(--blue)), var(--sales-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active {
+	border-color: var(--lb-color, var(--blue));
+	box-shadow: inset 0 5px 0 var(--lb-color, var(--blue)), 0 8px 20px color-mix(in srgb, var(--lb-color, var(--blue)) 22%, transparent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active {
+	outline: 2px solid var(--lb-ink, var(--blue));
+	outline-offset: 2px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-icon {
+	background: linear-gradient(135deg, var(--lb-color, var(--blue)), var(--lb-color-2, var(--blue)));
+	color: var(--white);
+	box-shadow: 0 4px 10px color-mix(in srgb, var(--lb-color, var(--blue)) 28%, transparent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-title {
+	color: #1e293b;
+	font-weight: var(--fw-semibold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-value {
+	color: var(--lb-ink, #0f172a);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-menu {
+	color: #1e293b;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible {
+	outline: 3px solid #0f172a;
+	outline-offset: 3px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-drop-target {
+	outline: 3px dashed var(--lb-ink, var(--blue));
+	outline-offset: 3px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-dragging {
+	box-shadow: var(--shadow-lg);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+	border-color: var(--separator);
+	background: linear-gradient(110deg, #dbe5ff 0%, #ede4ff 48%, #d8f8ec 100%);
+	box-shadow: inset 5px 0 0 var(--blue), var(--sales-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-title {
+	color: #1d3dbd;
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-sub {
+	color: #1e293b;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters {
+	background: var(--white);
+	box-shadow: 0 1px 3px rgba(15, 27, 61, 0.12);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filter.is-active {
+	background: var(--blue);
+	color: var(--white);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .lead-filter-chip {
+	background: #ffffff;
+	border-color: #8fa7f3;
+	color: #1d3dbd;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .lead-filter-chip:nth-child(2) {
+	background: #ffedd5; border-color: #efa05e; color: #9a3412;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .lead-filter-chip:nth-child(3) {
+	background: #fce7f3; border-color: #ec83b5; color: #9d174d;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .lead-filter-chip:nth-child(4) {
+	background: #e8ddff; border-color: #b18cf4; color: #5b21b6;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .lead-filter-chip:hover:not(.is-active) {
+	border-color: currentColor;
+	box-shadow: 0 2px 6px rgba(15, 27, 61, 0.12);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .lead-filter-chip.is-active {
+	background: var(--blue);
+	border-color: var(--blue);
+	color: var(--white);
+	box-shadow: 0 3px 8px rgba(38, 77, 205, 0.25);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:nth-of-type(6n+1) .avatar {
+	background: #264dcd;
+	border-color: #264dcd;
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:nth-of-type(6n+2) .avatar {
+	background: #6d28d9;
+	border-color: #6d28d9;
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:nth-of-type(6n+3) .avatar {
+	background: #9a3412;
+	border-color: #9a3412;
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:nth-of-type(6n+4) .avatar {
+	background: #047857;
+	border-color: #047857;
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:nth-of-type(6n+5) .avatar {
+	background: #be123c;
+	border-color: #be123c;
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:nth-of-type(6n+6) .avatar {
+	background: #0369a1;
+	border-color: #0369a1;
+	color: var(--white);
+	font-weight: var(--fw-bold);
+}
+
+/* =====================================================================
+   7  SALES LEADS: kanban following the CRM preset in design_skill.md
+   Scoped to the /sales/leads Board view. Light theme only.
+   Stage colors from section 6 remain as labeled stage accents.
+   ===================================================================== */
+
+.lead-page.lead-page:has(> .lead-kanban) {
+	--kb-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--kb-navy: #0b2447;
+	--kb-accent: #1a8fd8;
+	--kb-accent-fill: #0b2447;
+	--kb-accent-text: #0b5cad;
+	--kb-accent-soft: rgba(26, 143, 216, 0.12);
+	--kb-accent-2: #1f6fc2;
+	--kb-red: #c8362d;
+	--kb-green: #1a7f4b;
+	--kb-amber: #a65f00;
+	--kb-label: #0b1b33;
+	--kb-label-2: #4a5a73;
+	--kb-separator: rgba(11, 36, 71, 0.14);
+	--kb-bg: #f4f8fc;
+	--kb-bg-grouped: #e9f0f8;
+	--kb-bg-cell: #fbfdff;
+	--kb-fill: rgba(11, 36, 71, 0.06);
+	--kb-on-accent: #ffffff;
+	--kb-shadow: 0 1px 2px rgba(11, 36, 71, 0.08), 0 4px 12px rgba(11, 36, 71, 0.06);
+	--kb-radius-s: 10px;
+	--kb-radius-m: 14px;
+	--kb-radius-l: 22px;
+	--kb-transition: 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+	--kb-gap: 20px;
+	display: flex;
+	gap: var(--kb-gap);
+	min-width: 0;
+	padding: 0;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	background: var(--kb-bg);
+	color: var(--kb-label);
+	font-family: var(--kb-font);
+	box-sizing: border-box;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px 24px;
+	padding: 20px 24px;
+	border: 1px solid var(--kb-navy);
+	border-bottom: 3px solid var(--kb-accent);
+	border-radius: var(--kb-radius-l);
+	background: linear-gradient(90deg, var(--kb-navy) 0%, #12365f 55%, var(--kb-accent-2) 100%);
+	color: var(--kb-on-accent);
+	box-shadow: var(--kb-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header {
+	flex: 1 1 16rem;
+	min-width: 0;
+	margin: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header h1.page-title {
+	margin: 0;
+	color: var(--kb-on-accent);
+	font-family: var(--kb-font);
+	font-size: 1.75rem;
+	line-height: 2.125rem;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header p.page-sub {
+	margin: 4px 0 0;
+	color: var(--kb-bg-cell);
+	font-size: 0.9375rem;
+	line-height: 1.375rem;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters {
+	align-self: center;
+	gap: 4px;
+	padding: 4px;
+	border: 0;
+	border-radius: var(--kb-radius-m);
+	background: var(--kb-bg-cell);
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 72px;
+	min-height: 36px;
+	padding: 4px 16px;
+	border: 1px solid transparent;
+	border-radius: var(--kb-radius-s);
+	background: transparent;
+	color: var(--kb-label-2);
+	font-family: var(--kb-font);
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+	box-shadow: none;
+	transition: background-color var(--kb-transition), color var(--kb-transition);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter:hover:not(.is-active) {
+	background: var(--kb-fill);
+	color: var(--kb-label);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active:hover {
+	background: var(--kb-accent-soft);
+	border-color: var(--kb-accent);
+	color: var(--kb-accent-text);
+	box-shadow: inset 0 -2px 0 var(--kb-accent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	gap: var(--kb-gap);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+	box-sizing: border-box;
+	min-height: 0;
+	padding: 20px;
+	gap: 12px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-m);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	box-shadow: var(--kb-shadow);
+	transform: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+	border-color: var(--kb-accent);
+	background: var(--kb-bg);
+	box-shadow: var(--kb-shadow);
+	transform: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:hover {
+	background: var(--kb-accent-soft);
+	border-color: var(--kb-accent);
+	outline: none;
+	box-shadow: inset 3px 0 0 var(--kb-accent);
+	transform: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-icon,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active .stat-icon {
+	width: 36px;
+	height: 36px;
+	border-radius: var(--kb-radius-s);
+	background: var(--kb-accent-soft);
+	color: var(--kb-accent-text);
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-title,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active .stat-title,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-menu,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active .stat-menu {
+	color: var(--kb-label-2);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-title {
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 500;
+	white-space: normal;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-value {
+	color: var(--kb-navy);
+	font-size: 1.75rem;
+	line-height: 2.125rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	padding: 0 4px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 0 4px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools:empty {
+	display: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	box-sizing: border-box;
+	min-width: 44px;
+	min-height: 36px;
+	padding: 4px 16px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--radius-pill);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	font-family: var(--kb-font);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	box-shadow: none;
+	transition: background-color var(--kb-transition), border-color var(--kb-transition), color var(--kb-transition);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:hover:not(.is-active) {
+	background: var(--kb-bg-grouped);
+	border-color: var(--kb-label-2);
+	color: var(--kb-label);
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active:hover {
+	background: var(--kb-accent-soft);
+	border-color: var(--kb-accent-text);
+	color: var(--kb-accent-text);
+	font-weight: 700;
+	box-shadow: inset 0 -2px 0 var(--kb-accent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active::before {
+	content: "";
+	display: inline-block;
+	flex: 0 0 auto;
+	width: 4px;
+	height: 8px;
+	margin: -2px 4px 0 1px;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 0;
+	margin: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools::before {
+	content: "Case officers";
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-more {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	min-width: 36px;
+	min-height: 36px;
+	height: auto;
+	margin: 0;
+	padding: 2px;
+	border: 1px solid transparent;
+	border-radius: var(--radius-pill);
+	background: transparent;
+	color: var(--kb-label);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:hover,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-more:hover {
+	background: var(--kb-fill);
+	border-color: var(--kb-separator);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack .officer-stack-btn .avatar {
+	box-sizing: border-box;
+	min-width: 30px;
+	width: 30px;
+	height: 30px;
+	background: var(--kb-bg-grouped);
+	border-color: var(--kb-separator);
+	color: var(--kb-navy);
+	font-size: 0.75rem;
+	line-height: 1rem;
+	font-weight: 600;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active:hover {
+	background: var(--kb-accent-soft);
+	border-color: var(--kb-accent-text);
+	box-shadow: 0 0 0 1px var(--kb-accent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-more {
+	padding: 2px 8px;
+	background: var(--kb-bg-grouped);
+	color: var(--kb-navy);
+	font-weight: 600;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(17.5rem, 1fr);
+	align-items: stretch;
+	gap: var(--kb-gap);
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scroll-snap-type: none;
+	padding: 4px 4px 16px;
+	scrollbar-width: thin;
+	scrollbar-color: var(--kb-label-2) var(--kb-bg-grouped);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 16px;
+	min-width: 0;
+	min-height: 280px;
+	box-sizing: border-box;
+	padding: 12px;
+	border: 1px solid var(--kb-separator);
+	border-top: 4px solid var(--lb-color);
+	border-radius: var(--kb-radius-l);
+	background: var(--kb-bg-grouped);
+	color: var(--kb-label);
+	box-shadow: none;
+	transition: background-color var(--kb-transition), border-color var(--kb-transition);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	flex: 0 0 auto;
+	gap: 8px;
+	min-height: 3rem;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 8px 4px 12px;
+	border: 0;
+	border-bottom: 1px solid var(--kb-separator);
+	border-radius: 0;
+	background: transparent;
+	color: var(--kb-label);
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title {
+	display: flex;
+	align-items: center;
+	flex: 1 1 auto;
+	flex-wrap: nowrap;
+	gap: 8px;
+	min-width: 0;
+	color: var(--kb-label);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title strong {
+	min-width: 0;
+	color: var(--kb-navy);
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	overflow-wrap: anywhere;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+	flex: 0 0 10px;
+	width: 10px;
+	height: 10px;
+	border-radius: var(--radius-circle);
+	background: var(--lb-color);
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	min-height: 24px;
+	padding: 2px 8px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--radius-pill);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	font-size: 0.75rem;
+	line-height: 1rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta {
+	margin-left: auto;
+	color: var(--kb-label-2);
+	font-weight: 500;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+	flex: 0 0 auto;
+	min-width: 28px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .lead-col-summary {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 12px;
+	padding: 12px 16px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-m);
+	background: var(--kb-bg-cell);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-kicker {
+	grid-column: 1;
+	grid-row: 1;
+	margin: 0;
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 500;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-value {
+	grid-column: 1;
+	grid-row: 2;
+	margin: 0;
+	color: var(--kb-navy);
+	font-size: 1.375rem;
+	line-height: 1.75rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-row {
+	display: flex;
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	flex-direction: column;
+	align-items: flex-end;
+	justify-content: center;
+	gap: 4px;
+	margin: 0;
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 500;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-row strong {
+	color: var(--kb-label);
+	font-size: 1rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 16px 16px 12px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-m);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	box-shadow: var(--kb-shadow);
+	transform: none;
+	overflow-wrap: anywhere;
+	transition: background-color var(--kb-transition), border-color var(--kb-transition), box-shadow var(--kb-transition);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover {
+	background: var(--kb-bg-cell);
+	border-color: var(--kb-accent);
+	box-shadow: 0 4px 16px rgba(11, 36, 71, 0.12);
+	transform: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:not(.kanban-skeleton-card):active {
+	background: var(--kb-bg);
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-head {
+	order: 2;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-top {
+	order: 1;
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	min-width: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-id {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-name {
+	display: block;
+	min-width: 0;
+	color: var(--kb-label);
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	white-space: normal;
+	overflow: visible;
+	text-overflow: clip;
+	overflow-wrap: anywhere;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-interest {
+	margin: 0;
+	color: var(--kb-label-2);
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 400;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-date {
+	flex: 0 1 auto;
+	margin-left: auto;
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	white-space: normal;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar:not(.kanban-skeleton) {
+	display: inline-flex;
+	flex: 0 0 40px;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: var(--kb-radius-s);
+	background: var(--lb-lane);
+	color: var(--lb-ink);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-skeleton-card.lead-card .kanban-skeleton-avatar {
+	width: 40px;
+	height: 40px;
+	border-radius: var(--kb-radius-s);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-status-row {
+	order: 3;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-width: 0;
+	margin-top: auto;
+	padding: 12px 0 0;
+	border-top: 1px solid var(--kb-separator);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	min-width: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar {
+	box-sizing: border-box;
+	flex: 0 0 auto;
+	width: 32px;
+	height: 32px;
+	margin: 0;
+	background: var(--kb-bg-grouped);
+	border: 1px solid var(--kb-separator);
+	color: var(--kb-navy);
+	font-size: 0.75rem;
+	line-height: 1rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar.avatar-blue {
+	background: color-mix(in srgb, var(--kb-accent) 12%, var(--kb-bg-cell));
+	border-color: color-mix(in srgb, var(--kb-accent-text) 30%, var(--kb-bg-cell));
+	color: var(--kb-accent-text);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar-purple {
+	border-radius: var(--kb-radius-s);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profile[data-tooltip]::after {
+	width: max-content;
+	max-width: 14rem;
+	white-space: normal;
+	background: var(--kb-navy);
+	color: var(--kb-on-accent);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	border-radius: var(--kb-radius-s);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-height: 28px;
+	padding: 2px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--radius-pill);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating {
+	margin-left: auto;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-hot {
+	background: color-mix(in srgb, var(--kb-red) 10%, var(--kb-bg-cell));
+	border-color: color-mix(in srgb, var(--kb-red) 28%, var(--kb-bg-cell));
+	color: #9f2822;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-warm {
+	background: color-mix(in srgb, var(--kb-amber) 12%, var(--kb-bg-cell));
+	border-color: color-mix(in srgb, var(--kb-amber) 30%, var(--kb-bg-cell));
+	color: #754300;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-cold,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw {
+	background: color-mix(in srgb, var(--kb-accent) 12%, var(--kb-bg-cell));
+	border-color: color-mix(in srgb, var(--kb-accent-text) 28%, var(--kb-bg-cell));
+	color: var(--kb-accent-text);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-none {
+	background: var(--kb-bg-grouped);
+	border: 1px dashed var(--kb-label-2);
+	color: var(--kb-label-2);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating::before {
+	content: "";
+	flex: 0 0 8px;
+	box-sizing: border-box;
+	width: 8px;
+	height: 8px;
+	border: 1.5px solid currentColor;
+	border-radius: var(--radius-circle);
+	background: currentColor;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-hot::before {
+	border-radius: 1px;
+	transform: rotate(45deg) scale(0.85);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-warm::before {
+	background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-cold::before,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-none::before {
+	background: transparent;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-none::before {
+	border-style: dashed;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-actions {
+	order: 4;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-move-group {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn {
+	display: inline-flex;
+	flex: 1 1 0;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: auto;
+	min-width: 32px;
+	height: auto;
+	min-height: 36px;
+	padding: 0;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-s);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	transition: background-color var(--kb-transition), border-color var(--kb-transition), color var(--kb-transition);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger {
+	flex: 0 0 36px;
+	width: 36px;
+	color: var(--kb-red);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn:hover:not(:disabled):not(.is-danger) {
+	background: var(--kb-bg-grouped);
+	border-color: var(--kb-accent);
+	color: var(--kb-accent-text);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--kb-red) 8%, var(--kb-bg-cell));
+	border-color: var(--kb-red);
+	color: #9f2822;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active:disabled,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active:disabled {
+	opacity: 1;
+	background: var(--kb-accent-soft);
+	border-color: var(--kb-accent-text);
+	color: var(--kb-accent-text);
+	box-shadow: inset 0 -3px 0 var(--kb-accent);
+	cursor: default;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn:active:not(:disabled) {
+	box-shadow: inset 0 1px 3px rgba(11, 36, 71, 0.18);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	flex: 0 0 auto;
+	min-height: 112px;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 20px 16px;
+	border: 1px dashed var(--kb-separator, var(--separator));
+	border-radius: var(--kb-radius-m);
+	background: transparent;
+	color: var(--kb-label);
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+	text-align: center;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty::after {
+	content: "Leads in this stage will appear here.";
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col:not([data-stage='converted']) .kanban-empty::after {
+	content: "Drag a lead here or change the board filters.";
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col[data-stage='converted'] .kanban-empty::after {
+	content: "Open a lead and use Convert to client.";
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-add {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: stretch;
+	min-height: 36px;
+	margin-top: auto;
+	padding: 8px 12px;
+	border: 1px solid transparent;
+	border-radius: var(--kb-radius-s);
+	background: var(--kb-accent-soft);
+	color: var(--kb-accent-text);
+	font-family: var(--kb-font);
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over:hover {
+	background: color-mix(in srgb, var(--kb-accent) 12%, var(--kb-bg-grouped));
+	border-color: var(--kb-accent-text);
+	border-top-color: var(--lb-color);
+	outline: 3px dashed var(--kb-accent-text);
+	outline-offset: -3px;
+}
+
+.sales-kanban-extra {
+	display: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count.sales-kanban-extra {
+	display: inline-flex;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .kanban-skeleton {
+	background: linear-gradient(90deg, var(--kb-bg-grouped) 25%, #dce6f1 50%, var(--kb-bg-grouped) 75%);
+	background-size: 200% 100%;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col button:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools button:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible,
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button:focus-visible {
+	outline: 3px solid var(--kb-accent-text);
+	outline-offset: 2px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter:focus-visible {
+	outline: 3px solid var(--kb-accent-text);
+	outline-offset: 1px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu {
+	min-width: 36px;
+	min-height: 36px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-drop-target {
+	outline: 3px dashed var(--kb-accent-text);
+	outline-offset: 2px;
+}
+
+@media (min-width: 1100px) {
+	.lead-page.lead-page:has(> .lead-kanban) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: start;
+		grid-auto-flow: row dense;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > * {
+		grid-column: 1 / -1;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools {
+		grid-column: 2;
+		grid-row: auto;
+		align-self: center;
+		justify-self: end;
+		max-width: 100%;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row {
+		grid-column: 1;
+		align-self: center;
+	}
+
+}
+
+@media (max-width: 1099px) {
+	.lead-page.lead-page:has(> .lead-kanban) {
+		padding: 0;
+		background: transparent;
+	}
+
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban {
+		grid-auto-columns: minmax(min(20.75rem, 86vw), 1fr);
+		scroll-snap-type: x proximity;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+		scroll-snap-align: start;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-name {
+		font-size: 1.0625rem;
+		line-height: 1.375rem;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-interest,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+		font-size: 1.0625rem;
+		line-height: 1.375rem;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header p.page-sub {
+		font-size: 1.0625rem;
+		line-height: 1.375rem;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-date,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty::after {
+		font-size: 0.875rem;
+		line-height: 1.25rem;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-actions {
+		display: grid;
+		grid-template-columns: repeat(5, minmax(44px, 1fr));
+		gap: 4px;
+		justify-content: stretch;
+	}
+
+}
+
+
+@media (max-width: 900px), (pointer: coarse) {
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-move-group {
+		flex: 1 1 188px;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn {
+		flex: 1 1 44px;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger {
+		flex: 0 0 44px;
+		width: 44px;
+		min-width: 44px;
+		min-height: 44px;
+		margin-left: auto;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-add {
+		min-width: 44px;
+		min-height: 44px;
+		font-size: 0.9375rem;
+		line-height: 1.25rem;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-more,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu {
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+}
+
+@media (max-width: 640px) {
+	.lead-page.lead-page:has(> .lead-kanban) {
+		--kb-gap: 16px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+		padding: 16px;
+		border-radius: var(--kb-radius-m);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters {
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter {
+		flex: 1 1 0;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+		padding: 16px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+		padding: 12px;
+	}
+
+}
+
+@media (max-width: 380px) {
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+}
+
+@media (prefers-contrast: more) {
+	.lead-page.lead-page:has(> .lead-kanban) {
+		--kb-label: #061224;
+		--kb-label-2: #0b1b33;
+		--kb-separator: #344965;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+		border-color: var(--kb-separator);
+		background: var(--kb-bg-cell);
+		box-shadow: none;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+		background: var(--kb-bg);
+		border-top-color: var(--lb-ink);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover {
+		border-color: var(--kb-navy);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar:not(.kanban-skeleton),
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn {
+		background: var(--kb-bg-cell);
+		border: 1px solid var(--kb-separator);
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-none {
+		border-style: dashed;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active:disabled,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active {
+		background: var(--kb-bg-cell);
+		border: 2px solid var(--kb-navy);
+		color: var(--kb-navy);
+		box-shadow: none;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col button:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools button:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button:focus-visible {
+		outline: 3px solid var(--kb-navy);
+		outline-offset: 2px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+		background: var(--kb-navy);
+		border-color: var(--kb-navy);
+	}
+
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+		background: var(--kb-bg-cell);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active:disabled,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active {
+		background: #dcecf7;
+		color: var(--kb-navy);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col button:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools button:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button:focus-visible {
+		outline: 3px solid var(--kb-accent-text);
+		outline-offset: 2px;
+	}
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lead-page.lead-page:has(> .lead-kanban),
+	.lead-page.lead-page:has(> .lead-kanban) *,
+	.lead-page.lead-page:has(> .lead-kanban) *::before,
+	.lead-page.lead-page:has(> .lead-kanban) *::after {
+		animation: none !important;
+		transition: none !important;
+		scroll-behavior: auto !important;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .kanban-card,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover {
+		transform: none;
+	}
+
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head {
+	display: grid;
+	grid-template-columns: 10px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	padding: 12px;
+	min-height: 4.75rem;
+	border: 0;
+	border-radius: var(--kb-radius-m);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title {
+	display: contents;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+	grid-column: 1;
+	grid-row: 1;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title strong {
+	grid-column: 2;
+	grid-row: 1;
+	align-self: center;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+	grid-column: 3;
+	grid-row: 1;
+	justify-self: end;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta {
+	grid-column: 2 / -1;
+	grid-row: 2;
+	justify-self: start;
+	margin: 0;
+	padding: 0;
+	min-height: 0;
+	border: 0;
+	background: transparent;
+	font-weight: 500;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head > .kanban-skeleton-meta {
+	grid-column: 2;
+	grid-row: 2;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-skeleton-count {
+	display: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+	border: 1px solid var(--lb-border);
+	border-radius: var(--kb-radius-l);
+	background: linear-gradient(180deg, var(--lb-lane) 0%, color-mix(in srgb, var(--lb-lane) 65%, var(--kb-bg-cell)) 100%);
+	box-shadow: var(--kb-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head {
+	background: linear-gradient(120deg, var(--lb-color), var(--lb-color-2));
+	color: var(--lb-on);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title strong {
+	color: var(--lb-on);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+	background: var(--lb-on);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta {
+	color: var(--lb-on);
+	background: transparent;
+	border: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+	background: var(--kb-bg-cell);
+	border-color: var(--kb-bg-cell);
+	color: var(--lb-ink);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+	padding: 16px 16px 12px 20px;
+	border-color: var(--lb-border);
+	background: var(--kb-bg-cell);
+	box-shadow: inset 4px 0 0 var(--lb-color), var(--kb-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover {
+	background: var(--kb-bg-cell);
+	border-color: var(--lb-ink);
+	box-shadow: inset 4px 0 0 var(--lb-color), 0 4px 16px rgba(11, 36, 71, 0.12);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:not(.kanban-skeleton-card):active {
+	background: var(--kb-bg);
+	box-shadow: inset 4px 0 0 var(--lb-color);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar:not(.kanban-skeleton) {
+	background: linear-gradient(135deg, var(--lb-color), var(--lb-color-2));
+	color: var(--lb-on);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-hot {
+	background: #be123c;
+	border-color: #be123c;
+	color: var(--kb-on-accent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-warm {
+	background: #ffcf40;
+	border-color: #d99a00;
+	color: #592900;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-cold {
+	background: #0369a1;
+	border-color: #0369a1;
+	color: var(--kb-on-accent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .lead-col-summary {
+	border-color: var(--lb-border);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+	background: color-mix(in srgb, var(--kb-bg-cell) 65%, transparent);
+	border-color: var(--kb-separator, var(--separator));
+	color: var(--lb-ink);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-head {
+	justify-content: flex-start;
+	margin-top: -4px;
+	padding-left: 52px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-date {
+	margin-left: 0;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-chips:empty {
+	display: none;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over,
+.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over:hover {
+	background: color-mix(in srgb, var(--kb-accent) 12%, var(--lb-lane));
+	border-color: var(--kb-accent-text);
+	outline: 3px dashed var(--kb-accent-text);
+	outline-offset: -3px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools {
+	justify-content: flex-start;
+	gap: 8px;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+	width: 100%;
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) {
+	border-color: var(--lb-border, var(--kb-separator));
+	background: color-mix(in srgb, var(--lb-lane, var(--kb-bg-cell)) 38%, var(--kb-bg-cell));
+	box-shadow: inset 0 4px 0 var(--lb-color, var(--kb-accent)), var(--kb-shadow);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+	border-color: var(--lb-ink, var(--kb-accent-text));
+	background: color-mix(in srgb, var(--lb-lane, var(--kb-bg-cell)) 50%, var(--kb-bg-cell));
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-icon {
+	background: linear-gradient(135deg, var(--lb-color, var(--kb-accent-fill)), var(--lb-color-2, var(--kb-accent-2)));
+	color: var(--kb-on-accent);
+}
+
+.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-value {
+	color: var(--lb-ink, var(--kb-navy));
+}
+
+@media (max-width: 640px) {
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+		padding: 12px 12px 12px 16px;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-head {
+		padding-left: 0; margin-top: 0;
+	}
+
+}
+
+@media (prefers-contrast: more) {
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+		background: var(--kb-bg);
+		border: 2px solid var(--kb-label-2);
+		box-shadow: none;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head {
+		background: var(--kb-bg-cell);
+		border: 1px solid var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title strong,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta {
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+		background: var(--lb-ink);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+		background: var(--kb-bg-cell);
+		border-color: var(--kb-label);
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:not(.kanban-skeleton-card):active,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .lead-col-summary {
+		background: var(--kb-bg-cell);
+		border: 2px solid var(--kb-label-2);
+		box-shadow: none;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating,
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar:not(.kanban-skeleton) {
+		background: var(--kb-bg-cell);
+		border: 1px solid var(--kb-label);
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating-none {
+		border-style: dashed;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+		background: var(--kb-bg-cell);
+		border-color: var(--kb-label);
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active),
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+		background: var(--kb-bg-cell);
+		border: 2px solid var(--kb-label-2);
+		box-shadow: none;
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-value,
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-icon {
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-icon {
+		background: var(--kb-bg-cell);
+	}
+
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+		background: var(--kb-bg-cell);
+	}
+
+}
+
+/* =====================================================================
+   8  SALES LEADS: restrained flat kanban following design_skill.md
+   Scoped to the /sales/leads Board view. Light theme only.
+   Stage colors remain as small dots, counts and lead avatars.
+   ===================================================================== */
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) {
+	--kb-gap: 24px;
+	--kb-shadow: none;
+	--kb-red-text: #9f2822;
+	--kb-amber-text: #754300;
+	--kb-hot: color-mix(in srgb, var(--kb-red) 10%, var(--kb-bg-cell));
+	--kb-warm: color-mix(in srgb, var(--kb-amber) 12%, var(--kb-bg-cell));
+	--kb-cool: color-mix(in srgb, var(--kb-accent) 12%, var(--kb-bg-cell));
+	--kb-float-shadow: 0 4px 12px rgba(11, 36, 71, 0.14);
+	--kb-transition: 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+	gap: var(--kb-gap);
+	background: var(--kb-bg);
+	color: var(--kb-label);
+	font-family: var(--kb-font);
+}
+
+/* The single quiet signature: a flat navy title panel. */
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+	gap: 16px 24px;
+	padding: 24px;
+	border: 0;
+	border-radius: var(--kb-radius-l);
+	background: var(--kb-navy);
+	color: var(--kb-on-accent);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header h1,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header p {
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header {
+	padding: 0;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header h1.page-title {
+	color: var(--kb-on-accent);
+	font-size: 1.75rem;
+	line-height: 2.125rem;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header p.page-sub {
+	color: var(--kb-bg-cell);
+	font-size: 0.9375rem;
+	line-height: 1.25rem;
+	font-weight: 400;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters {
+	background: var(--kb-bg-cell);
+	border: 0;
+	border-radius: var(--kb-radius-m);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip {
+	padding: 4px 12px;
+	border: 1px solid transparent;
+	border-radius: var(--kb-radius-s);
+	background: transparent;
+	color: var(--kb-label-2);
+	font-family: var(--kb-font);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter:hover:not(.is-active),
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:hover:not(.is-active) {
+	background: var(--kb-bg-grouped);
+	border-color: transparent;
+	color: var(--kb-label);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active:hover,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active:hover,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active:hover {
+	background: var(--kb-accent-soft);
+	border-color: transparent;
+	color: var(--kb-accent-text);
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools {
+	gap: 8px;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools::before {
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+	text-transform: none;
+	letter-spacing: normal;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row {
+	padding: 0;
+	gap: 8px;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack .officer-stack-btn.officer-stack-btn .avatar {
+	background: var(--kb-bg-grouped);
+	border-color: transparent;
+	color: var(--kb-navy);
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-more {
+	border-radius: var(--kb-radius-s);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn:hover:not(.is-active),
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-more:hover {
+	background: var(--kb-fill);
+	border-color: transparent;
+}
+
+/* Summary figures: one grouped surface divided by hairlines. */
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	gap: 0;
+	background: var(--kb-bg-cell);
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-l);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active),
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-rows: auto 1fr;
+	gap: 4px 8px;
+	padding: 16px 24px;
+	border: 0;
+	border-radius: var(--kb-radius-l);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	box-shadow: none;
+	transform: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card + .stat-card {
+	border-left: 1px solid var(--kb-separator);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+	background: var(--kb-bg);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-head {
+	grid-column: 1 / -1;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-body {
+	grid-column: 1 / -1;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-icon,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-icon,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active .stat-icon {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--kb-accent-text);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-title,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active .stat-title {
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+	text-transform: none;
+	letter-spacing: normal;
+	white-space: normal;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-value,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active) .stat-value,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active .stat-value {
+	margin: 4px 0 0;
+	color: var(--kb-navy);
+	font-size: 1.75rem;
+	line-height: 2.125rem;
+	font-weight: 600;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:hover {
+	background: var(--kb-cool);
+	color: var(--kb-accent-text);
+	box-shadow: none;
+	outline: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-drop-target,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active.is-drop-target {
+	outline: 2px dashed var(--kb-accent-text);
+	outline-offset: -2px;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-dragging,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-dragging:hover {
+	box-shadow: var(--kb-float-shadow);
+}
+
+/* Kanban lanes: one tinted surface, separated column titles. */
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban {
+	gap: var(--kb-gap);
+	padding: 4px 4px 16px;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+	gap: 12px;
+	padding: 12px;
+	border: 0;
+	border-radius: var(--kb-radius-l);
+	background: var(--kb-bg-grouped);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head {
+	display: grid;
+	grid-template-columns: 8px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 8px;
+	min-height: 0;
+	padding: 4px 4px 12px;
+	border: 0;
+	border-bottom: 1px solid var(--kb-separator);
+	border-radius: 0;
+	background: transparent;
+	color: var(--kb-label);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-title strong {
+	color: var(--kb-navy);
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+	letter-spacing: normal;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+	width: 8px;
+	height: 8px;
+	background: var(--lb-color);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count {
+	padding: 0;
+	min-width: 24px;
+	min-height: 24px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--lb-ink);
+	font-size: 0.9375rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta {
+	color: var(--kb-label-2);
+	background: transparent;
+	border: 0;
+	padding: 0;
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .lead-col-summary {
+	padding: 4px 4px 12px;
+	border: 0;
+	border-bottom: 1px solid var(--kb-separator);
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-kicker,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-row {
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+	text-transform: none;
+	letter-spacing: normal;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-value,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-col-summary-row strong {
+	color: var(--kb-label);
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+}
+
+/* Lead cards stand on the lane by surface alone. */
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+	gap: 12px;
+	padding: 16px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-m);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	box-shadow: none;
+	transform: none;
+	transition: background-color var(--kb-transition), border-color var(--kb-transition);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover {
+	background: color-mix(in srgb, var(--kb-navy) 4%, var(--kb-bg-cell));
+	border-color: var(--kb-separator);
+	box-shadow: none;
+	transform: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:not(.kanban-skeleton-card):active {
+	background: var(--kb-cool);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-name {
+	color: var(--kb-label);
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+	letter-spacing: normal;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-interest {
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-head {
+	justify-content: space-between;
+	gap: 4px 8px;
+	margin: 0;
+	padding: 12px 0 0;
+	border-top: 1px solid var(--kb-separator);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-date {
+	order: 1;
+	margin-left: 0;
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-chips {
+	order: 2;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar:not(.kanban-skeleton) {
+	flex: 0 0 36px;
+	width: 36px;
+	height: 36px;
+	border: 0;
+	border-radius: var(--kb-radius-s);
+	background: var(--lb-lane);
+	color: var(--lb-ink);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-status-row {
+	padding: 0;
+	border: 0;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar.avatar-blue,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar.avatar-purple {
+	width: 32px;
+	height: 32px;
+	border: 0;
+	background: var(--kb-bg-grouped);
+	color: var(--kb-navy);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	letter-spacing: normal;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profiles .lead-card-profile.avatar.avatar-blue {
+	background: var(--kb-cool);
+	color: var(--kb-accent-text);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-profile[data-tooltip]::after {
+	background: var(--kb-navy);
+	color: var(--kb-on-accent);
+	box-shadow: var(--kb-float-shadow);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-hot,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-warm,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-cold,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-none,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw {
+	gap: 4px;
+	min-height: 24px;
+	padding: 2px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--kb-radius-s);
+	background: var(--kb-cool);
+	color: var(--kb-accent-text);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	text-transform: none;
+	letter-spacing: normal;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-hot {
+	background: var(--kb-hot);
+	color: var(--kb-red-text);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-warm {
+	background: var(--kb-warm);
+	color: var(--kb-amber-text);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-none {
+	background: var(--kb-bg-grouped);
+	color: var(--kb-label-2);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating::before {
+	flex: 0 0 8px;
+	width: 8px;
+	height: 8px;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-warm::before {
+	background: transparent;
+	border-radius: 0;
+	transform: none;
+}
+
+/* Stage actions stay quiet until hovered or selected. */
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn {
+	border: 1px solid transparent;
+	border-radius: var(--kb-radius-s);
+	background: transparent;
+	color: var(--kb-label-2);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger {
+	color: var(--kb-red);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn:hover:not(:disabled):not(.is-danger) {
+	background: var(--kb-fill);
+	border-color: transparent;
+	color: var(--kb-accent-text);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger:hover:not(:disabled) {
+	background: var(--kb-hot);
+	border-color: transparent;
+	color: var(--kb-red-text);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active:disabled,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active:disabled {
+	opacity: 1;
+	background: var(--kb-accent-soft);
+	border-color: transparent;
+	color: var(--kb-accent-text);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn:active:not(:disabled) {
+	background: var(--kb-cool);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+	min-height: 112px;
+	padding: 24px 16px;
+	gap: 4px;
+	border: 0;
+	background: transparent;
+	color: var(--kb-label);
+	font-size: 0.9375rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty::after {
+	color: var(--kb-label-2);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 400;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-add {
+	border: 0;
+	border-radius: var(--kb-radius-s);
+	background: transparent;
+	color: var(--kb-accent-text);
+	font-size: 0.9375rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-add:hover {
+	background: var(--kb-accent-soft);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col.is-over:hover {
+	background: var(--kb-cool);
+	border: 0;
+	outline: 2px dashed var(--kb-accent-text);
+	outline-offset: -2px;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .kanban-skeleton {
+	background: var(--kb-bg-grouped);
+	animation: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col > .kanban-col-head .kanban-skeleton {
+	background: var(--kb-bg-cell);
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) :where(a, button, input, select, textarea, [tabindex]):focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col button:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools button:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter:focus-visible,
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active:focus-visible {
+	outline: 2px solid var(--kb-accent-text);
+	outline-offset: 2px;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-name,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-interest,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .page-header p.page-sub {
+		font-size: 1.0625rem;
+		line-height: 1.375rem;
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-date,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-hot,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-warm,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-cold,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-none,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-meta,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty::after,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter {
+		font-size: 0.9375rem;
+		line-height: 1.25rem;
+	}
+}
+
+@media (max-width: 640px) {
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) {
+		--kb-gap: 16px;
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+		padding: 16px;
+		border-radius: var(--kb-radius-m);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		border-radius: var(--kb-radius-m);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active),
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+		padding: 12px 16px;
+		border-radius: var(--kb-radius-m);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card + .stat-card {
+		border-left: 0;
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(even) {
+		border-left: 1px solid var(--kb-separator);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(n + 3) {
+		border-top: 1px solid var(--kb-separator);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card {
+		padding: 12px;
+	}
+}
+
+@media (max-width: 380px) {
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(even) {
+		border-left: 0;
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card + .stat-card {
+		border-top: 1px solid var(--kb-separator);
+		border-left: 0;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar {
+		border: 1px solid var(--kb-label);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:not(.kanban-skeleton-card):active {
+		background: var(--kb-bg-cell);
+		border: 1px solid var(--kb-label-2);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col {
+		background: var(--kb-bg);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:not(.is-active),
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:hover:not(.is-active) {
+		background: var(--kb-bg-cell);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-hot,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-warm,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-cold,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-none,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-fsw,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-avatar:not(.kanban-skeleton),
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip {
+		background: var(--kb-bg-cell);
+		border: 1px solid var(--kb-label-2);
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-chip.lead-card-rating.lead-card-rating-none {
+		border-style: dashed;
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active:disabled,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active:disabled,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:hover {
+		background: var(--kb-bg-cell);
+		border: 2px solid var(--kb-navy);
+		color: var(--kb-navy);
+		box-shadow: none;
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-dot {
+		background: var(--lb-ink);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-col-count,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-empty {
+		color: var(--kb-label);
+	}
+
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) :where(a, button, input, select, textarea, [tabindex]):focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col button:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools button:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button:focus-visible,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter:focus-visible {
+		outline: 3px solid var(--kb-navy);
+		outline-offset: 2px;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-bar .log-filters .log-filter.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row .lead-filter-chip.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack-btn.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:hover,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-active:disabled,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .lead-card-icon-btn.is-danger.is-active:disabled {
+		background: var(--kb-cool);
+		color: var(--kb-accent-text);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lead-page.lead-page.lead-page:has(> .lead-kanban),
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) *,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) *::before,
+	.lead-page.lead-page.lead-page:has(> .lead-kanban) *::after {
+		animation: none !important;
+		transition: none !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+/* =====================================================================
+   9  SHARED KANBAN: every lead kanban uses the /sales/leads board design.
+   Sections 6-8 now match any .lead-page that holds a .lead-kanban
+   (Sales leads, Lead management leads, Marketing leads, Sales pipeline,
+   Documentation progress). The navy "Leads" header bar is removed; the
+   Board/List switch stays as a plain row.
+   ===================================================================== */
+
+.lead-page > .lead-view-switch {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-view-switch .log-filters,
+.lead-page > .lead-view-switch .log-filters {
+	gap: 4px;
+	padding: 4px;
+	border: 1px solid var(--kb-separator, rgba(11, 36, 71, 0.14));
+	border-radius: 14px;
+	background: #fbfdff;
+	box-shadow: none;
+}
+
+.lead-page > .lead-view-switch .log-filters .log-filter {
+	padding: 4px 12px;
+	border: 1px solid transparent;
+	border-radius: 10px;
+	background: transparent;
+	color: #4a5a73;
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	font-weight: 600;
+	box-shadow: none;
+}
+
+.lead-page > .lead-view-switch .log-filters .log-filter.is-active,
+.lead-page > .lead-view-switch .log-filters .log-filter.is-active:hover {
+	background: rgba(26, 143, 216, 0.12);
+	color: #0b5cad;
+}
+
+.lead-page > .lead-view-switch .log-filters .log-filter:focus-visible {
+	outline: 2px solid #0b5cad;
+	outline-offset: 2px;
+}
+
+/* Pipeline and Documentation progress cards: same plain card surface, quiet stage select. */
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card > span {
+	color: var(--kb-label);
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card > select {
+	min-height: 36px;
+	padding: 4px 8px;
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-s);
+	background: var(--kb-bg-cell);
+	color: var(--kb-label);
+	font-family: var(--kb-font);
+	font-size: 0.8125rem;
+	line-height: 1.125rem;
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page:has(> .lead-kanban) .lead-kanban .kanban-col .kanban-card.lead-card > select:focus-visible {
+	outline: 2px solid var(--kb-accent-text);
+	outline-offset: 2px;
+}
+
+/* Lead board spacing, including charts and the filter row.
+   The Board/List switch shares the filter row so the summary starts at the top. */
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) {
+	gap: var(--kb-gap);
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-metrics {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0;
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts {
+	gap: var(--kb-gap);
+	margin: 0;
+	width: 100%;
+	box-sizing: border-box;
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts > .line-chart {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 24px;
+	gap: 16px;
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts .line-chart-head,
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts .line-chart-footer {
+	margin: 0;
+	padding: 0;
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts .line-chart-footer {
+	margin-top: auto;
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts .funnel-chart-body {
+	align-content: start;
+	padding-top: 8px;
+}
+.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts .chart-skeleton-funnel {
+	justify-content: flex-start;
+	padding-top: 8px;
+}
+@media (min-width: 641px) {
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) {
+		display: grid;
+		grid-template-columns: fit-content(60%) minmax(0, 1fr) auto;
+		grid-auto-flow: row dense;
+		align-items: start;
+		column-gap: 12px;
+		row-gap: var(--kb-gap);
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > * {
+		grid-column: 1 / -1;
+		grid-row: auto;
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-chip-row {
+		grid-column: 1;
+		align-self: center;
+		min-width: 0;
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-view-switch {
+		grid-column: 2;
+		justify-self: start;
+		align-self: center;
+		width: auto;
+		margin: 0;
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-board-tools {
+		grid-column: 3;
+		align-self: center;
+		justify-self: end;
+		max-width: 100%;
+	}
+}
+@media (min-width: 641px) and (max-width: 799px) {
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch):has(> .lead-board-tools:not(:empty)) {
+		grid-template-columns: fit-content(65%) minmax(0, 1fr);
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-board-tools {
+		grid-column: 1 / -1;
+		justify-self: start;
+	}
+}
+@media (max-width: 640px) {
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-auto-flow: row dense;
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > * {
+		grid-column: 1 / -1;
+		grid-row: auto;
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-view-switch {
+		justify-content: flex-start;
+		width: auto;
+		margin: 0;
+	}
+	.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts > .line-chart {
+		padding: 16px;
+	}
+}
+
+/* Keep the lead page sections separate and let the filter controls wrap
+   when the admin sidebar leaves less room. */
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-gap, 24px);
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > :not(:where(.lead-action-bar, .lead-modal-scrim)) {
+	min-width: 0;
+	max-width: 100%;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics,
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts,
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts > .line-chart {
+	height: auto;
+	min-height: 0;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts > .line-chart {
+	align-self: stretch;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts > .line-chart > * {
+	flex-shrink: 0;
+}
+
+/* Put add and export actions beside the filters instead of floating over cards. */
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-action-bar {
+	position: relative;
+	inset: auto;
+	z-index: auto;
+	flex: 0 0 auto;
+	align-self: flex-end;
+	width: auto;
+	max-width: 100%;
+	margin: 0;
+	padding: 2px;
+	box-sizing: border-box;
+	background: var(--kb-bg-cell, #fbfdff);
+	border: 1px solid var(--kb-separator, rgba(11, 36, 71, 0.14));
+	box-shadow: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	--pad: 2px;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-action-bar .lead-action-lens {
+	left: calc(var(--l, 6px) - 4px);
+	right: calc(var(--r, 6px) - 4px);
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-metrics,
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-mgmt-charts {
+	order: -6;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-board-tools {
+	order: -5;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-chip-row {
+	order: -4;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-view-switch {
+	order: -3;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > .lead-action-bar {
+	order: -2;
+}
+
+@media (min-width: 641px) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) {
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 12px;
+		row-gap: var(--kb-gap, 24px);
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch) > :not(:where(.lead-action-bar, .lead-modal-scrim)) {
+		flex: 0 0 100%;
+		width: 100%;
+		box-sizing: border-box;
+		align-self: stretch;
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-chip-row,
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-view-switch,
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-board-tools {
+		flex: 0 1 auto;
+		width: auto;
+		max-width: 100%;
+		align-self: center;
+		margin: 0;
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-chip-row {
+		order: -5;
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-view-switch {
+		order: -4;
+		flex: 0 0 auto;
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-board-tools,
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page:not(:has(> .lead-board-tools:not(:empty))) > .lead-action-bar {
+		margin-left: auto;
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-board-tools {
+		order: -3;
+		justify-content: flex-start;
+	}
+	.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban):has(> .lead-view-switch).lead-page > .lead-action-bar {
+		order: -2;
+		align-self: center;
+	}
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools:empty {
+	display: none;
+}
+
+/* The admin shell has both a rail and a sidebar, so its content is narrower. */
+@media (min-width: 1001px) and (max-width: 1239px) {
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-mgmt-charts {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-board-tools .officer-stack {
+	max-width: 100%;
+	flex-wrap: wrap;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-chip-row {
+	flex-wrap: wrap;
+}
+
+/* Keep the same actions in normal flow in List view. */
+.lead-page.lead-page.lead-page.lead-page.lead-page:not(:has(> .lead-kanban)):has(> .lead-view-switch) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 16px 12px;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:not(:has(> .lead-kanban)):has(> .lead-view-switch) > :not(:where(.lead-modal-scrim)) {
+	grid-column: 1 / -1;
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:not(:has(> .lead-kanban)):has(> .lead-view-switch) > .lead-view-switch {
+	grid-column: 1;
+	justify-content: flex-start;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:not(:has(> .lead-kanban)):has(> .lead-view-switch) > .lead-action-bar {
+	grid-column: 2;
+	grid-row: 1;
+	position: relative;
+	inset: auto;
+	z-index: auto;
+	margin: 0;
+	padding: 2px;
+	box-sizing: border-box;
+	background: #fbfdff;
+	border: 1px solid rgba(11, 36, 71, 0.14);
+	box-shadow: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	--pad: 2px;
+}
+.lead-page.lead-page.lead-page.lead-page.lead-page:not(:has(> .lead-kanban)):has(> .lead-view-switch) > .lead-action-bar .lead-action-lens {
+	left: calc(var(--l, 6px) - 4px);
+	right: calc(var(--r, 6px) - 4px);
+}
+
+/* Lead summary: one panel with straight dividers and aligned content. */
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	grid-auto-rows: 1fr;
+	align-items: stretch;
+	gap: 0;
+	padding: 0;
+	background: var(--kb-bg-cell);
+	border: 1px solid var(--kb-separator);
+	border-radius: var(--kb-radius-l);
+	box-shadow: none;
+	overflow: clip;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+	position: relative;
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr) auto;
+	grid-template-rows: auto auto;
+	grid-auto-rows: auto;
+	align-content: start;
+	align-items: center;
+	gap: 8px;
+	height: 100%;
+	min-height: 0;
+	margin: 0;
+	padding: 20px 24px;
+	border: 0;
+	border-radius: 0;
+	transform: none;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(2)::before {
+	content: "";
+	position: absolute;
+	top: 20px;
+	bottom: 20px;
+	left: 0;
+	width: 1px;
+	background: var(--kb-separator);
+	pointer-events: none;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(3)::before {
+	content: "";
+	position: absolute;
+	top: 20px;
+	bottom: 20px;
+	left: 0;
+	width: 1px;
+	background: var(--kb-separator);
+	pointer-events: none;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(4)::before {
+	content: "";
+	position: absolute;
+	top: 20px;
+	bottom: 20px;
+	left: 0;
+	width: 1px;
+	background: var(--kb-separator);
+	pointer-events: none;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-head,
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-body,
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-info {
+	display: contents;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-icon {
+	grid-column: 1;
+	grid-row: 1;
+	align-self: center;
+	width: 20px;
+	height: 20px;
+	margin: 0;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-title {
+	grid-column: 2;
+	grid-row: 1;
+	align-self: center;
+	margin: 0;
+	min-width: 0;
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 500;
+	white-space: normal;
+	overflow: visible;
+	overflow-wrap: anywhere;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu {
+	position: static;
+	grid-column: 3;
+	grid-row: 1;
+	align-self: center;
+	justify-self: end;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 36px;
+	height: 36px;
+	min-width: 36px;
+	min-height: 36px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-s);
+	background: transparent;
+	color: var(--kb-label-2);
+	box-shadow: none;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu:hover {
+	background: var(--kb-cool);
+	color: var(--kb-accent-text);
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu svg {
+	display: block;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 0;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-value,
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-skeleton-value {
+	grid-column: 1 / -1;
+	grid-row: 2;
+	align-self: start;
+	min-width: 0;
+	margin: 0;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-value {
+	font-size: 1.75rem;
+	line-height: 2.125rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card .stat-trend {
+	grid-column: 1 / -1;
+	grid-row: 3;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.stat-card:focus-visible,
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:focus-visible,
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu:focus-visible {
+	outline: 2px solid var(--kb-accent-text);
+	outline-offset: -3px;
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-drop-target {
+	outline: 2px dashed var(--kb-accent-text);
+	outline-offset: -3px;
+}
+
+@media (min-width: 901px) and (max-width: 1199px) {
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::before {
+		content: none;
+	}
+
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::after {
+		content: none;
+	}
+
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(even)::before {
+		content: "";
+		position: absolute;
+		top: 16px;
+		bottom: 16px;
+		left: 0;
+		width: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(3)::after,
+	.shell:not(.is-department) .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(4)::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+}
+
+@media (min-width: 901px) and (max-width: 1159px) {
+	.shell.is-department .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.shell.is-department .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::before {
+		content: none;
+	}
+
+	.shell.is-department .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::after {
+		content: none;
+	}
+
+	.shell.is-department .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(even)::before {
+		content: "";
+		position: absolute;
+		top: 16px;
+		bottom: 16px;
+		left: 0;
+		width: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+
+	.shell.is-department .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(3)::after,
+	.shell.is-department .lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(4)::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+}
+
+@media (min-width: 381px) and (max-width: 900px) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::before {
+		content: none;
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::after {
+		content: none;
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(even)::before {
+		content: "";
+		position: absolute;
+		top: 16px;
+		bottom: 16px;
+		left: 0;
+		width: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(3)::after,
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(4)::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+}
+
+@media (max-width: 380px) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		grid-template-columns: repeat(1, minmax(0, 1fr));
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::before {
+		content: none;
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::after {
+		content: none;
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card:nth-child(n + 2)::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: var(--kb-separator);
+		pointer-events: none;
+	}
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu {
+		width: 44px;
+		height: 44px;
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+
+@media (max-width: 640px) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics {
+		border-radius: var(--kb-radius-m);
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card {
+		padding: 16px;
+	}
+}
+
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-dragging {
+	z-index: 1;
+	transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-dragging {
+		transform: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::before,
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card::after {
+		background: var(--kb-label-2);
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active,
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.is-active:hover {
+		box-shadow: inset 0 0 0 2px var(--kb-navy);
+	}
+
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card.stat-card:focus-visible,
+	.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) > .lead-metrics > .stat-card button.stat-menu:focus-visible {
+		outline: 3px solid var(--kb-navy);
+		outline-offset: -3px;
+	}
+}
+
+/* =====================================================================
+   Admin Department — Apple HIG redesign (design_skill.md)
+   The admin shell is the shell without .is-department; layout.rs marks it
+   .shell--admin when an admin is signed in. Admin pages (/admin and its
+   submenu pages, /dashboard/system) carry .admin-page.
+   Same layout as the Sales redesign: company-blue sidebar, current page as a
+   white pill with blue text, light top bar, light grouped page background,
+   page header in a white card, tables in a white card with a light header row,
+   segmented filters. Flat colors, no card shadows, quiet hairlines
+   rgba(11, 36, 71, 0.14). The module rail stays, restyled for the light background.
+   ===================================================================== */
+.shell--admin {
+	color-scheme: light;
+	--admin-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--admin-accent: var(--blue);
+	--admin-accent-text: var(--blue-dark);
+	--admin-accent-tint: var(--blue-50);
+	--admin-accent-tint-2: var(--blue-100);
+	--admin-label: #0f172a;
+	--admin-label-2: #3f4754;
+	--admin-hairline: rgba(11, 36, 71, 0.14);
+	--admin-control-border: rgba(11, 36, 71, 0.22);
+	--admin-bg-grouped: #f4f6fc;
+	--admin-bg-cell: #ffffff;
+	--admin-bg-elevated: #f7f8fd;
+	--admin-sidebar-bg: var(--blue);
+	--admin-fill: rgba(38, 77, 205, 0.08);
+	--admin-radius-s: 10px;
+	--admin-radius-m: 14px;
+	--admin-radius-l: 22px;
+	--admin-ease: cubic-bezier(0.32, 0.72, 0, 1);
+	--admin-dur: 0.3s;
+
+	padding: 0;
+	gap: 0;
+	background: var(--admin-bg-grouped);
+	color: var(--admin-label);
+	font-family: var(--admin-font);
+	-webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Admin shell: module rail, frame, sidebar ---------- */
+.shell--admin .shell-rail {
+	flex-basis: 60px;
+	gap: 8px;
+	padding: 16px 0;
+	background: var(--admin-bg-grouped);
+	border-right: 1px solid var(--admin-hairline);
+}
+
+.shell--admin .rail-btn {
+	border: 1px solid var(--admin-hairline);
+	border-radius: var(--admin-radius-s);
+	background: var(--admin-bg-cell);
+	color: var(--admin-label-2);
+}
+
+.shell--admin .rail-btn:hover {
+	background: var(--admin-accent-tint);
+	color: var(--admin-accent-text);
+}
+
+.shell--admin .rail-btn.is-active {
+	border-color: var(--admin-accent);
+	background: var(--admin-accent);
+	color: #ffffff;
+}
+
+.shell--admin .rail-btn:focus-visible {
+	outline: 2.5px solid var(--admin-accent);
+	outline-offset: 2px;
+}
+
+.shell--admin .shell-frame {
+	gap: 0;
+	padding: 0;
+	border-radius: 0;
+	background: var(--admin-bg-grouped);
+}
+
+.shell--admin .shell-sidebar {
+	flex: 0 0 256px;
+	width: 256px;
+	gap: 12px;
+	padding: 16px 12px;
+	background: var(--admin-sidebar-bg);
+	color: #ffffff;
+	border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.shell--admin .shell-brand {
+	height: 52px;
+	padding: 6px 12px;
+	border-radius: var(--admin-radius-s);
+}
+
+.shell--admin .shell-nav {
+	padding-right: 4px;
+}
+
+.shell--admin .nav-list {
+	gap: 3px;
+}
+
+.shell--admin .nav-link {
+	min-height: 36px;
+	padding: 7px 10px;
+	border-radius: var(--admin-radius-s);
+	color: rgba(255, 255, 255, 0.88);
+	font-family: var(--admin-font);
+	font-size: 0.875rem;
+	font-weight: 500;
+	transition:
+		background-color var(--admin-dur) var(--admin-ease),
+		color var(--admin-dur) var(--admin-ease);
+}
+
+.shell--admin .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--admin .nav-link.is-branch-active {
+	color: #ffffff;
+	font-weight: 600;
+}
+
+.shell--admin .nav-link.is-active,
+.shell--admin .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+	font-weight: 600;
+}
+
+.shell--admin .nav-link.is-soon,
+.shell--admin .nav-link.is-soon:hover {
+	background: transparent;
+	color: rgba(255, 255, 255, 0.55);
+}
+
+.shell--admin .nav-icon {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	border-radius: 8px;
+}
+
+.shell--admin .nav-link:hover .nav-icon,
+.shell--admin .nav-link.is-branch-active .nav-icon {
+	background: rgba(255, 255, 255, 0.22);
+	color: #ffffff;
+}
+
+.shell--admin .nav-link.is-active .nav-icon,
+.shell--admin .nav-link.is-active:hover .nav-icon {
+	background: var(--blue-50);
+	color: var(--blue);
+}
+
+.shell--admin .nav-children {
+	margin: 3px 0 6px 18px;
+	padding-left: 10px;
+	border-left: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.shell--admin .nav-children .nav-link {
+	min-height: 32px;
+	padding: 6px 10px;
+	font-size: 0.8125rem;
+	color: rgba(255, 255, 255, 0.82);
+}
+
+.shell--admin .nav-children .nav-link:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+}
+
+.shell--admin .nav-children .nav-link.is-active,
+.shell--admin .nav-children .nav-link.is-active:hover {
+	background: #ffffff;
+	color: var(--blue-dark);
+}
+
+.shell--admin .nav-subicon {
+	color: rgba(255, 255, 255, 0.78);
+}
+
+.shell--admin .nav-children .nav-link:hover .nav-subicon {
+	color: #ffffff;
+}
+
+.shell--admin .nav-children .nav-link.is-active .nav-subicon {
+	color: var(--blue);
+}
+
+.shell--admin .nav-link:focus-visible {
+	outline: 2.5px solid #ffffff;
+	outline-offset: 2px;
+}
+
+/* ---------- Admin top bar: light ---------- */
+.shell--admin .shell-topbar {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	height: auto;
+	min-height: 60px;
+	margin-bottom: 0;
+	padding: 10px 28px;
+	background: rgba(255, 255, 255, 0.78);
+	-webkit-backdrop-filter: blur(24px) saturate(180%);
+	backdrop-filter: blur(24px) saturate(180%);
+	border-bottom: 1px solid var(--admin-hairline);
+}
+
+.shell--admin .shell-user {
+	color: var(--admin-label-2);
+}
+
+.shell--admin .shell-user:hover {
+	background: var(--admin-fill);
+	color: var(--admin-label);
+}
+
+.shell--admin .shell-user-name {
+	color: var(--admin-label);
+}
+
+.shell--admin .shell-user-role {
+	color: var(--admin-label-2);
+}
+
+.shell--admin .shell-search input {
+	height: 38px;
+	border: 1px solid var(--admin-control-border);
+	border-radius: var(--admin-radius-s);
+	background: var(--admin-bg-cell);
+	color: var(--admin-label);
+	font-family: var(--admin-font);
+	font-size: 0.875rem;
+}
+
+.shell--admin .shell-search input::placeholder {
+	color: var(--admin-label-2);
+}
+
+.shell--admin .shell-search input:hover {
+	background: var(--admin-bg-cell);
+}
+
+.shell--admin .shell-search-icon,
+.shell--admin .shell-search-filter {
+	color: var(--admin-label-2);
+}
+
+.shell--admin .shell-search-filter:hover {
+	background: var(--admin-fill);
+	color: var(--admin-label);
+}
+
+.shell--admin .shell-topbar .shell-search input:focus {
+	border-color: var(--admin-accent);
+	background: var(--admin-bg-cell);
+	box-shadow: 0 0 0 3px var(--admin-accent-tint-2);
+}
+
+.shell--admin .shell-pill {
+	height: 36px;
+	border: 1px solid var(--admin-hairline);
+	border-radius: var(--admin-radius-s);
+	background: var(--admin-bg-cell);
+	color: var(--admin-label);
+	font-size: 0.8125rem;
+}
+
+.shell--admin .shell-pill .icon {
+	color: var(--admin-label-2);
+}
+
+.shell--admin .shell-topbar .round-btn {
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--admin-hairline);
+	background: var(--admin-bg-cell);
+	color: var(--admin-label);
+}
+
+.shell--admin .shell-topbar .round-btn:hover {
+	border-color: var(--admin-accent);
+	background: var(--admin-accent-tint);
+	color: var(--admin-accent-text);
+}
+
+.shell--admin .shell-topbar .round-btn-avatar {
+	border-color: var(--admin-accent);
+	background: var(--admin-accent);
+	color: #ffffff;
+}
+
+.shell--admin .shell-topbar .round-btn-avatar:hover {
+	background: var(--blue-hover);
+	color: #ffffff;
+}
+
+.shell--admin .shell-bell-dot {
+	box-shadow: 0 0 0 2px var(--admin-bg-cell);
+}
+
+.shell--admin .shell-content {
+	padding: 28px 32px 48px;
+	border-radius: 0;
+	background: var(--admin-bg-grouped);
+	color: var(--admin-label);
+}
+
+/* ---------- Admin pages: spacing, headers, cards, tables, filters ---------- */
+.admin-page {
+	gap: 20px;
+	color: var(--admin-label, #0f172a);
+	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.admin-page .page-title {
+	margin: 0;
+	font-size: 1.75rem;
+	line-height: 1.22;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: #0f172a;
+}
+
+.admin-page .page-sub {
+	margin: 4px 0 0;
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	color: #3f4754;
+}
+
+/* Page header sits in its own white card. */
+.admin-page > .page-header,
+.admin-page > .portal-toolbar {
+	margin: 0;
+	padding: 20px 24px;
+	border: 1px solid rgba(11, 36, 71, 0.14);
+	border-radius: 14px;
+	background: #ffffff;
+	box-shadow: none;
+}
+
+.admin-page > .portal-toolbar {
+	align-items: center;
+}
+
+.admin-page > .portal-toolbar .page-sub {
+	margin-top: 4px;
+}
+
+/* Cards and charts: white, quiet hairline, no shadow. */
+.admin-page .card,
+.admin-page .maint-card,
+.admin-page .stat-card,
+.admin-page .line-chart {
+	border: 1px solid rgba(11, 36, 71, 0.14);
+	border-radius: 14px;
+	background: #ffffff;
+	box-shadow: none;
+	color: #0f172a;
+}
+
+.admin-page .card-title,
+.admin-page .maint-card-title {
+	color: #0f172a;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.admin-page .maint-card-sub {
+	color: #3f4754;
+}
+
+/* Admin home shortcuts read as a row of quiet secondary links. */
+.admin-page > .portal-inline > li > .card-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 36px;
+	padding: 6px 14px;
+	border-radius: 10px;
+	background: var(--blue-50);
+	color: var(--blue-dark);
+}
+
+.admin-page > .portal-inline > li > .card-link:hover {
+	background: var(--blue-100);
+	color: var(--blue-dark);
+}
+
+/* Forms: labels and fields */
+.admin-page .portal-field {
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: #0f172a;
+}
+
+.admin-page .portal-field input,
+.admin-page .portal-field select,
+.admin-page .portal-field textarea,
+.admin-page .portal-search input {
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid rgba(11, 36, 71, 0.22);
+	border-radius: 10px;
+	background: #ffffff;
+	color: #0f172a;
+	font-size: 0.9375rem;
+}
+
+.admin-page .portal-field input:focus-visible,
+.admin-page .portal-field select:focus-visible,
+.admin-page .portal-field textarea:focus-visible,
+.admin-page .portal-search input:focus-visible {
+	outline: none;
+	border-color: var(--blue);
+	box-shadow: 0 0 0 3px var(--blue-100);
+}
+
+/* Tables: the table, its search and pager share one white card. */
+.admin-page .portal-table {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px 20px 20px;
+	border: 1px solid rgba(11, 36, 71, 0.14);
+	border-radius: 14px;
+	background: #ffffff;
+	box-shadow: none;
+}
+
+.admin-page .data-table-wrap {
+	margin-inline: 0;
+	border: 1px solid rgba(11, 36, 71, 0.14);
+	border-radius: 10px;
+	overflow: auto;
+}
+
+.admin-page .portal-search {
+	max-width: 360px;
+}
+
+.admin-page .data-table {
+	border-collapse: separate;
+	border-spacing: 0;
+	color: #0f172a;
+}
+
+.admin-page .data-table th,
+.admin-page .data-table td {
+	border-bottom: 1px solid rgba(11, 36, 71, 0.14);
+}
+
+.admin-page .data-table thead th {
+	background: #f7f8fd;
+	color: #3f4754;
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+}
+
+.admin-page .data-table td {
+	font-size: 0.875rem;
+	color: #0f172a;
+}
+
+.admin-page .data-table tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.admin-page .data-table tbody tr.is-clickable:hover td {
+	background: var(--blue-50);
+}
+
+/* Segmented filters: light track, white selected segment, company-blue label. */
+.admin-page .log-filters {
+	align-self: flex-start;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 10px;
+	background: rgba(120, 120, 128, 0.12);
+}
+
+.admin-page .log-filter {
+	min-height: 32px;
+	padding: 5px 14px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: #3f4754;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.admin-page .log-filter:hover {
+	color: #0f172a;
+}
+
+.admin-page .log-filter.is-active {
+	background: #ffffff;
+	color: var(--blue-dark);
+	box-shadow: 0 1px 2px rgba(15, 27, 61, 0.12);
+}
+
+.admin-page .log-filter:focus-visible {
+	outline: 2.5px solid var(--blue);
+	outline-offset: 2px;
+}
+
+/* ---------- Admin buttons: same redesigned primary and secondary as Sales ---------- */
+.shell--admin .btn.btn-primary,
+.shell--admin .btn.btn-secondary,
+.admin-page .btn.btn-primary,
+.admin-page .btn.btn-secondary {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 9px 20px;
+	border: 1.5px solid transparent;
+	border-radius: 12px;
+	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.25;
+	letter-spacing: -0.005em;
+}
+
+.shell--admin .btn.btn-primary,
+.admin-page .btn.btn-primary {
+	background: #264dcd;
+	border-color: #264dcd;
+	color: #ffffff;
+}
+
+.shell--admin .btn.btn-primary:hover:not(:disabled),
+.admin-page .btn.btn-primary:hover:not(:disabled) {
+	background: #3459d6;
+	border-color: #3459d6;
+	color: #ffffff;
+}
+
+.shell--admin .btn.btn-primary:active:not(:disabled),
+.admin-page .btn.btn-primary:active:not(:disabled) {
+	background: #2049cf;
+	border-color: #2049cf;
+	transform: scale(0.98);
+}
+
+.shell--admin .btn.btn-secondary,
+.admin-page .btn.btn-secondary {
+	background: #ffffff;
+	border: 1.5px solid #264dcd;
+	color: #2049cf;
+}
+
+.shell--admin .btn.btn-secondary:hover:not(:disabled),
+.admin-page .btn.btn-secondary:hover:not(:disabled) {
+	background: #eef2ff;
+	border-color: #3459d6;
+	color: #2049cf;
+}
+
+.shell--admin .btn.btn-secondary:active:not(:disabled),
+.admin-page .btn.btn-secondary:active:not(:disabled) {
+	background: #dbe3fb;
+	border-color: #2049cf;
+	transform: scale(0.98);
+}
+
+.shell--admin .btn.btn-primary:disabled,
+.shell--admin .btn.btn-secondary:disabled,
+.admin-page .btn.btn-primary:disabled,
+.admin-page .btn.btn-secondary:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.shell--admin .btn.btn-primary:focus-visible,
+.shell--admin .btn.btn-secondary:focus-visible,
+.admin-page .btn.btn-primary:focus-visible,
+.admin-page .btn.btn-secondary:focus-visible {
+	outline: 3px solid #264dcd;
+	outline-offset: 2px;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+	.shell--admin .shell-sidebar {
+		background: var(--admin-sidebar-bg);
+		border-right: 0;
+		padding: 16px 12px;
+		padding-left: max(12px, env(safe-area-inset-left));
+	}
+	.shell--admin .shell-drawer-close {
+		border-color: rgba(255, 255, 255, 0.25);
+		background: rgba(255, 255, 255, 0.08);
+		color: #ffffff;
+	}
+	.shell--admin .shell-topbar {
+		padding: 10px 16px;
+	}
+	.shell--admin .shell-content {
+		padding: 18px 16px 36px;
+		border-radius: 0;
+	}
+	.shell--admin .nav-link,
+	.shell--admin .shell-topbar .round-btn {
+		min-height: 44px;
+	}
+	.shell--admin .shell-topbar .round-btn {
+		width: 44px;
+		height: 44px;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.shell--admin .shell-topbar {
+		background: #f7f8fd;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	.shell--admin {
+		--admin-label-2: #334155;
+		--admin-hairline: rgba(15, 23, 42, 0.55);
+		--admin-control-border: rgba(15, 23, 42, 0.55);
+	}
+	.admin-page > .page-header,
+	.admin-page > .portal-toolbar,
+	.admin-page .card,
+	.admin-page .maint-card,
+	.admin-page .stat-card,
+	.admin-page .line-chart,
+	.admin-page .portal-table,
+	.admin-page .data-table-wrap {
+		border-color: #64748b;
+		border-width: 1.5px;
+	}
 }

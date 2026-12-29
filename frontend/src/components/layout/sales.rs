@@ -60,7 +60,7 @@ pub(super) fn main_group(access: &Access) -> NavItem {
             Route::SalesRankings {},
         ));
     }
-    group("sales", "Sales", icons::TRENDING_UP, false, children)
+    group("sales", "Sales", icons::TRENDING_UP, children)
 }
 
 /// Sales department sidebar: Dashboard first, then the Sales pages.

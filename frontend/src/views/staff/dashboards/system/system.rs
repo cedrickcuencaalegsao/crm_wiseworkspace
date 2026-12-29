@@ -927,7 +927,7 @@ pub fn SystemDashboard() -> Element {
         .collect();
 
     rsx! {
-        section { class: "page page--system",
+        section { class: "page page--system admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "System performance" }
                 p { class: "page-sub", "Uptime, API latency, errors, and retries." }

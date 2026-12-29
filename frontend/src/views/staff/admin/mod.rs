@@ -15,7 +15,7 @@ pub fn AdminHome() -> Element {
     let ws = use_workspace().snapshot();
     let nav = navigator();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Admin" }
                 p { class: "page-sub",
@@ -285,7 +285,7 @@ pub fn AdminMasterlists() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Masterlists" }
                 p { class: "page-sub",
@@ -383,7 +383,7 @@ pub fn AdminUsers() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Users and roles" }
                 p { class: "page-sub",
@@ -494,7 +494,7 @@ pub fn AdminPackages() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Packages and services" }
             }
@@ -619,7 +619,7 @@ pub fn AdminRecords() -> Element {
         ),
     };
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Records" }
                 p { class: "page-sub",
@@ -706,7 +706,7 @@ pub fn AdminAudit() -> Element {
         ],
     }));
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             if !notice().is_empty() {
                 Notice { tone: "error", text: notice() }
             }
@@ -745,7 +745,7 @@ pub fn AdminArchive() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Archive" }
                 p { class: "page-sub", "Deleted records wait here and can be restored." }
@@ -781,7 +781,7 @@ pub fn AdminBackups() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Backups" }
                 p { class: "page-sub",
@@ -834,7 +834,7 @@ pub fn AdminErrors() -> Element {
         .collect();
     let detail = ws.errors.iter().find(|e| e.id == selected()).cloned();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Error reports" }
                 p { class: "page-sub",
@@ -876,7 +876,7 @@ pub fn AdminWorkflows() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             div { class: "page-header",
                 h1 { class: "page-title", "Workflows" }
                 p { class: "page-sub", "Open a rule to toggle it. Edit the condition below." }
@@ -924,7 +924,7 @@ pub fn AdminApi() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack",
+        section { class: "portal-stack admin-page",
             PageToolbar {
                 title: "API and transfer".to_owned(),
                 subtitle: "Create a key, or export and import a JSON snapshot of leads.".to_owned(),
