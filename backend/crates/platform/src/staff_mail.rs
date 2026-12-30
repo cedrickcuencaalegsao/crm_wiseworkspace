@@ -35,22 +35,27 @@ pub struct StaffMailer {
 
 impl StaffMailer {
     pub fn new(settings: &StaffMailSettings) -> Result<Self, String> {
-        let tls_parameters = TlsParameters::new(settings.smtp_host.clone())
-            .map_err(|_| format!("cannot set up TLS for mail.smtp_host '{}'", settings.smtp_host))?;
+        let tls_parameters = TlsParameters::new(settings.smtp_host.clone()).map_err(|_| {
+            format!(
+                "cannot set up TLS for mail.smtp_host '{}'",
+                settings.smtp_host
+            )
+        })?;
         let tls = if settings.smtp_port == 465 {
             Tls::Wrapper(tls_parameters)
         } else {
             Tls::Opportunistic(tls_parameters)
         };
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&settings.smtp_host)
-            .port(settings.smtp_port)
-            .tls(tls)
-            .credentials(Credentials::new(
-                settings.smtp_username.clone(),
-                settings.smtp_password.clone(),
-            ))
-            .timeout(Some(SMTP_TIMEOUT))
-            .build();
+        let transport =
+            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&settings.smtp_host)
+                .port(settings.smtp_port)
+                .tls(tls)
+                .credentials(Credentials::new(
+                    settings.smtp_username.clone(),
+                    settings.smtp_password.clone(),
+                ))
+                .timeout(Some(SMTP_TIMEOUT))
+                .build();
         Ok(Self {
             transport,
             from_email: header_safe(&settings.from_email),
@@ -65,8 +70,9 @@ impl StaffMailer {
         to_name: &str,
         code: &str,
     ) -> Result<(), String> {
-        let from = mailbox(&self.from_email, &self.from_name)
-            .map_err(|_| "mail.from_email or mail.from_name is not a valid sender address".to_owned())?;
+        let from = mailbox(&self.from_email, &self.from_name).map_err(|_| {
+            "mail.from_email or mail.from_name is not a valid sender address".to_owned()
+        })?;
         let to = mailbox(&header_safe(to_email), &header_safe(to_name))
             .map_err(|_| "recipient email address is missing or invalid".to_owned())?;
 
@@ -104,19 +110,15 @@ impl StaffMailer {
             .multipart(MultiPart::alternative_plain_html(text, html))
             .map_err(|_| "cannot build the email message".to_owned())?;
 
-        self.transport
-            .send(message)
-            .await
-            .map(|_| ())
-            .map_err(|e| {
-                if let Some(code) = e.status() {
-                    format!("SMTP server rejected the email ({})", u16::from(code))
-                } else if e.is_timeout() {
-                    "SMTP connection timed out".to_owned()
-                } else {
-                    "cannot send through the SMTP server".to_owned()
-                }
-            })
+        self.transport.send(message).await.map(|_| ()).map_err(|e| {
+            if let Some(code) = e.status() {
+                format!("SMTP server rejected the email ({})", u16::from(code))
+            } else if e.is_timeout() {
+                "SMTP connection timed out".to_owned()
+            } else {
+                "cannot send through the SMTP server".to_owned()
+            }
+        })
     }
 
     /// Emails a person whose staff access request was approved, with a link to set
@@ -127,8 +129,9 @@ impl StaffMailer {
         to_name: &str,
         link: &str,
     ) -> Result<(), String> {
-        let from = mailbox(&self.from_email, &self.from_name)
-            .map_err(|_| "mail.from_email or mail.from_name is not a valid sender address".to_owned())?;
+        let from = mailbox(&self.from_email, &self.from_name).map_err(|_| {
+            "mail.from_email or mail.from_name is not a valid sender address".to_owned()
+        })?;
         let to = mailbox(&header_safe(to_email), &header_safe(to_name))
             .map_err(|_| "recipient email address is missing or invalid".to_owned())?;
 
@@ -170,19 +173,15 @@ impl StaffMailer {
             .multipart(MultiPart::alternative_plain_html(text, html))
             .map_err(|_| "cannot build the email message".to_owned())?;
 
-        self.transport
-            .send(message)
-            .await
-            .map(|_| ())
-            .map_err(|e| {
-                if let Some(code) = e.status() {
-                    format!("SMTP server rejected the email ({})", u16::from(code))
-                } else if e.is_timeout() {
-                    "SMTP connection timed out".to_owned()
-                } else {
-                    "cannot send through the SMTP server".to_owned()
-                }
-            })
+        self.transport.send(message).await.map(|_| ()).map_err(|e| {
+            if let Some(code) = e.status() {
+                format!("SMTP server rejected the email ({})", u16::from(code))
+            } else if e.is_timeout() {
+                "SMTP connection timed out".to_owned()
+            } else {
+                "cannot send through the SMTP server".to_owned()
+            }
+        })
     }
     /// Emails an administrator that someone asked for a staff account, with a link
     /// that opens that request on the admin Access requests page.
@@ -196,8 +195,9 @@ impl StaffMailer {
         reason: &str,
         link: &str,
     ) -> Result<(), String> {
-        let from = mailbox(&self.from_email, &self.from_name)
-            .map_err(|_| "mail.from_email or mail.from_name is not a valid sender address".to_owned())?;
+        let from = mailbox(&self.from_email, &self.from_name).map_err(|_| {
+            "mail.from_email or mail.from_name is not a valid sender address".to_owned()
+        })?;
         let to = mailbox(&header_safe(to_email), &header_safe(to_name))
             .map_err(|_| "recipient email address is missing or invalid".to_owned())?;
 
@@ -214,8 +214,16 @@ impl StaffMailer {
         };
         let name_text = header_safe(requester_name);
         let email_text = header_safe(requester_email);
-        let team_text = if team.trim().is_empty() { "Not given".to_owned() } else { header_safe(team.trim()) };
-        let reason_text = if reason.trim().is_empty() { "Not given".to_owned() } else { header_safe(reason.trim()) };
+        let team_text = if team.trim().is_empty() {
+            "Not given".to_owned()
+        } else {
+            header_safe(team.trim())
+        };
+        let reason_text = if reason.trim().is_empty() {
+            "Not given".to_owned()
+        } else {
+            header_safe(reason.trim())
+        };
         let link_text = header_safe(link);
         let link_html = escape_html(&link_text);
 
@@ -248,25 +256,25 @@ impl StaffMailer {
             .multipart(MultiPart::alternative_plain_html(text, html))
             .map_err(|_| "cannot build the email message".to_owned())?;
 
-        self.transport
-            .send(message)
-            .await
-            .map(|_| ())
-            .map_err(|e| {
-                if let Some(code) = e.status() {
-                    format!("SMTP server rejected the email ({})", u16::from(code))
-                } else if e.is_timeout() {
-                    "SMTP connection timed out".to_owned()
-                } else {
-                    "cannot send through the SMTP server".to_owned()
-                }
-            })
+        self.transport.send(message).await.map(|_| ()).map_err(|e| {
+            if let Some(code) = e.status() {
+                format!("SMTP server rejected the email ({})", u16::from(code))
+            } else if e.is_timeout() {
+                "SMTP connection timed out".to_owned()
+            } else {
+                "cannot send through the SMTP server".to_owned()
+            }
+        })
     }
 }
 
 fn mailbox(email: &str, name: &str) -> Result<Mailbox, lettre::address::AddressError> {
     let address: lettre::address::Address = email.parse()?;
-    let name = if name.is_empty() { None } else { Some(name.to_owned()) };
+    let name = if name.is_empty() {
+        None
+    } else {
+        Some(name.to_owned())
+    };
     Ok(Mailbox::new(name, address))
 }
 

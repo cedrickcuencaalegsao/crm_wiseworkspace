@@ -1,0 +1,10 @@
+[package]
+name = "runtime"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+auth = { path = "../auth" }
+platform = { path = "../platform" }
+redis = { version = "1.8.4", features = ["tokio-comp", "connection-manager"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres"] }

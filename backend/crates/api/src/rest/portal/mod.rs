@@ -10,13 +10,10 @@ mod profile;
 use std::sync::Arc;
 
 use axum::{
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    http::StatusCode,
     routing::{get, patch, post},
     Json, Router,
 };
-use serde::Serialize;
-
-use auth::PortalIdentity;
 
 use crate::ApiState;
 
@@ -32,7 +29,10 @@ pub(super) fn routes() -> Router<Arc<ApiState>> {
         // C.3 Documents upload / re-upload / download
         .route("/documents", get(case_flow::list_documents))
         .route("/documents/upload", post(case_flow::upload_document))
-        .route("/documents/{id}/download", get(case_flow::download_document))
+        .route(
+            "/documents/{id}/download",
+            get(case_flow::download_document),
+        )
         // C.4 & C.5 Live applications & visa tracking
         .route("/applications", get(case_flow::list_applications))
         .route("/visa", get(case_flow::list_visa_files))
@@ -66,66 +66,4 @@ pub(super) fn webhook_routes() -> Router<Arc<ApiState>> {
     Router::new().route("/stripe", post(billing::stripe_webhook))
 }
 
-#[derive(Serialize)]
-pub(super) struct ErrorBody {
-    pub error: &'static str,
-    pub message: String,
-}
-
-pub(super) type ApiResult<T> = Result<Json<T>, (StatusCode, Json<ErrorBody>)>;
-
-pub(super) fn api_err(
-    status: StatusCode,
-    error: &'static str,
-    message: impl Into<String>,
-) -> (StatusCode, Json<ErrorBody>) {
-    (
-        status,
-        Json(ErrorBody {
-            error,
-            message: message.into(),
-        }),
-    )
-}
-
-pub(super) fn require_portal_caller(
-    state: &ApiState,
-    headers: &HeaderMap,
-) -> Result<PortalIdentity, (StatusCode, Json<ErrorBody>)> {
-    let raw = headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    let token = raw
-        .strip_prefix("Bearer ")
-        .or_else(|| raw.strip_prefix("bearer "))
-        .unwrap_or("")
-        .trim();
-    state.portal.verify_access(token).map_err(|failure| {
-        (
-            StatusCode::from_u16(failure.status_code()).unwrap_or(StatusCode::UNAUTHORIZED),
-            Json(ErrorBody {
-                error: failure.code(),
-                message: failure.message().to_owned(),
-            }),
-        )
-    })
-}
-
-pub(super) fn is_uuid_like(raw: &str) -> bool {
-    let s = raw.trim();
-    if s.len() != 36 {
-        return false;
-    }
-    for (idx, b) in s.bytes().enumerate() {
-        let hyphen = matches!(idx, 8 | 13 | 18 | 23);
-        if hyphen {
-            if b != b'-' {
-                return false;
-            }
-        } else if !b.is_ascii_hexdigit() {
-            return false;
-        }
-    }
-    true
-}
+pub(super) type ApiResult<T> = Result<Json<T>, (StatusCode, Json<serde_json::Value>)>;

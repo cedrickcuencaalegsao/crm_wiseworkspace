@@ -57,19 +57,6 @@ struct Snapshot {
     items: Vec<NoteBody>,
 }
 
-#[derive(Serialize)]
-struct Push {
-    #[serde(rename = "type")]
-    message_type: &'static str,
-    id: String,
-    kind: String,
-    title: String,
-    body: String,
-    link: String,
-    #[serde(rename = "createdAt")]
-    created_at: String,
-}
-
 async fn connect(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<TokenQuery>,
@@ -195,45 +182,16 @@ pub async fn notify_staff(
     body: &str,
     link: &str,
 ) {
-    let inserted = sqlx::query_as::<_, NoteRow>(
-        r#"
-        INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link)
-        VALUES ('staff', $1::uuid, $2, $3, $4, $5)
-        RETURNING id::text AS id,
-                  kind,
-                  title,
-                  COALESCE(body, '') AS body,
-                  COALESCE(link, '') AS link,
-                  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
-        "#,
+    platform::live::notify_staff(
+        &state.db,
+        &state.redis,
+        recipient_id,
+        kind,
+        title,
+        body,
+        link,
     )
-    .bind(recipient_id)
-    .bind(kind)
-    .bind(title)
-    .bind(body)
-    .bind(link)
-    .fetch_one(&state.db)
     .await;
-    let row = match inserted {
-        Ok(row) => row,
-        Err(error) => {
-            tracing::error!(%error, "notification insert failed");
-            return;
-        }
-    };
-    let push = Push {
-        message_type: "notification",
-        id: row.id,
-        kind: row.kind,
-        title: row.title,
-        body: row.body,
-        link: row.link,
-        created_at: row.created_at,
-    };
-    let Ok(payload) = serde_json::to_string(&push) else {
-        return;
-    };
-    sse::publish_notification(&state.redis, recipient_id, &payload).await;
 }
 
 impl NoteRow {

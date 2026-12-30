@@ -4,6 +4,16 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+platform = { path = "../platform" }
+leads = { path = "../leads" }
+proposals = { path = "../proposals" }
+contracts = { path = "../contracts" }
+finance = { path = "../finance" }
+planning = { path = "../planning" }
+reference = { path = "../reference" }
+audit = { path = "../audit" }
+admin = { path = "../admin" }
+clients = { path = "../clients" }
 argon2 = "0.5"
 auth = { path = "../auth" }
 async-graphql = "7"
@@ -30,3 +40,5 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tower-http = { version = "0.7.1", features = ["trace", "request-id"] }
 tracing = "0.1"
+runtime = { path = "../runtime" }
+reporting = { path = "../reporting" }
