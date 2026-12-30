@@ -84,9 +84,13 @@ pub fn RecordTable(
     server_search: bool,
     #[props(default)]
     on_search: Option<EventHandler<String>>,
+    /// Show a "Rows per page" choice (10, 25, 50, 100) in the pager.
+    #[props(default = false)]
+    page_size_choice: bool,
 ) -> Element {
     let mut query = use_signal(String::new);
     let mut page = use_signal(|| 0usize);
+    let mut chosen_size = use_signal(|| PAGE_SIZE);
     let needle = if server_paged || server_search {
         String::new()
     } else {
@@ -106,6 +110,8 @@ pub fn RecordTable(
     };
     let page_size = if server_paged {
         filtered.len().max(1)
+    } else if page_size_choice {
+        chosen_size().max(1)
     } else {
         PAGE_SIZE
     };
@@ -196,7 +202,26 @@ pub fn RecordTable(
             }
             if !server_paged {
             div { class: "portal-pager",
-                span { "{showing} · {PAGE_SIZE} per page" }
+                if page_size_choice {
+                    span { "{showing}" }
+                    label { class: "portal-page-size",
+                        span { "Rows per page" }
+                        select {
+                            value: "{page_size}",
+                            onchange: move |e: FormEvent| {
+                                if let Ok(size) = e.value().parse::<usize>() {
+                                    chosen_size.set(size);
+                                    page.set(0);
+                                }
+                            },
+                            for size in [10usize, 25, 50, 100] {
+                                option { key: "{size}", value: "{size}", selected: size == page_size, "{size}" }
+                            }
+                        }
+                    }
+                } else {
+                    span { "{showing} · {PAGE_SIZE} per page" }
+                }
                 SecondaryButton {
                     disabled: page_index == 0,
                     onclick: move |_| page.set(page_index.saturating_sub(1)),

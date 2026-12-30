@@ -169,7 +169,9 @@ impl Access {
             Route::SystemDashboard {}
             | Route::AdminHome {}
             | Route::AdminMasterlists {}
-            | Route::AdminUsers {}
+            | Route::AdminUsers { tab: _ }
+            | Route::AdminRole { id: _ }
+            | Route::AdminAccessRequests { request: _ }
             | Route::AdminPackages {}
             | Route::AdminRecords {}
             | Route::AdminAudit {}
@@ -177,7 +179,12 @@ impl Access {
             | Route::AdminBackups {}
             | Route::AdminErrors {}
             | Route::AdminWorkflows {}
-            | Route::AdminApi {} => self.admin,
+            | Route::AdminApi {}
+            | Route::AdminInstitutions {}
+            | Route::AdminSettings {}
+            | Route::AdminReports {}
+            | Route::AdminBranches {}
+            | Route::AdminClients {} => self.admin,
             _ => true,
         }
     }

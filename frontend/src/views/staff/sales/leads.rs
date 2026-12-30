@@ -16,7 +16,7 @@ use crate::components::stat_card::{StatAccent, StatCard};
 use crate::components::topbar::use_shell_search;
 use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
-use crate::state::{restore_order, use_workspace, CalendarItem, Lead, LEAD_STAGES};
+use crate::state::{restore_order, use_workspace, CalendarItem, Lead};
 
 fn officers(ws: &crate::state::Workspace) -> Vec<(String, String)> {
     let mut people = vec![("".into(), "Unassigned".into())];
@@ -89,12 +89,6 @@ fn local_duplicates(
         .collect()
 }
 
-fn named_options(items: &[&str]) -> Vec<(String, String)> {
-    items
-        .iter()
-        .map(|item| ((*item).to_owned(), (*item).to_owned()))
-        .collect()
-}
 
 fn lead_matches(lead: &crate::leads_api::BoardLead, query: &str) -> bool {
     if query.is_empty() {
@@ -404,19 +398,6 @@ impl LeadEditDraft {
     }
 }
 
-const LANGUAGE_CHOICES: [&str; 6] = [
-    "English", "Tagalog", "Cebuano", "Korean", "Japanese", "Chinese",
-];
-const TIMEZONE_CHOICES: [&str; 8] = [
-    "Asia/Manila",
-    "Asia/Seoul",
-    "Asia/Tokyo",
-    "Asia/Dubai",
-    "Australia/Sydney",
-    "Europe/London",
-    "America/Toronto",
-    "America/Vancouver",
-];
 
 fn choices_with_current(list: &[&str], current: &str, empty: &str) -> Vec<(String, String)> {
     let mut out = vec![(String::new(), empty.to_owned())];
@@ -441,6 +422,7 @@ fn LeadInfoEditor(
     on_done: EventHandler<()>,
 ) -> Element {
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let toasts = crate::live::use_toasts();
     let toast_seq = use_signal(|| 0u64);
     let mut saving = use_signal(|| false);
@@ -508,13 +490,32 @@ fn LeadInfoEditor(
             shown_partner(&record.partner_name, &record.partner_kind),
         ));
     }
-    let mut source_options = crate::leads_api::source_options();
+    let mut source_options = lookups.read().lead_source_options();
     if !current.source.is_empty() && !source_options.iter().any(|(id, _)| id == &current.source) {
         source_options.push((current.source.clone(), current.source.clone()));
     }
-    let language_options =
-        choices_with_current(&LANGUAGE_CHOICES, &current.preferred_language, "Not set");
-    let timezone_options = choices_with_current(&TIMEZONE_CHOICES, &current.timezone, "Not set");
+    let language_choices: Vec<String> = lookups
+        .read()
+        .choices("language")
+        .into_iter()
+        .map(|(code, _)| code)
+        .collect();
+    let timezone_choices: Vec<String> = lookups
+        .read()
+        .choices("timezone")
+        .into_iter()
+        .map(|(code, _)| code)
+        .collect();
+    let language_options = choices_with_current(
+        &language_choices.iter().map(String::as_str).collect::<Vec<_>>(),
+        &current.preferred_language,
+        "Not set",
+    );
+    let timezone_options = choices_with_current(
+        &timezone_choices.iter().map(String::as_str).collect::<Vec<_>>(),
+        &current.timezone,
+        "Not set",
+    );
 
     let save = move |_| {
         if saving() || locked {
@@ -801,8 +802,6 @@ fn proposal_locked(status: &str) -> bool {
     matches!(status, "approved" | "sent" | "viewed" | "confirmed")
 }
 
-const PROPOSAL_CURRENCIES: [&str; 6] = ["PHP", "USD", "CAD", "AUD", "KRW", "EUR"];
-const PROPOSAL_SERVICES: [&str; 2] = ["Student pathway", "FSW pathway"];
 
 /// Capitalizes a stored status or stage such as "lost" for display.
 fn shown_capitalized(value: &str) -> String {
@@ -879,6 +878,8 @@ fn stage_step_state(current_stage: &str, current_status: &str, step: &str) -> &'
 /// Horizontal stage tracker; stages the lead has not reached stay gray and disabled.
 #[component]
 fn LeadStageStepper(stage: String, status: String) -> Element {
+    let lookups = crate::lookups::use_lookups();
+    let stage_names = lookups.read().lead_stage_names();
     let current_key = if stage.trim().is_empty() {
         stage_key(&status)
     } else {
@@ -900,7 +901,7 @@ fn LeadStageStepper(stage: String, status: String) -> Element {
                 }
             }
             ol { class: "lw-stages", "aria-label": "Lead stages",
-                for (index , label) in LEAD_STAGES.iter().enumerate() {
+                for (index , label) in stage_names.iter().enumerate() {
                     {
                         let state = stage_step_state(&stage, &status, label);
                         let tone = stage_key(label);
@@ -952,6 +953,7 @@ fn LeadProposalCard(
     on_changed: EventHandler<()>,
 ) -> Element {
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let toasts = crate::live::use_toasts();
     let toast_seq = use_signal(|| 0u64);
     let mut proposal = use_signal(|| None::<crate::proposals_api::LeadProposal>);
@@ -998,18 +1000,25 @@ fn LeadProposalCard(
     let under_review = status == "pending";
     let frozen = locked || proposal_locked(&status);
     let current = draft();
+    let proposal_services = lookups.read().proposal_template_names();
+    let proposal_currencies: Vec<String> = lookups
+        .read()
+        .choices("currency")
+        .into_iter()
+        .map(|(code, _)| code)
+        .collect();
     let mut service_options = vec![(String::new(), "Not set".to_owned())];
-    for service in PROPOSAL_SERVICES {
-        service_options.push((service.to_owned(), service.to_owned()));
+    for service in &proposal_services {
+        service_options.push((service.clone(), service.clone()));
     }
-    if !current.template.is_empty() && !PROPOSAL_SERVICES.contains(&current.template.as_str()) {
+    if !current.template.is_empty() && !proposal_services.contains(&current.template) {
         service_options.push((current.template.clone(), current.template.clone()));
     }
-    let mut currency_options: Vec<(String, String)> = PROPOSAL_CURRENCIES
+    let mut currency_options: Vec<(String, String)> = proposal_currencies
         .iter()
-        .map(|code| ((*code).to_owned(), (*code).to_owned()))
+        .map(|code| (code.clone(), code.clone()))
         .collect();
-    if !current.currency.is_empty() && !PROPOSAL_CURRENCIES.contains(&current.currency.as_str()) {
+    if !current.currency.is_empty() && !proposal_currencies.contains(&current.currency) {
         currency_options.push((current.currency.clone(), current.currency.clone()));
     }
 
@@ -1358,6 +1367,7 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
     let nav = navigator();
     let access = use_access();
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let counts = crate::leads_api::use_new_lead_refresh();
     let mut remote = use_signal(|| None::<crate::leads_api::LeadRecord>);
     let mut missing = use_signal(|| false);
@@ -1535,15 +1545,8 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
             .map(|row| row.assignee_name.as_str())
             .unwrap_or(""),
     );
-    let kinds = vec![
-        ("call".into(), "Call".into()),
-        ("meeting".into(), "Meeting".into()),
-        ("email".into(), "Email".into()),
-    ];
-    let slots: Vec<(String, String)> = crate::state::SCHEDULES
-        .iter()
-        .map(|s| (s.to_string(), s.to_string()))
-        .collect();
+    let kinds = lookups.read().choices("lead_engagement_kind");
+    let slots: Vec<(String, String)> = lookups.read().choices("lead_schedule");
 
     let manage_cards = rsx! {
         div { class: "lw-manage-split",
@@ -1770,9 +1773,11 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
     };
 
 
-    let mkt_stages: Vec<(String, String)> = crate::state::LEAD_STAGES
+    let mkt_stages: Vec<(String, String)> = lookups
+        .read()
+        .lead_stage_names()
         .iter()
-        .filter(|s| **s != "Converted" || stage_label.eq_ignore_ascii_case("converted"))
+        .filter(|s| s.as_str() != "Converted" || stage_label.eq_ignore_ascii_case("converted"))
         .map(|s| (s.to_string(), s.to_string()))
         .collect();
     let marketing_cards = rsx! {
@@ -1927,6 +1932,9 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
                         span { class: "{rating_class}", "{rating_text}" }
                         if converted {
                             span { class: "lw-pill lw-converted-pill", "Converted" }
+                        }
+                        if profile.as_ref().is_some_and(|row| row.deadline_flagged) {
+                            span { class: "lw-pill lead-deadline-flag", title: "Past its 3-day deadline", "Overdue" }
                         }
                     }
                 }
@@ -2568,6 +2576,7 @@ pub fn SalesLeads(
     let nav = navigator();
     let access = use_access();
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let counts = crate::leads_api::use_new_lead_refresh();
     let mut board = use_signal(crate::leads_api::KanbanPage::default);
     let mut board_loading = use_signal(|| true);
@@ -2693,6 +2702,11 @@ pub fn SalesLeads(
                 Cell::text(String::new()),
                 Cell::text("0".to_owned()),
                 Cell::badge(lead.stage.clone()),
+                if lead.deadline_flagged {
+                    Cell::badge("Overdue".to_owned())
+                } else {
+                    Cell::text(String::new())
+                },
             ],
         })
         .collect();
@@ -2726,14 +2740,8 @@ pub fn SalesLeads(
     // Marketing users can add leads on Marketing Leads, so they keep that action
     // on Lead management -> Leads. /sales/leads keeps its original rule.
     let can_add = access.admin || access.sales_manager || (show_graphs && access.marketing);
-    let sources = crate::leads_api::source_options();
-    let interests = named_options(&[
-        "Student Visa",
-        "Tourist Visa",
-        "Work Permit",
-        "Study Program",
-        "Permanent Residence",
-    ]);
+    let sources = lookups.read().lead_source_options();
+    let interests = lookups.read().choices("interest");
     let lead_stats: Vec<LeadStat> = stat_order()
         .iter()
         .filter_map(|id| {
@@ -2780,17 +2788,15 @@ pub fn SalesLeads(
             .map(|t: &crate::leads_api::StageTotal| (f64::from(t.total), f64::from(t.unassigned)))
             .unwrap_or((0.0, 0.0))
     };
-    let chart_labels: Vec<String> = LEAD_STAGES
+    let chart_stages = lookups.read().lead_stage_names();
+    let chart_labels: Vec<String> = chart_stages.clone();
+    let stage_total_values: Vec<f64> = chart_stages
         .iter()
-        .map(|s: &&str| -> String { (*s).to_owned() })
+        .map(|s| stage_total(s).0)
         .collect();
-    let stage_total_values: Vec<f64> = LEAD_STAGES
+    let stage_unassigned_values: Vec<f64> = chart_stages
         .iter()
-        .map(|s: &&str| -> f64 { stage_total(s).0 })
-        .collect();
-    let stage_unassigned_values: Vec<f64> = LEAD_STAGES
-        .iter()
-        .map(|s: &&str| -> f64 { stage_total(s).1 })
+        .map(|s| stage_total(s).1)
         .collect();
     let stage_bar_series: Vec<ChartSeries> = vec![
         ChartSeries {
@@ -2829,7 +2835,7 @@ pub fn SalesLeads(
     let bar_footer = format!(
         "{} leads across {} stages",
         format_compact_number(all_leads as f64),
-        LEAD_STAGES.len()
+        chart_stages.len()
     );
     let bar_footer_note = format!("Average score: {board_avg} · Unassigned: {unassigned_count}");
     let funnel_footer = if all_leads > 0 {
@@ -3145,6 +3151,7 @@ pub fn SalesLeads(
                         "Schedule".into(),
                         "Engagements".into(),
                         "Stage".into(),
+                        "Deadline".into(),
                     ],
                     rows,
                     on_open: {
@@ -3384,13 +3391,14 @@ pub fn SalesLeads(
 pub fn SalesPipeline() -> Element {
     let store = use_workspace();
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let mut board = use_signal(|| "Leads".to_owned());
     let mut leads = use_signal(Vec::<crate::leads_api::BoardLead>::new);
     let mut leads_loading = use_signal(|| true);
     let mut reload = use_signal(|| 0u32);
     let mut notice = use_signal(String::new);
     let ws = store.snapshot();
-    let lead_stages: Vec<String> = LEAD_STAGES.iter().map(|s| s.to_string()).collect();
+    let lead_stages: Vec<String> = lookups.read().lead_stage_names();
 
     use_effect(move || {
         let _tick = reload();
@@ -3409,10 +3417,7 @@ pub fn SalesPipeline() -> Element {
         });
     });
 
-    let client_stages: Vec<String> = crate::state::CLIENT_STAGES
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let client_stages: Vec<String> = lookups.read().client_stage_names();
 
     rsx! {
         section { class: "portal-stack sales-page lead-page",

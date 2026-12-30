@@ -1,15 +1,19 @@
+mod admin;
 mod audit;
 mod auth;
 mod calendar;
+mod contracts;
 mod countries;
 mod events;
 mod invoices;
-mod leads;
+pub(crate) mod leads;
+mod lookups;
 mod maintenance;
 mod partners;
 mod payments;
 mod portal;
 mod proposals;
+mod staff_recovery;
 mod system;
 
 pub use maintenance::maintenance_gate;
@@ -27,17 +31,20 @@ pub fn router() -> Router<Arc<ApiState>> {
         Router::new()
             .merge(system::routes())
             .merge(maintenance::routes())
+            .merge(admin::routes())
             .merge(crate::graphql::routes())
             .merge(crate::sse::routes())
             .merge(crate::websocket::routes())
-            .nest("/auth", auth::routes())
+            .nest("/auth", auth::routes().merge(staff_recovery::routes()))
             .nest("/audit", audit::routes())
             .nest("/leads", leads::routes())
             .nest("/marketing-events", events::routes())
             .nest("/partners", partners::routes())
             .nest("/countries", countries::routes())
+            .merge(lookups::routes())
             .nest("/clients", leads::client_routes())
             .nest("/proposals", proposals::routes())
+            .nest("/contracts", contracts::routes())
             .nest("/invoices", invoices::routes())
             .nest("/payments", payments::routes())
             .nest("/portal", portal::routes())

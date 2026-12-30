@@ -54,6 +54,24 @@ pub struct ProposalRecord {
     /// Lead this proposal belongs to. None when the proposal is not linked to a lead.
     #[serde(default)]
     pub lead: Option<ProposalLead>,
+    /// Electronic signatures the client recorded when approving this proposal.
+    #[serde(default)]
+    pub signatures: Vec<ProposalSignature>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ProposalSignature {
+    pub id: String,
+    #[serde(default)]
+    pub signer_type: String,
+    #[serde(default)]
+    pub signer_name: Option<String>,
+    #[serde(default)]
+    pub signature_data: Option<String>,
+    #[serde(default)]
+    pub signed_at: String,
+    #[serde(default)]
+    pub evidence_hash: String,
 }
 
 /// A note (lead comment) or engagement logged on the lead linked to a proposal.
@@ -309,6 +327,25 @@ pub async fn save_lead_proposal(
         token,
         &format!("/api/leads/{lead_id}/proposal"),
         Some(body),
+    )
+    .await
+}
+
+/// Admin e-signature on a proposal.
+pub async fn sign_proposal(
+    token: &str,
+    id: &str,
+    signer_name: &str,
+) -> Result<ProposalRecord, ApiFailure> {
+    read_json(
+        reqwest::Method::POST,
+        token,
+        &format!("/api/proposals/{id}/sign"),
+        Some(serde_json::json!({
+            "signer_name": signer_name,
+            "signature_data": signer_name,
+            "consent_accepted": true
+        })),
     )
     .await
 }

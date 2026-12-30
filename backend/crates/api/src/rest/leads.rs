@@ -40,7 +40,9 @@ SELECT l.id::text AS id,
        COALESCE(l.residence_country_id::text, '') AS residence_country_id,
        COALESCE(l.home_address, '') AS home_address,
        to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
-       to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+       to_char(l.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at,
+       COALESCE(to_char(l.deadline_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS deadline_at,
+       (l.deadline_at IS NOT NULL AND now() > l.deadline_at) AS deadline_passed
 FROM leads l
 LEFT JOIN lead_sources src ON src.id = l.source_id
 LEFT JOIN partner_institutions partner ON partner.id = l.partner_institution_id
@@ -216,6 +218,8 @@ struct LeadRow {
     nationality_country_id: String,
     residence_country_id: String,
     home_address: String,
+    deadline_at: String,
+    deadline_passed: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -258,6 +262,12 @@ pub(super) struct LeadBody {
     residence_country_id: String,
     home_address: String,
     stage_changes: Vec<LeadStageChange>,
+    /// 3 days after the latest assignment, or after creation when unassigned.
+    #[serde(default)]
+    deadline_at: String,
+    /// True when the deadline has passed and the lead is still open.
+    #[serde(default)]
+    deadline_flagged: bool,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -463,6 +473,10 @@ struct LeadListItem {
     created_at: String,
     assigned_at: String,
     assignment_source: String,
+    #[serde(default)]
+    deadline_at: String,
+    #[serde(default)]
+    deadline_flagged: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -804,7 +818,9 @@ async fn list(
                    ''::text AS assigned_by_name,
                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
                    ''::text AS assigned_at,
-                   ''::text AS assignment_source
+                   ''::text AS assignment_source,
+                   COALESCE(to_char(l.deadline_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS deadline_at,
+                   (l.deadline_at IS NOT NULL AND now() > l.deadline_at AND l.status NOT IN ('converted', 'lost')) AS deadline_flagged
             FROM leads l
             LEFT JOIN lead_sources src ON src.id = l.source_id
             LEFT JOIN stages st ON st.id = l.stage_id
@@ -863,7 +879,9 @@ async fn list(
                    merged.assigned_by_name,
                    to_char(merged.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
                    to_char(merged.sort_ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS assigned_at,
-                   merged.assignment_source
+                   merged.assignment_source,
+                   merged.deadline_at,
+                   merged.deadline_flagged
             FROM (
                 (
                     SELECT l.id,
@@ -883,7 +901,9 @@ async fn list(
                            COALESCE(trim(assigner.first_name || ' ' || assigner.last_name), '') AS assigned_by_name,
                            l.created_at,
                            la.assigned_at AS sort_ts,
-                           'history'::text AS assignment_source
+                           'history'::text AS assignment_source,
+                           COALESCE(to_char(l.deadline_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS deadline_at,
+                           (l.deadline_at IS NOT NULL AND now() > l.deadline_at AND l.status NOT IN ('converted', 'lost')) AS deadline_flagged
                     FROM lead_assignments la
                     JOIN leads l ON l.id = la.lead_id
                     LEFT JOIN lead_sources src ON src.id = l.source_id
@@ -924,7 +944,9 @@ async fn list(
                            ''::text AS assigned_by_name,
                            l.created_at,
                            l.updated_at AS sort_ts,
-                           'fallback'::text AS assignment_source
+                           'fallback'::text AS assignment_source,
+                           COALESCE(to_char(l.deadline_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS deadline_at,
+                           (l.deadline_at IS NOT NULL AND now() > l.deadline_at AND l.status NOT IN ('converted', 'lost')) AS deadline_flagged
                     FROM leads l
                     LEFT JOIN lead_sources src ON src.id = l.source_id
                     LEFT JOIN stages st ON st.id = l.stage_id
@@ -4012,6 +4034,7 @@ async fn write_audit(
 
 impl LeadRow {
     fn into_body(self) -> LeadBody {
+        let flagged = deadline_flagged(self.deadline_passed, &self.status);
         LeadBody {
             id: self.id,
             lead_no: self.lead_no,
@@ -4039,6 +4062,8 @@ impl LeadRow {
             created_at: self.created_at,
             updated_at: self.updated_at,
             assignment_note: String::new(),
+            deadline_at: self.deadline_at.clone(),
+            deadline_flagged: flagged,
             comments: Vec::new(),
             assignments: Vec::new(),
             schedules: Vec::new(),
@@ -4097,6 +4122,11 @@ fn clock_time(raw: &str) -> Result<String, (StatusCode, Json<ErrorBody>)> {
     Ok(format!("{hour:02}:{minute:02}"))
 }
 
+/// A lead is flagged when its deadline has passed and it is still open.
+fn deadline_flagged(passed: bool, status: &str) -> bool {
+    passed && !matches!(status, "converted" | "lost")
+}
+
 /// Working day used for automatic lead distribution, in minutes after midnight
 /// (Asia/Manila). Nothing in the configuration sets these, so they follow the
 /// 09:00 default start on the lead capture forms and the 17:00 end of the
@@ -4128,11 +4158,19 @@ struct DayBlock {
     order: usize,
 }
 
+pub(crate) fn clock_minutes_pub(hhmm: &str) -> u32 {
+    clock_minutes(hhmm)
+}
+
 fn clock_minutes(hhmm: &str) -> u32 {
     let mut parts = hhmm.split(':');
     let hours: u32 = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
     let minutes: u32 = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
     hours.min(23) * 60 + minutes.min(59)
+}
+
+pub(crate) fn clock_text_pub(minutes: u32) -> String {
+    clock_text(minutes)
 }
 
 fn clock_text(minutes: u32) -> String {
@@ -4146,56 +4184,83 @@ fn slot_fits(start: u32) -> bool {
         || (start >= DIST_LUNCH_END && end <= DIST_DAY_END)
 }
 
-/// The next free one-hour slot for an officer, one interval after their latest
-/// lead, counting only working time so the slot never starts in lunch.
-fn next_slot(blocks: &[&DayBlock]) -> Option<u32> {
+/// Start times a case officer may open, in minutes after midnight.
+/// Before lunch (09:00-12:00): five one-hour schedules can start at these times.
+/// After lunch (13:00-17:00): seven starts fit; five of them make the preferred 5 + 5.
+pub(crate) const SLOT_CHOICES_BEFORE_LUNCH: [u32; 5] = [9 * 60, 9 * 60 + 30, 10 * 60, 10 * 60 + 30, 11 * 60];
+pub(crate) const SLOT_CHOICES_AFTER_LUNCH: [u32; 7] =
+    [13 * 60, 13 * 60 + 30, 14 * 60, 14 * 60 + 30, 15 * 60, 15 * 60 + 30, 16 * 60];
+
+/// True when 'start' is one of the start times an officer may open.
+pub(crate) fn is_slot_choice(start: u32) -> bool {
+    SLOT_CHOICES_BEFORE_LUNCH.contains(&start) || SLOT_CHOICES_AFTER_LUNCH.contains(&start)
+}
+
+/// Earliest start the officer's next lead may take: one working hour after
+/// their latest lead that day, never inside lunch. None when the day is over.
+fn earliest_next_start(blocks: &[&DayBlock]) -> Option<u32> {
     if blocks.is_empty() {
         return Some(DIST_DAY_START);
     }
     let latest = blocks.iter().map(|block| block.start).max().unwrap_or(0);
     let mut candidate = latest + DIST_INTERVAL;
     if candidate >= DIST_LUNCH_START && candidate < DIST_LUNCH_END {
-        // Carry the part of the interval that fell inside lunch over to after lunch.
         candidate = DIST_LUNCH_END + (candidate - DIST_LUNCH_START);
     }
     if candidate < DIST_DAY_START {
         candidate = DIST_DAY_START;
     }
-    loop {
-        if candidate >= DIST_LUNCH_START && candidate < DIST_LUNCH_END {
-            candidate = DIST_LUNCH_END;
-        }
-        if candidate + DIST_INTERVAL > DIST_DAY_END {
-            return None;
-        }
-        let end = candidate + DIST_INTERVAL;
-        let clash = blocks
-            .iter()
-            .filter(|block| block.start < end && candidate < block.end.max(block.start + 1))
-            .map(|block| block.end.max(block.start + 1))
-            .max();
-        match clash {
-            Some(until) if until > candidate => candidate = until,
-            _ => return slot_fits(candidate).then_some(candidate),
-        }
+    if candidate >= DIST_LUNCH_START && candidate < DIST_LUNCH_END {
+        candidate = DIST_LUNCH_END;
     }
+    (candidate + DIST_INTERVAL <= DIST_DAY_END).then_some(candidate)
+}
+
+/// The earliest slot the officer opened that is still free and keeps their
+/// leads one working hour apart. Slots the officer did not open are never used.
+fn next_open_slot(blocks: &[&DayBlock], opened: &[u32]) -> Option<u32> {
+    let earliest = earliest_next_start(blocks)?;
+    let mut choices: Vec<u32> = opened.to_vec();
+    choices.sort_unstable();
+    choices.dedup();
+    choices.into_iter().find(|start| {
+        let start = *start;
+        if start < earliest || !slot_fits(start) || !is_slot_choice(start) {
+            return false;
+        }
+        let end = start + DIST_INTERVAL;
+        !blocks
+            .iter()
+            .any(|block| block.start < end && start < block.end.max(block.start + 1))
+    })
 }
 
 /// Picks the officer and slot for a new lead on one day.
 ///
-/// Only officers in 'officers' (available that day) are considered. The lead
-/// goes to an available officer with the fewest leads that day; officers with
-/// none yet come first. When every officer has the same number, it goes to the
-/// one who received the first lead of the day, then the next in that order.
-/// Each officer's leads are one working hour apart.
-fn choose_slot(officers: &[String], blocks: &[DayBlock]) -> Option<(String, u32)> {
+/// Only officers in 'officers' (available that day and with opened slots) are
+/// considered, and only slots they opened. The lead goes to an available
+/// officer with the fewest leads that day; officers with none yet come first.
+/// When every officer has the same number, it goes to the one who received the
+/// first lead of the day, then the next in that order. Each officer's leads
+/// are one working hour apart. This is the existing round robin: the opened
+/// slots only decide which times an officer can take. An officer whose turn it
+/// is but who has no opened free slot is passed over, and the next officer in
+/// the round-robin order is tried.
+fn choose_slot(
+    officers: &[String],
+    blocks: &[DayBlock],
+    opened: &std::collections::HashMap<String, Vec<u32>>,
+) -> Option<(String, u32)> {
     let mut ranked: Vec<(usize, usize, usize, &String, u32)> = Vec::new();
     for (index, officer) in officers.iter().enumerate() {
+        let Some(slots) = opened.get(officer) else {
+            continue;
+        };
         let own: Vec<&DayBlock> = blocks
             .iter()
             .filter(|block| &block.officer == officer)
             .collect();
-        let Some(slot) = next_slot(&own) else {
+        let Some(slot) = next_open_slot(&own, slots) else {
             continue;
         };
         let first = own.iter().map(|block| block.order).min().unwrap_or(usize::MAX);
@@ -4208,7 +4273,8 @@ fn choose_slot(officers: &[String], blocks: &[DayBlock]) -> Option<(String, u32)
 }
 
 /// Distributes a newly captured lead to a case officer who is available on
-/// 'day', spacing each officer's leads one working hour apart. When the day is
+/// 'day' and opened schedule slots that day, spacing each officer's leads one
+/// working hour apart and using only slots the officer opened. When the day is
 /// full for every available officer, the next day is tried.
 async fn distribute_lead(
     tx: &mut Transaction<'_, Postgres>,
@@ -4292,7 +4358,28 @@ async fn distribute_lead(
                 }
             })
             .collect();
-        if let Some((officer, slot)) = choose_slot(&officers, &blocks) {
+        let slot_rows: Vec<(String, String)> = sqlx::query_as(
+            r#"
+            SELECT s.staff_id::text, to_char(s.starts_at, 'HH24:MI')
+            FROM case_officer_schedule_slots s
+            WHERE s.slot_on = $2::date
+              AND s.staff_id::text = ANY($1::text[])
+            ORDER BY s.starts_at
+            "#,
+        )
+        .bind(&officers)
+        .bind(&target)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "lead opened slots read failed");
+            WriteError::Http(unexpected())
+        })?;
+        let mut opened: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+        for (officer, start) in slot_rows {
+            opened.entry(officer).or_default().push(clock_minutes(&start));
+        }
+        if let Some((officer, slot)) = choose_slot(&officers, &blocks, &opened) {
             return Ok(Some(Placement {
                 officer,
                 day: target,
@@ -4927,6 +5014,7 @@ async fn save_patch(
 #[cfg(test)]
 mod distribution_tests {
     use super::*;
+    use std::collections::HashMap;
 
     fn block(officer: &str, start: &str, order: usize) -> DayBlock {
         let start = clock_minutes(start);
@@ -4942,8 +5030,25 @@ mod distribution_tests {
         ids.iter().map(|id| id.to_string()).collect()
     }
 
-    fn place(pool: &[String], blocks: &mut Vec<DayBlock>) -> Option<(String, String)> {
-        let (officer, slot) = choose_slot(pool, blocks)?;
+    fn times(list: &[&str]) -> Vec<u32> {
+        list.iter().map(|t| clock_minutes(t)).collect()
+    }
+
+    /// The hourly starts the old automatic placement used.
+    fn hourly() -> Vec<u32> {
+        times(&["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"])
+    }
+
+    fn opened_for(ids: &[&str], slots: Vec<u32>) -> HashMap<String, Vec<u32>> {
+        ids.iter().map(|id| (id.to_string(), slots.clone())).collect()
+    }
+
+    fn place(
+        pool: &[String],
+        blocks: &mut Vec<DayBlock>,
+        opened: &HashMap<String, Vec<u32>>,
+    ) -> Option<(String, String)> {
+        let (officer, slot) = choose_slot(pool, blocks, opened)?;
         let order = blocks.len();
         blocks.push(block(&officer, &clock_text(slot), order));
         Some((officer, clock_text(slot)))
@@ -4952,8 +5057,11 @@ mod distribution_tests {
     #[test]
     fn spreads_across_available_officers_before_stacking() {
         let pool = officers(&["a", "b", "c"]);
+        let opened = opened_for(&["a", "b", "c"], hourly());
         let mut blocks = Vec::new();
-        let got: Vec<_> = (0..7).map(|_| place(&pool, &mut blocks).unwrap()).collect();
+        let got: Vec<_> = (0..7)
+            .map(|_| place(&pool, &mut blocks, &opened).unwrap())
+            .collect();
         assert_eq!(
             got,
             vec![
@@ -4971,44 +5079,156 @@ mod distribution_tests {
     #[test]
     fn skips_lunch_and_stops_at_end_of_day() {
         let pool = officers(&["a"]);
+        let opened = opened_for(&["a"], hourly());
         let mut blocks = Vec::new();
         let got: Vec<String> = (0..7)
-            .map(|_| place(&pool, &mut blocks).unwrap().1)
+            .map(|_| place(&pool, &mut blocks, &opened).unwrap().1)
             .collect();
-        assert_eq!(got, vec!["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"]);
-        assert_eq!(place(&pool, &mut blocks), None);
+        assert_eq!(
+            got,
+            vec!["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"]
+        );
+        assert_eq!(place(&pool, &mut blocks, &opened), None);
     }
 
     #[test]
     fn absent_officer_is_not_in_pool() {
         let pool = officers(&["b", "c"]);
+        let opened = opened_for(&["a", "b", "c"], hourly());
         let mut blocks = vec![block("a", "09:00", 0)];
-        assert_eq!(place(&pool, &mut blocks), Some(("b".into(), "09:00".into())));
+        assert_eq!(
+            place(&pool, &mut blocks, &opened),
+            Some(("b".into(), "09:00".into()))
+        );
     }
 
     #[test]
     fn existing_stacked_nine_am_leads_move_to_next_free_hour() {
-        // Old data: every lead landed at 09:00. New leads go to the officer
-        // with the fewest, one hour after that officer's latest lead.
         let pool = officers(&["a", "b"]);
+        let opened = opened_for(&["a", "b"], hourly());
         let mut blocks = vec![
             block("a", "09:00", 0),
             block("a", "09:00", 1),
             block("b", "09:00", 2),
         ];
-        assert_eq!(place(&pool, &mut blocks), Some(("b".into(), "10:00".into())));
-        assert_eq!(place(&pool, &mut blocks), Some(("a".into(), "10:00".into())));
-        assert_eq!(place(&pool, &mut blocks), Some(("b".into(), "11:00".into())));
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("b".into(), "10:00".into())));
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("a".into(), "10:00".into())));
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("b".into(), "11:00".into())));
     }
 
     #[test]
     fn second_round_starts_with_officer_who_got_first_lead() {
         let pool = officers(&["a", "b", "c"]);
+        let opened = opened_for(&["a", "b", "c"], hourly());
         let blocks = vec![
             block("c", "09:00", 0),
             block("a", "09:00", 1),
             block("b", "09:00", 2),
         ];
-        assert_eq!(choose_slot(&pool, &blocks), Some(("c".into(), 10 * 60)));
+        assert_eq!(choose_slot(&pool, &blocks, &opened), Some(("c".into(), 10 * 60)));
+    }
+
+    #[test]
+    fn officer_without_opened_slots_gets_nothing() {
+        let pool = officers(&["a", "b"]);
+        let opened = opened_for(&["b"], hourly());
+        let blocks = Vec::new();
+        assert_eq!(choose_slot(&pool, &blocks, &opened), Some(("b".into(), 9 * 60)));
+        let none: HashMap<String, Vec<u32>> = HashMap::new();
+        assert_eq!(choose_slot(&pool, &blocks, &none), None);
+    }
+
+    #[test]
+    fn lead_only_lands_in_a_slot_the_officer_opened() {
+        let pool = officers(&["a"]);
+        let opened = opened_for(&["a"], times(&["10:30", "14:00"]));
+        let mut blocks = Vec::new();
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("a".into(), "10:30".into())));
+        // One hour after 10:30 is 11:30, so 14:00 is the next opened slot.
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("a".into(), "14:00".into())));
+        assert_eq!(place(&pool, &mut blocks, &opened), None);
+    }
+
+    #[test]
+    fn fewer_than_ten_opened_slots_are_used_as_opened() {
+        let pool = officers(&["a"]);
+        // Only three slots opened, not ten. No invented slots.
+        let opened = opened_for(&["a"], times(&["09:00", "11:00", "15:00"]));
+        let mut blocks = Vec::new();
+        let got: Vec<String> = (0..3)
+            .map(|_| place(&pool, &mut blocks, &opened).unwrap().1)
+            .collect();
+        assert_eq!(got, vec!["09:00", "11:00", "15:00"]);
+        assert_eq!(place(&pool, &mut blocks, &opened), None);
+    }
+
+    #[test]
+    fn half_hour_slots_still_keep_leads_one_hour_apart() {
+        let pool = officers(&["a"]);
+        let opened = opened_for(
+            &["a"],
+            times(&["09:00", "09:30", "10:00", "10:30", "11:00"]),
+        );
+        let mut blocks = Vec::new();
+        let got: Vec<String> = (0..3)
+            .map(|_| place(&pool, &mut blocks, &opened).unwrap().1)
+            .collect();
+        assert_eq!(got, vec!["09:00", "10:00", "11:00"]);
+        assert_eq!(place(&pool, &mut blocks, &opened), None);
+    }
+
+    #[test]
+    fn slot_choices_stay_in_working_time_and_out_of_lunch() {
+        for start in SLOT_CHOICES_BEFORE_LUNCH.iter().chain(SLOT_CHOICES_AFTER_LUNCH.iter()) {
+            assert!(slot_fits(*start), "{start}");
+        }
+        assert!(!is_slot_choice(12 * 60));
+        assert!(!is_slot_choice(12 * 60 + 30));
+        assert!(!is_slot_choice(16 * 60 + 30));
+        assert_eq!(SLOT_CHOICES_BEFORE_LUNCH.len(), 5);
+    }
+
+    #[test]
+    fn round_robin_skips_officer_without_opened_free_slot() {
+        let pool = officers(&["a", "b", "c"]);
+        let mut opened = opened_for(&["b", "c"], hourly());
+        // "a" is next in the round robin but opened nothing today.
+        let mut blocks = Vec::new();
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("b".into(), "09:00".into())));
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("c".into(), "09:00".into())));
+        // Round robin continues; "a" is still skipped.
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("b".into(), "10:00".into())));
+        // "a" opens a slot later: it joins at its place, with the fewest leads.
+        opened.insert("a".into(), times(&["09:00"]));
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("a".into(), "09:00".into())));
+        assert_eq!(place(&pool, &mut blocks, &opened), Some(("c".into(), "10:00".into())));
+    }
+
+    #[test]
+    fn round_robin_order_is_unchanged_when_all_officers_opened_slots() {
+        let pool = officers(&["a", "b"]);
+        let opened = opened_for(&["a", "b"], times(&["09:30", "11:00", "13:00", "15:30", "16:00"]));
+        let mut blocks = Vec::new();
+        let got: Vec<_> = (0..6).map(|_| place(&pool, &mut blocks, &opened).unwrap()).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("a".into(), "09:30".into()),
+                ("b".into(), "09:30".into()),
+                ("a".into(), "11:00".into()),
+                ("b".into(), "11:00".into()),
+                ("a".into(), "13:00".into()),
+                ("b".into(), "13:00".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn deadline_flag_only_after_three_days_while_lead_is_open() {
+        assert!(!deadline_flagged(false, "new"));
+        assert!(deadline_flagged(true, "new"));
+        assert!(deadline_flagged(true, "contacted"));
+        assert!(!deadline_flagged(true, "converted"));
+        assert!(!deadline_flagged(true, "lost"));
     }
 }

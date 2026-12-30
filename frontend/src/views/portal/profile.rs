@@ -16,6 +16,7 @@ use super::locale::{
 /// plus persisted language, currency, date format, phone region & timezone preferences.
 #[component]
 pub fn ClientProfile() -> Element {
+    let lookups = crate::lookups::use_lookups();
     let locale = use_portal_locale();
     let text = locale.text();
     let auth = use_auth();
@@ -422,8 +423,9 @@ pub fn ClientProfile() -> Element {
                             class: "portal-settings-select",
                             value: "{pref_lang}",
                             onchange: move |evt: Event<FormData>| pref_lang.set(evt.value()),
-                            option { value: "en", "English (EN)" }
-                            option { value: "fil", "Filipino (FIL)" }
+                            for (code, label) in lookups.read().choices("portal_language") {
+                                option { key: "{code}", value: "{code}", "{label}" }
+                            }
                         }
                     }
                     div { class: "portal-settings-row",
@@ -433,13 +435,9 @@ pub fn ClientProfile() -> Element {
                             class: "portal-settings-select",
                             value: "{pref_currency}",
                             onchange: move |evt: Event<FormData>| pref_currency.set(evt.value()),
-                            option { value: "PHP", "PHP (₱)" }
-                            option { value: "USD", "USD ($)" }
-                            option { value: "AUD", "AUD (A$)" }
-                            option { value: "CAD", "CAD (C$)" }
-                            option { value: "NZD", "NZD (NZ$)" }
-                            option { value: "GBP", "GBP (£)" }
-                            option { value: "EUR", "EUR (€)" }
+                            for (code, label) in lookups.read().choices("portal_currency") {
+                                option { key: "{code}", value: "{code}", "{label}" }
+                            }
                         }
                     }
                     div { class: "portal-settings-row",
@@ -449,10 +447,9 @@ pub fn ClientProfile() -> Element {
                             class: "portal-settings-select",
                             value: "{pref_date_fmt}",
                             onchange: move |evt: Event<FormData>| pref_date_fmt.set(evt.value()),
-                            option { value: "locale", "Regional (Dec 27, 2026 / 27 Dis 2026)" }
-                            option { value: "iso", "ISO (2026-12-27)" }
-                            option { value: "dmy", "DD/MM/YYYY (27/12/2026)" }
-                            option { value: "mdy", "MM/DD/YYYY (12/27/2026)" }
+                            for (code, label) in lookups.read().choices("date_format") {
+                                option { key: "{code}", value: "{code}", "{label}" }
+                            }
                         }
                     }
                     div { class: "portal-settings-row",
@@ -462,11 +459,13 @@ pub fn ClientProfile() -> Element {
                             class: "portal-settings-select",
                             value: "{pref_phone_region}",
                             onchange: move |evt: Event<FormData>| pref_phone_region.set(evt.value()),
-                            option { value: "PH", "Philippines (+63)" }
-                            option { value: "AU", "Australia (+61)" }
-                            option { value: "CA", "Canada (+1)" }
-                            option { value: "US", "United States (+1)" }
-                            option { value: "GB", "United Kingdom (+44)" }
+                            for country in lookups.read().countries.clone() {
+                                option {
+                                    key: "{country.iso2}",
+                                    value: "{country.iso2}",
+                                    if country.dial_code.is_empty() { "{country.name}" } else { "{country.name} ({country.dial_code})" }
+                                }
+                            }
                         }
                     }
                     div { class: "portal-settings-row",

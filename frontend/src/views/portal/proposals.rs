@@ -197,6 +197,12 @@ pub fn ClientProposal(id: String) -> Element {
     let mut reload = use_signal(|| 0u32);
     let mut revision_section = use_signal(|| None::<&'static str>);
     let mut section_text = use_signal(String::new);
+    let mut signer_name = use_signal(|| {
+        auth.client()
+            .map(|c| c.portal_user.full_name())
+            .unwrap_or_default()
+    });
+    let mut consent = use_signal(|| false);
 
     let id_for_load = id.clone();
     use_effect(move || {
@@ -228,15 +234,30 @@ pub fn ClientProposal(id: String) -> Element {
     let id_for_confirm = id.clone();
     let on_confirm = move |_| {
         let pid = id_for_confirm.clone();
+        let name = signer_name().trim().to_owned();
+        if name.len() < 2 {
+            notice.set(Some("Please enter your full legal name.".to_owned()));
+            return;
+        }
+        if !consent() {
+            notice.set(Some(
+                "Please check the electronic signature consent box before signing.".to_owned(),
+            ));
+            return;
+        }
         let Some(session) = auth.client() else {
             return;
         };
         busy.set(true);
         notice.set(None);
         spawn(async move {
-            match confirm_proposal(&session.access_token, &pid).await {
+            match confirm_proposal(&session.access_token, &pid, &name, true).await {
                 Ok(_) => {
-                    notice.set(Some("Proposal approved. Thank you!".to_owned()));
+                    notice.set(Some(
+                        "Proposal signed and approved. Your signature certificate is recorded below."
+                            .to_owned(),
+                    ));
+                    consent.set(false);
                     busy.set(false);
                     reload += 1;
                 }
@@ -351,6 +372,9 @@ pub fn ClientProposal(id: String) -> Element {
                                 && matches!(e.event_type.as_str(), "client_accepted" | "accepted")
                         });
                     let can_approve = proposal_open(&d.proposal.status) || (d.proposal.status == "accepted" && !client_confirmed);
+                    // A proposal the client approved before e-signatures can still be signed.
+                    let needs_signature = d.signatures.is_empty()
+                        && (can_approve || (client_confirmed && proposal_respondable(&d.proposal.status)));
                     let currency = d.proposal.currency.clone();
                     let title = d
                         .title
@@ -579,14 +603,38 @@ pub fn ClientProposal(id: String) -> Element {
                         }
                     }
 
-                    div { class: "portal-proposal-approve",
-                        if can_approve {
-                            p { class: "page-sub", "Happy with this proposal? Approve it, or use Request Revision on any section that should change." }
+                    div { class: "portal-proposal-approve portal-esign-card",
+                        if needs_signature {
+                            h2 { class: "card-title", "Sign and approve" }
+                            p { class: "page-sub", "Happy with this proposal? Type your full legal name to sign and approve it, or use Request Revision on any section that should change." }
+                            label { class: "portal-field",
+                                span { "Full legal name" }
+                                input {
+                                    r#type: "text",
+                                    placeholder: "Type your full legal name",
+                                    value: "{signer_name}",
+                                    oninput: move |evt: Event<FormData>| signer_name.set(evt.value()),
+                                }
+                            }
+                            if !signer_name().trim().is_empty() {
+                                div { class: "portal-sig-preview",
+                                    span { class: "portal-sig-caption", "Electronic signature preview" }
+                                    div { class: "portal-sig-script", "{signer_name}" }
+                                }
+                            }
+                            label { class: "portal-checkbox",
+                                input {
+                                    r#type: "checkbox",
+                                    checked: consent(),
+                                    onchange: move |evt: Event<FormData>| consent.set(evt.checked()),
+                                }
+                                span { "I have read this proposal and agree that my typed name constitutes my legally binding electronic signature." }
+                            }
                             div { class: "portal-invoice-actions",
                                 PrimaryButton {
-                                    disabled: busy(),
+                                    disabled: busy() || !consent() || signer_name().trim().len() < 2,
                                     onclick: on_confirm,
-                                    "Approve"
+                                    if busy() { "Signing…" } else { "Sign and approve" }
                                 }
                             }
                         } else if client_confirmed {
@@ -596,6 +644,28 @@ pub fn ClientProposal(id: String) -> Element {
                                     "Approved"
                                     if let Some(acc) = d.proposal.accepted_at.as_deref() {
                                         " on {locale.fmt_date(acc)}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(d) = detail() {
+                    if !d.signatures.is_empty() {
+                        div { class: "card",
+                            h2 { class: "card-title", "Electronic Signature Certificate" }
+                            ul { class: "portal-profile-list",
+                                for sig in d.signatures.iter() {
+                                    li { key: "{sig.id}", class: "portal-profile-list-item",
+                                        div { class: "portal-profile-head",
+                                            strong { {format!("{} ({})", sig.signer_name.as_deref().unwrap_or("Signer"), if sig.signer_type == "staff" { "Administrator".to_owned() } else { "Client".to_owned() })} }
+                                            span { class: "portal-profile-meta", "Signed {locale.fmt_date(&sig.signed_at)}" }
+                                        }
+                                        if let Some(script) = sig.signature_data.as_deref() {
+                                            div { class: "portal-sig-script is-compact", "{script}" }
+                                        }
+                                        p { class: "portal-profile-meta", "SHA-256 Evidence Hash: {sig.evidence_hash}" }
                                     }
                                 }
                             }
@@ -1053,7 +1123,7 @@ pub fn ClientContract(id: String) -> Element {
                             for sig in d.signatures.iter() {
                                 li { key: "{sig.id}", class: "portal-profile-list-item",
                                     div { class: "portal-profile-head",
-                                        strong { {format!("{} ({})", sig.signer_name.as_deref().unwrap_or("Signer"), format_status_label(&sig.signer_type))} }
+                                        strong { {format!("{} ({})", sig.signer_name.as_deref().unwrap_or("Signer"), if sig.signer_type == "staff" { "Administrator".to_owned() } else { "Client".to_owned() })} }
                                         span { class: "portal-profile-meta", "Signed {locale.fmt_date(&sig.signed_at)}" }
                                     }
                                     if let Some(script) = sig.signature_data.as_deref() {

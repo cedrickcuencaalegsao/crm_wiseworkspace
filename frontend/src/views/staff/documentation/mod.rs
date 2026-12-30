@@ -18,6 +18,21 @@ pub fn DocumentationClients() -> Element {
     let nav = navigator();
     let ws = store.snapshot();
     let mut tab = use_signal(|| "Clients".to_owned());
+    let auth = crate::hooks::use_auth::use_auth();
+    let mut live_contracts = use_signal(Vec::<crate::contracts_api::StaffContract>::new);
+    let mut contracts_error = use_signal(String::new);
+    let contracts_token = auth.session().map(|session| session.access_token);
+    use_effect(move || {
+        let Some(token) = contracts_token.clone() else {
+            return;
+        };
+        spawn(async move {
+            match crate::contracts_api::list_contracts(&token, None).await {
+                Ok(rows) => live_contracts.set(rows),
+                Err(err) => contracts_error.set(err.message),
+            }
+        });
+    });
     let rows: Vec<TableRow> = match tab().as_str() {
         "Proposals" => ws
             .proposals
@@ -31,15 +46,21 @@ pub fn DocumentationClients() -> Element {
                 ],
             })
             .collect(),
-        "Contracts" => ws
-            .contracts
+        "Contracts" => live_contracts()
             .iter()
             .map(|c| TableRow {
                 id: c.client_id.clone(),
                 cells: vec![
-                    Cell::text(ws.client_name(&c.client_id)),
-                    Cell::text(crate::state::contract_label(&c.kind)),
+                    Cell::text(c.client_name.clone()),
+                    Cell::text(format!("{} · {}", c.contract_no, crate::state::contract_label(&c.kind))),
                     Cell::badge(c.status.clone()),
+                    Cell::text(if c.signature_count > 0 {
+                        format!("Signed by {}", c.signer_name.clone().unwrap_or_else(|| "client".to_owned()))
+                    } else if c.status == "sent" {
+                        "Awaiting signature".to_owned()
+                    } else {
+                        "—".to_owned()
+                    }),
                 ],
             })
             .collect(),
@@ -64,7 +85,7 @@ pub fn DocumentationClients() -> Element {
     };
     let columns = match tab().as_str() {
         "Proposals" => vec!["Client".into(), "Proposal".into(), "Status".into()],
-        "Contracts" => vec!["Client".into(), "Contract".into(), "Status".into()],
+        "Contracts" => vec!["Client".into(), "Contract".into(), "Status".into(), "E-signature".into()],
         _ => vec![
             "Client".into(),
             "Admission".into(),
@@ -83,6 +104,9 @@ pub fn DocumentationClients() -> Element {
                 options: vec!["Clients".into(), "Proposals".into(), "Contracts".into()],
                 current: tab(),
                 on_pick: move |v| tab.set(v),
+            }
+            if tab() == "Contracts" && !contracts_error().is_empty() {
+                p { class: "page-sub", "{contracts_error}" }
             }
             RecordTable {
                 columns,
@@ -177,6 +201,7 @@ pub fn DocumentationClient(id: String) -> Element {
 
 #[component]
 pub fn DocumentationDocuments() -> Element {
+    let lookups = crate::lookups::use_lookups();
     let store = use_workspace();
     let ws = store.snapshot();
     let mut client_id = use_signal(|| ws.clients.first().map(|c| c.id.clone()).unwrap_or_default());
@@ -190,12 +215,7 @@ pub fn DocumentationDocuments() -> Element {
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
-    let kinds = vec![
-        ("passport".into(), "Passport".into()),
-        ("permit".into(), "Permit".into()),
-        ("test".into(), "Test result".into()),
-        ("other".into(), "Other".into()),
-    ];
+    let kinds = lookups.read().choices("document_kind");
     let rows: Vec<TableRow> = ws
         .documents
         .iter()
@@ -285,12 +305,10 @@ pub fn DocumentationDocuments() -> Element {
 
 #[component]
 pub fn DocumentationStages() -> Element {
+    let lookups = crate::lookups::use_lookups();
     let store = use_workspace();
     let ws = store.snapshot();
-    let stages: Vec<String> = crate::state::CLIENT_STAGES
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let stages: Vec<String> = lookups.read().client_stage_names();
     rsx! {
         section { class: "portal-stack lead-page",
             div { class: "page-header",

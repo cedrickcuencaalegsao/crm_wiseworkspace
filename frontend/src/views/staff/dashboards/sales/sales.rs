@@ -3,6 +3,7 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
 use crate::access::use_access;
+use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
 use crate::state::{group_items, live_stat, series_points, use_dashboard, LiveStat};
 use crate::views::staff::dashboards::portal::{DepartmentPortal, DepartmentWork};
@@ -663,6 +664,14 @@ fn reset_swipe(mut start_x: Signal<Option<f64>>, mut dx: Signal<f64>) {
 /// Sales department dashboard: closed revenue, win rate, pipeline, and deal size.
 #[component]
 pub fn SalesDashboard() -> Element {
+    let auth = use_auth();
+    let is_case_officer = auth.session().is_some_and(|session| {
+        session
+            .staff
+            .assignments
+            .iter()
+            .any(|assignment| assignment.role == "case_officer")
+    });
     let mut order: Signal<Vec<&'static str>> =
         use_signal(|| -> Vec<&'static str> { normalize_order(read_stored(ORDER_KEY).as_deref()) });
     let mut active_id: Signal<&'static str> = use_signal(initial_active);
@@ -678,6 +687,15 @@ pub fn SalesDashboard() -> Element {
         active_id.set(id);
         write_stored(ACTIVE_KEY, id);
     });
+
+    // Sales managers (and admins) get the manager layout with every case
+    // officer's schedules. Case officers keep their own dashboard.
+    let access = use_access();
+    if access.sales_manager {
+        return rsx! {
+            crate::views::staff::dashboards::sales::manager_dashboard::ManagerDashboard {}
+        };
+    }
 
     let dash = use_dashboard("sales");
     let model = dash.read();
@@ -1118,6 +1136,9 @@ pub fn SalesDashboard() -> Element {
             div { class: "page-header",
                 h1 { class: "page-title", "Sales" }
                 p { class: "page-sub", "Closed revenue, win rate, and pipeline for the sales team." }
+            }
+            if is_case_officer {
+                crate::views::staff::dashboards::sales::schedule_calendar::CaseOfficerScheduleCalendar {}
             }
 
             div {

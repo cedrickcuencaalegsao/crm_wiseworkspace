@@ -3,6 +3,7 @@ pub mod lead_scope;
 pub mod middleware;
 pub mod rest;
 pub mod sse;
+pub mod staff_mail;
 pub mod websocket;
 
 pub use middleware::guard;
@@ -44,4 +45,6 @@ pub struct ApiState {
     pub live: sse::LiveHub,
     pub login: auth::StaffLogin,
     pub portal: auth::PortalAuth,
+    /// SMTP sender for staff password-reset codes. None when [mail] is not configured.
+    pub staff_mail: Option<staff_mail::StaffMailer>,
 }

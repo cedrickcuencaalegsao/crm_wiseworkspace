@@ -11,19 +11,19 @@ use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::hyperlink::Hyperlink;
 use crate::components::icons::{self, Icon};
 use crate::components::owly::use_owly;
-use crate::hooks::use_auth::{take_portal_redirect, use_auth, AuthStatus};
+use crate::hooks::use_auth::{after_staff_sign_in, take_portal_redirect, use_auth, AuthStatus};
 use crate::routes::Route;
 
 const OTP_LEN: usize = 6;
 const RESEND_SECONDS: u32 = 60;
 const MIN_PASSWORD_LEN: usize = 8;
 
-/// TEMP: skip the auth API for flows the backend does not have yet
-/// (request access, forgot password, OTP, reset).
+/// Use the real auth API for request access, forgot password, OTP and reset.
+/// Set to true only to preview these pages without the backend.
 /// Every sign-in door tries the workspace login first. Staff and admin open
 /// `/dashboard`. A client account opens `/portal` only after
 /// `POST /api/auth/client/login` succeeds.
-const MOCK_AUTH_BACKEND: bool = true;
+const MOCK_AUTH_BACKEND: bool = false;
 
 /// What Owly says once the new password is saved.
 const PASSWORD_UPDATED_MESSAGE: &str =
@@ -74,6 +74,16 @@ fn reset_email_for(token: &str) -> Option<String> {
     (email_hash(&email) == token).then_some(email)
 }
 
+/// True when the reset-password URL carries a link token from an access-approval email
+/// ("set-" followed by 64 hex characters). The forgot-password flow puts a plain
+/// 64-character hash of the email in the same query value, so the prefix tells them apart.
+fn is_password_link_token(token: &str) -> bool {
+    token
+        .trim()
+        .strip_prefix("set-")
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Remember the verified OTP so ResetPassword can prove it to the server.
 fn remember_reset_code(code: &str) {
     if let Some(s) = session_storage() {
@@ -115,7 +125,7 @@ pub fn AuthUI() -> Element {
             return;
         }
         if let Some(session) = auth.session() {
-            nav.replace(session.home());
+            nav.replace(after_staff_sign_in(&session));
         }
     });
 
@@ -148,7 +158,7 @@ pub fn AuthUI() -> Element {
             match auth.sign_in(email_val, password_val).await {
                 Ok(session) => {
                     loading.set(false);
-                    nav.replace(session.home());
+                    nav.replace(after_staff_sign_in(&session));
                 }
                 Err(err) if err.is_invalid_credentials() => {
                     match auth.sign_in_client(client_email, client_password).await {
@@ -287,7 +297,7 @@ pub fn AdminAuth() -> Element {
             match auth.sign_in(email_val, password_val).await {
                 Ok(session) => {
                     loading.set(false);
-                    nav.replace(session.home());
+                    nav.replace(after_staff_sign_in(&session));
                 }
                 Err(err) if err.is_invalid_credentials() => {
                     match auth.sign_in_client(client_email, client_password).await {
@@ -694,6 +704,7 @@ pub fn ForgetPassword() -> Element {
             remember_reset_email(&email_val);
             nav.push(Route::ConfirmOTP {
                 token: email_hash(&email_val),
+                email: None,
             });
             return;
         }
@@ -716,6 +727,7 @@ pub fn ForgetPassword() -> Element {
                     remember_reset_email(&email_val);
                     nav.push(Route::ConfirmOTP {
                         token: email_hash(&email_val),
+                        email: None,
                     });
                     return;
                 }
@@ -767,9 +779,22 @@ pub fn ForgetPassword() -> Element {
 // Confirm OTP: six boxes, auto-advance, paste, backspace, resend cooldown
 // =====================================================================
 #[component]
-pub fn ConfirmOTP(token: String) -> Element {
+pub fn ConfirmOTP(token: String, email: Option<String>) -> Element {
     let nav = navigator();
-    let email = reset_email_for(&token).unwrap_or_default();
+    // Opened from the approval email: the link carries the email, so remember it
+    // for this tab the same way the forgot-password page does.
+    let email = match reset_email_for(&token) {
+        Some(stored) => stored,
+        None => {
+            let linked = email.unwrap_or_default().trim().to_lowercase();
+            if !linked.is_empty() && is_valid_email(&linked) && email_hash(&linked) == token {
+                remember_reset_email(&linked);
+                linked
+            } else {
+                String::new()
+            }
+        }
+    };
     let mut digits = use_signal(|| vec![String::new(); OTP_LEN]);
     let mut inputs = use_signal(|| vec![None::<Rc<MountedData>>; OTP_LEN]);
     let mut loading = use_signal(|| false);
@@ -1036,7 +1061,10 @@ pub fn ResetPassword(token: String) -> Element {
     let nav = navigator();
     let email = reset_email_for(&token).unwrap_or_default();
     let code = reset_code().unwrap_or_default();
-    let link_missing = email.trim().is_empty() || code.is_empty();
+    // Opened from the link in an access-approval email: the token is the secret
+    // from the link, so no code and no earlier step in this browser are needed.
+    let from_link = (email.trim().is_empty() || code.is_empty()) && is_password_link_token(&token);
+    let link_missing = !from_link && (email.trim().is_empty() || code.is_empty());
 
     let mut password = use_signal(String::new);
     let mut confirm = use_signal(String::new);
@@ -1084,23 +1112,38 @@ pub fn ResetPassword(token: String) -> Element {
         loading.set(true);
         let email_val = email.clone();
         let code_val = code.clone();
+        let link_token = token.clone();
 
         spawn(async move {
-            let res = reqwest::Client::new()
-                .post(api_url("/api/auth/reset-password"))
-                .json(&json!({
-                    "email": email_val,
-                    "code": code_val,
-                    "password": password_val,
-                }))
-                .send()
-                .await;
+            let res = if from_link {
+                reqwest::Client::new()
+                    .post(api_url("/api/auth/reset-password-link"))
+                    .json(&json!({
+                        "token": link_token,
+                        "password": password_val,
+                    }))
+                    .send()
+                    .await
+            } else {
+                reqwest::Client::new()
+                    .post(api_url("/api/auth/reset-password"))
+                    .json(&json!({
+                        "email": email_val,
+                        "code": code_val,
+                        "password": password_val,
+                    }))
+                    .send()
+                    .await
+            };
 
             match res {
                 Ok(r) if r.status().is_success() => {
                     clear_reset_session();
                     owly.success(PASSWORD_UPDATED_MESSAGE);
                     done.set(true);
+                }
+                Ok(r) if from_link && matches!(r.status().as_u16(), 400 | 401 | 410) => {
+                    owly.error("This password link is invalid, has expired, or was already used. Ask an administrator to send a new one, or use Forgot password.");
                 }
                 Ok(r) if matches!(r.status().as_u16(), 400 | 401 | 410 | 422) => {
                     owly.error("This reset session has expired. Please request a new code.");

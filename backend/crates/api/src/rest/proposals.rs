@@ -1,12 +1,13 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, Query, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     routing::get,
     Json, Router,
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::ApiState;
@@ -20,6 +21,7 @@ pub(super) fn routes() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(one).patch(update).put(update).delete(remove))
+        .route("/{id}/sign", axum::routing::post(admin_sign))
 }
 
 #[derive(Deserialize)]
@@ -95,6 +97,23 @@ struct CommentBody {
     section: Option<String>,
 }
 
+#[derive(sqlx::FromRow)]
+struct SignatureJoinRow {
+    proposal_id: String,
+    #[sqlx(flatten)]
+    signature: ProposalSignatureBody,
+}
+
+#[derive(Clone, serde::Serialize, sqlx::FromRow)]
+struct ProposalSignatureBody {
+    id: String,
+    signer_type: String,
+    signer_name: Option<String>,
+    signature_data: Option<String>,
+    signed_at: String,
+    evidence_hash: String,
+}
+
 #[derive(Clone, serde::Serialize)]
 struct ProposalBody {
     id: String,
@@ -118,6 +137,8 @@ struct ProposalBody {
     approval_email_status: Option<String>,
     /// Lead this proposal belongs to, with its stored details. Null when not linked.
     lead: Option<ProposalLeadBody>,
+    /// Electronic signatures the client recorded when approving this proposal.
+    signatures: Vec<ProposalSignatureBody>,
 }
 
 /// A note (lead comment) or engagement logged on the linked lead.
@@ -1594,6 +1615,32 @@ async fn assemble(
                 at: row.at,
             });
     }
+    let signature_rows: Vec<(String, ProposalSignatureBody)> = sqlx::query_as(
+        r#"
+        SELECT proposal_id::text AS proposal_id,
+               id::text AS id,
+               signer_type,
+               signer_name,
+               signature_data,
+               to_char(signed_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI') AS signed_at,
+               evidence_hash
+        FROM proposal_signatures
+        WHERE proposal_id::text = ANY($1::text[])
+        ORDER BY signed_at ASC
+        "#,
+    )
+    .bind(&proposal_ids)
+    .fetch_all(db)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|row: SignatureJoinRow| (row.proposal_id, row.signature))
+    .collect();
+    let mut signatures_by_proposal: HashMap<String, Vec<ProposalSignatureBody>> = HashMap::new();
+    for (proposal_id, signature) in signature_rows {
+        signatures_by_proposal.entry(proposal_id).or_default().push(signature);
+    }
+
     let mut comments_by_proposal: HashMap<String, Vec<CommentBody>> = HashMap::new();
     for row in comments {
         comments_by_proposal
@@ -1646,6 +1693,7 @@ async fn assemble(
                 confirmed,
                 approval_email_status: None,
                 lead: leads_by_proposal.remove(&head.id),
+                signatures: signatures_by_proposal.remove(&head.id).unwrap_or_default(),
             }
         })
         .collect())
@@ -2853,4 +2901,186 @@ async fn update_lead_proposal(
     .map_err(|error| failed(error, "total update"))?;
     tx.commit().await.map_err(|error| failed(error, "commit"))?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Admin e-signature (countersignature) on a proposal
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize, Default)]
+struct StaffSignRequest {
+    #[serde(default)]
+    signer_name: String,
+    #[serde(default)]
+    signature_data: Option<String>,
+    #[serde(default)]
+    consent_accepted: bool,
+}
+
+/// POST /api/proposals/{id}/sign — the admin signs the proposal electronically.
+/// Stored in proposal_signatures with signer_type 'staff', next to the client's
+/// signature. It does not change the proposal status.
+async fn admin_sign(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<StaffSignRequest>,
+) -> Result<Json<ProposalBody>, (StatusCode, Json<ErrorBody>)> {
+    let caller = authorize(&state, &headers).await?;
+    if caller.role != "admin" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "forbidden".to_owned(),
+                message: "Only an administrator can sign for the agency.".to_owned(),
+            }),
+        ));
+    }
+    let Some(id) = uuid_id(&id) else {
+        return Err(not_found());
+    };
+    if !body.consent_accepted {
+        return Err(invalid(
+            "Please confirm that you agree to sign this proposal electronically.".to_owned(),
+        ));
+    }
+    let signer_name = body.signer_name.trim().to_owned();
+    if signer_name.chars().count() < 2 || signer_name.chars().count() > 160 {
+        return Err(invalid("Please type your full legal name to sign.".to_owned()));
+    }
+
+    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT status, proposal_no, current_version_id::text FROM proposals WHERE id::text = $1 AND branch_id = $2::uuid",
+    )
+    .bind(&id)
+    .bind(&caller.branch_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal sign lookup failed");
+        unexpected()
+    })?;
+    let Some((status, proposal_no, version_id)) = row else {
+        return Err(not_found());
+    };
+    if matches!(status.as_str(), "draft" | "pending_approval") {
+        return Err(invalid(
+            "Approve and send the proposal before signing it for the agency.".to_owned(),
+        ));
+    }
+    if matches!(status.as_str(), "rejected" | "expired") {
+        return Err(invalid("A rejected or expired proposal cannot be signed.".to_owned()));
+    }
+    let already: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM proposal_signatures WHERE proposal_id::text = $1 AND signer_type = 'staff')",
+    )
+    .bind(&id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(false);
+    if already {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ErrorBody {
+                error: "already_signed".to_owned(),
+                message: "An administrator has already signed this proposal.".to_owned(),
+            }),
+        ));
+    }
+
+    let version_content: Option<serde_json::Value> = match &version_id {
+        Some(version_id) => sqlx::query_scalar("SELECT content FROM proposal_versions WHERE id::text = $1")
+            .bind(version_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None),
+        None => None,
+    };
+    let signature_data = body
+        .signature_data
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(signer_name.as_str())
+        .to_owned();
+    let ip = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| peer.ip().to_string());
+    let ua = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("unknown")
+        .chars()
+        .take(300)
+        .collect::<String>();
+
+    let mut hasher = Sha256::new();
+    hasher.update(id.as_bytes());
+    hasher.update(b"|");
+    hasher.update(proposal_no.as_bytes());
+    hasher.update(b"|");
+    hasher.update(version_id.clone().unwrap_or_default().as_bytes());
+    hasher.update(b"|");
+    hasher.update(
+        version_content
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .as_bytes(),
+    );
+    hasher.update(b"|");
+    hasher.update(signer_name.as_bytes());
+    hasher.update(b"|");
+    hasher.update(caller.staff_id.as_bytes());
+    hasher.update(b"|staff");
+    let evidence_hash = hex::encode(hasher.finalize());
+
+    sqlx::query(
+        r#"
+        INSERT INTO proposal_signatures (
+            proposal_id, signer_type, signer_id, ip_address, user_agent,
+            evidence_hash, signer_name, signature_data, consent_accepted
+        )
+        VALUES ($1::uuid, 'staff', $2::uuid, NULLIF($3, '')::inet, $4, $5, $6, $7, TRUE)
+        ON CONFLICT (proposal_id, signer_type, signer_id) DO NOTHING
+        "#,
+    )
+    .bind(&id)
+    .bind(&caller.staff_id)
+    .bind(&ip)
+    .bind(&ua)
+    .bind(&evidence_hash)
+    .bind(&signer_name)
+    .bind(&signature_data)
+    .execute(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "admin proposal signature failed");
+        unexpected()
+    })?;
+
+    let _ = sqlx::query(
+        r#"
+        INSERT INTO proposal_events (proposal_id, event_type, actor_type, actor_id, meta)
+        VALUES ($1::uuid, 'admin_signed', 'staff', $2::uuid, jsonb_build_object('signer_name', $3::text))
+        "#,
+    )
+    .bind(&id)
+    .bind(&caller.staff_id)
+    .bind(&signer_name)
+    .execute(&state.db)
+    .await;
+
+    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
+    assemble(&state.db, heads)
+        .await?
+        .into_iter()
+        .next()
+        .map(Json)
+        .ok_or_else(not_found)
 }

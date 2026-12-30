@@ -79,6 +79,28 @@ async fn main() {
         })
         .unwrap_or_default();
 
+    // SMTP sender for staff password-reset codes, from the same [mail] settings the worker uses.
+    let staff_mail = cfg.mail.as_ref().and_then(|mail| {
+        let settings = api::staff_mail::StaffMailSettings {
+            smtp_host: mail.smtp_host.clone(),
+            smtp_port: mail.smtp_port,
+            smtp_username: mail.smtp_username.clone(),
+            smtp_password: mail.smtp_password.clone(),
+            from_email: mail.from_email.clone(),
+            from_name: mail.from_name.clone(),
+        };
+        match api::staff_mail::StaffMailer::new(&settings) {
+            Ok(mailer) => Some(mailer),
+            Err(e) => {
+                error!(error = %e, "staff password reset email is disabled");
+                None
+            }
+        }
+    });
+    if staff_mail.is_none() {
+        tracing::warn!("no SMTP mail settings loaded; staff password reset codes cannot be emailed");
+    }
+
     let state = Arc::new(api::ApiState {
         app_name: cfg.app.name.clone(),
         instance: env::var("INSTANCE_NAME").unwrap_or_else(|_| "local".into()),
@@ -90,6 +112,7 @@ async fn main() {
         live,
         login,
         portal,
+        staff_mail,
     });
 
     let app = api::middleware::guard(api::rest::router().layer(

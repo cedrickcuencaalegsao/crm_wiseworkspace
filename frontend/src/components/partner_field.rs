@@ -20,10 +20,8 @@ pub fn PartnerField(
     let mut loading = use_signal(|| false);
     let mut error = use_signal(String::new);
     let generation = use_hook(|| Rc::new(Cell::new(0u32)));
-    let kinds = vec![
-        ("school".to_owned(), "School".to_owned()),
-        ("company".to_owned(), "Company".to_owned()),
-    ];
+    let lookups = crate::lookups::use_lookups();
+    let kinds = lookups.read().choices("partner_kind");
 
     use_effect(move || {
         let kind_now = kind();

@@ -7,7 +7,7 @@ use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::{provide_shell_search, Topbar};
-use crate::hooks::use_auth::{remember_portal_redirect, use_auth, AuthStatus};
+use crate::hooks::use_auth::{remember_access_request_redirect, remember_portal_redirect, use_auth, AuthStatus};
 use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::routes::Route;
 use crate::views::portal::{use_portal_locale_provider, PortalChrome};
@@ -76,7 +76,9 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         | Route::DocumentationReminders {} => "Documentation.",
         Route::AdminHome {}
         | Route::AdminMasterlists {}
-        | Route::AdminUsers {}
+        | Route::AdminUsers { tab: _ }
+        | Route::AdminRole { id: _ }
+        | Route::AdminAccessRequests { request: _ }
         | Route::AdminPackages {}
         | Route::AdminRecords {}
         | Route::AdminAudit {}
@@ -84,7 +86,12 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         | Route::AdminBackups {}
         | Route::AdminErrors {}
         | Route::AdminWorkflows {}
-        | Route::AdminApi {} => "Administration.",
+        | Route::AdminApi {}
+        | Route::AdminInstitutions {}
+        | Route::AdminSettings {}
+        | Route::AdminReports {}
+        | Route::AdminBranches {}
+        | Route::AdminClients {} => "Administration.",
         _ => "Here's what's happening in Wise Workspace today.",
     }
 }
@@ -441,7 +448,43 @@ fn department_groups(access: &Access) -> Vec<NavItem> {
                     "admin-users",
                     "Users",
                     Some(icons::USERS),
-                    Route::AdminUsers {},
+                    Route::AdminUsers { tab: None },
+                ),
+                leaf(
+                    "admin-access-requests",
+                    "Access requests",
+                    Some(icons::INBOX),
+                    Route::AdminAccessRequests { request: None },
+                ),
+                leaf(
+                    "admin-clients",
+                    "Clients",
+                    Some(icons::USERS),
+                    Route::AdminClients {},
+                ),
+                leaf(
+                    "admin-institutions",
+                    "Institutions",
+                    Some(icons::BRIEFCASE),
+                    Route::AdminInstitutions {},
+                ),
+                leaf(
+                    "admin-reports",
+                    "Reports",
+                    Some(icons::SHEET),
+                    Route::AdminReports {},
+                ),
+                leaf(
+                    "admin-branches",
+                    "Branches",
+                    Some(icons::FOLDER),
+                    Route::AdminBranches {},
+                ),
+                leaf(
+                    "admin-settings",
+                    "Settings",
+                    Some(icons::SETTINGS),
+                    Route::AdminSettings {},
                 ),
                 leaf(
                     "admin-packages",
@@ -1015,7 +1058,11 @@ fn NavRow(
 
     // ---------- leaf with a real page ----------
     if let Some(route) = item.route.clone() {
-        let active = route == current;
+        let active = route == current
+            || matches!(
+                (&route, &current),
+                (Route::AdminUsers { .. }, Route::AdminRole { .. })
+            );
         return rsx! {
             li { class: "nav-item",
                 Link {
@@ -1158,6 +1205,9 @@ pub fn AuthenticatedLayout() -> Element {
             return;
         }
         if status != AuthStatus::SignedIn || auth.session().is_none() {
+            // Keep an emailed access-request link, query included, so an admin
+            // returns to that request after signing in.
+            remember_access_request_redirect(&route);
             nav.replace(Route::AuthUI {});
             return;
         }

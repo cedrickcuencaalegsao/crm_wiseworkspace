@@ -188,6 +188,8 @@ struct BoardLead {
     assignee_name: String,
     created_by_name: String,
     created_on: String,
+    deadline_at: String,
+    deadline_flagged: bool,
 }
 
 /// Per-stage totals for the lead board, so column headers stay correct when only some cards are loaded.
@@ -400,7 +402,8 @@ async fn read_lead_board(
                                    l.rank_score,
                                    l.assigned_to,
                                    l.created_by,
-                                   l.created_at
+                                   l.created_at,
+                                   l.deadline_at
                             FROM leads l
                             LEFT JOIN lead_sources src ON src.id = l.source_id
                             WHERE l.branch_id = $1::uuid
@@ -425,7 +428,8 @@ async fn read_lead_board(
                                    l.rank_score,
                                    l.assigned_to,
                                    l.created_by,
-                                   l.created_at
+                                   l.created_at,
+                                   l.deadline_at
                             FROM leads l
                             LEFT JOIN lead_sources src ON src.id = l.source_id
                             WHERE l.branch_id = $1::uuid
@@ -454,7 +458,9 @@ async fn read_lead_board(
                     COALESCE(l.assigned_to::text, '') AS assigned_to,
                     COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
                     COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
-                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on
+                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on,
+                    COALESCE(to_char(l.deadline_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), '') AS deadline_at,
+                    (l.deadline_at IS NOT NULL AND now() > l.deadline_at AND l.status NOT IN ('converted', 'lost')) AS deadline_flagged
              FROM picked l
              LEFT JOIN lead_sources src ON src.id = l.source_id
              LEFT JOIN stages st ON st.id = l.stage_id
@@ -477,7 +483,9 @@ async fn read_lead_board(
                     COALESCE(l.assigned_to::text, '') AS assigned_to,
                     COALESCE(trim(u.first_name || ' ' || u.last_name), '') AS assignee_name,
                     COALESCE(trim(creator.first_name || ' ' || creator.last_name), '') AS created_by_name,
-                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on
+                    to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on,
+                    COALESCE(to_char(l.deadline_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), '') AS deadline_at,
+                    (l.deadline_at IS NOT NULL AND now() > l.deadline_at AND l.status NOT IN ('converted', 'lost')) AS deadline_flagged
              FROM leads l
              LEFT JOIN lead_sources src ON src.id = l.source_id
              LEFT JOIN stages st ON st.id = l.stage_id

@@ -773,6 +773,8 @@ pub(super) struct ProposalDetailBody {
     discount_amount_minor: i64,
     /// Net total after discount (minor units), as shown on the lead proposal.
     net_total_minor: i64,
+    /// Electronic signatures recorded when the client approved this proposal.
+    signatures: Vec<ProposalSignatureItem>,
 }
 
 /// Proposal sections a client can ask to revise.
@@ -1039,6 +1041,7 @@ pub(super) async fn get_proposal(
         amount_minor,
         discount_amount_minor,
         net_total_minor,
+        signatures: proposal_signatures(&state.db, &id).await,
     }))
 }
 
@@ -1294,6 +1297,38 @@ pub(super) async fn add_proposal_comment(
     Ok(Json(item))
 }
 
+
+/// E-signature recorded when a client signs a proposal or contract.
+#[derive(Serialize, sqlx::FromRow)]
+pub(super) struct ProposalSignatureItem {
+    id: String,
+    signer_type: String,
+    signer_name: Option<String>,
+    signature_data: Option<String>,
+    signed_at: String,
+    evidence_hash: String,
+}
+
+async fn proposal_signatures(db: &sqlx::PgPool, proposal_id: &str) -> Vec<ProposalSignatureItem> {
+    sqlx::query_as(
+        r#"
+        SELECT id::text AS id,
+               signer_type,
+               signer_name,
+               signature_data,
+               to_char(signed_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI') AS signed_at,
+               evidence_hash
+        FROM proposal_signatures
+        WHERE proposal_id::text = $1
+        ORDER BY signed_at ASC
+        "#,
+    )
+    .bind(proposal_id)
+    .fetch_all(db)
+    .await
+    .unwrap_or_default()
+}
+
 #[derive(Serialize)]
 pub(super) struct ConfirmProposalResponse {
     id: String,
@@ -1301,18 +1336,48 @@ pub(super) struct ConfirmProposalResponse {
     accepted_at: String,
 }
 
+#[derive(Deserialize, Default)]
+pub(super) struct ConfirmProposalRequest {
+    #[serde(default)]
+    signer_name: String,
+    #[serde(default)]
+    signature_data: Option<String>,
+    #[serde(default)]
+    consent_accepted: bool,
+}
+
+/// C.7 & C.12 — the client approves a proposal by signing it electronically,
+/// the same way they sign a contract: typed full legal name plus consent.
 pub(super) async fn confirm_proposal(
     State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    body: Option<Json<ConfirmProposalRequest>>,
 ) -> ApiResult<ConfirmProposalResponse> {
     let caller = require_portal_caller(&state, &headers)?;
     if !is_uuid_like(&id) {
         return Err(api_err(StatusCode::BAD_REQUEST, "invalid_id", "Invalid proposal id."));
     }
+    let req = body.map(|Json(value)| value).unwrap_or_default();
+    if !req.consent_accepted {
+        return Err(api_err(
+            StatusCode::BAD_REQUEST,
+            "consent_required",
+            "Please confirm that you agree to sign this proposal electronically.",
+        ));
+    }
+    let signer_name = req.signer_name.trim().to_owned();
+    if signer_name.len() < 2 || signer_name.len() > 160 {
+        return Err(api_err(
+            StatusCode::BAD_REQUEST,
+            "invalid_signer_name",
+            "Please type your full legal name to sign.",
+        ));
+    }
 
-    let before: Option<(String,)> = sqlx::query_as(
-        "SELECT status FROM proposals WHERE id::text = $1 AND (
+    let before: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT status, proposal_no, current_version_id::text FROM proposals WHERE id::text = $1 AND (
             proposals.client_id::text = $2
             OR (
               proposals.client_id IS NULL
@@ -1329,48 +1394,110 @@ pub(super) async fn confirm_proposal(
     .fetch_optional(&state.db)
     .await
     .map_err(|_| api_err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Failed to confirm proposal."))?;
+    let Some((before_status, proposal_no, version_id)) = before else {
+        return Err(api_err(StatusCode::NOT_FOUND, "not_found", "Proposal not found."));
+    };
+    if matches!(before_status.as_str(), "draft" | "pending_approval") {
+        return Err(api_err(StatusCode::NOT_FOUND, "not_found", "Proposal not found."));
+    }
+
     // Staff can mark a proposal accepted. That is not the client's own approval,
     // so record the client's confirmation unless the client already confirmed it.
-    let client_already_confirmed: bool = if before.is_some() {
-        sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM proposal_events WHERE proposal_id::text = $1 AND actor_type = 'portal' AND event_type IN ('client_accepted', 'accepted'))",
-        )
-        .bind(&id)
-        .fetch_one(&state.db)
-        .await
-        .unwrap_or(false)
-    } else {
-        false
+    let client_already_confirmed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM proposal_events WHERE proposal_id::text = $1 AND actor_type = 'portal' AND event_type IN ('client_accepted', 'accepted'))",
+    )
+    .bind(&id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(false);
+
+    let already_signed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM proposal_signatures WHERE proposal_id::text = $1 AND signer_type = 'portal' AND signer_id = $2::uuid)",
+    )
+    .bind(&id)
+    .bind(caller.portal_user_id.to_string())
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(false);
+    if already_signed {
+        return Err(api_err(
+            StatusCode::CONFLICT,
+            "already_signed",
+            "You have already signed this proposal.",
+        ));
+    }
+
+    let version_content: Option<serde_json::Value> = match &version_id {
+        Some(version_id) => sqlx::query_scalar("SELECT content FROM proposal_versions WHERE id::text = $1")
+            .bind(version_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None),
+        None => None,
     };
 
-    let updated: Option<(String, String, String, String)> = sqlx::query_as(
+    let ip_str = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| peer.ip().to_string());
+    let ua = headers
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("unknown")
+        .chars()
+        .take(300)
+        .collect::<String>();
+    let signature_data = req
+        .signature_data
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(signer_name.as_str())
+        .to_owned();
+
+    let mut hasher = Sha256::new();
+    hasher.update(id.as_bytes());
+    hasher.update(b"|");
+    hasher.update(proposal_no.as_bytes());
+    hasher.update(b"|");
+    hasher.update(version_id.clone().unwrap_or_default().as_bytes());
+    hasher.update(b"|");
+    hasher.update(
+        version_content
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .as_bytes(),
+    );
+    hasher.update(b"|");
+    hasher.update(signer_name.as_bytes());
+    hasher.update(b"|");
+    hasher.update(caller.portal_user_id.to_string().as_bytes());
+    let evidence_hash = hex::encode(hasher.finalize());
+
+    let mut tx = state.db.begin().await.map_err(|_| {
+        api_err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Could not start signing transaction.")
+    })?;
+
+    let updated: Option<(String, String, String)> = sqlx::query_as(
         r#"
         UPDATE proposals
         SET status = 'accepted',
             accepted_at = COALESCE(accepted_at, now())
         WHERE id::text = $1
-          AND (
-            proposals.client_id::text = $2
-            OR (
-              proposals.client_id IS NULL
-              AND proposals.lead_id IN (
-                SELECT l.id FROM leads l
-                WHERE l.converted_client_id::text = $2
-                   OR l.id = (SELECT c.lead_id FROM clients c WHERE c.id::text = $2)
-              )
-            )
-          )
           AND status IN ('approved', 'sent', 'viewed', 'negotiation', 'accepted')
-        RETURNING status, to_char(accepted_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI'), owner_id::text, proposal_no
+        RETURNING status, to_char(accepted_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI'), owner_id::text
         "#,
     )
     .bind(&id)
-    .bind(caller.client_id.to_string())
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|_| api_err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Failed to confirm proposal."))?;
 
-    let Some((status, accepted_at, owner_id, proposal_no)) = updated else {
+    let Some((status, accepted_at, owner_id)) = updated else {
         return Err(api_err(
             StatusCode::BAD_REQUEST,
             "cannot_confirm",
@@ -1378,30 +1505,59 @@ pub(super) async fn confirm_proposal(
         ));
     };
 
+    sqlx::query(
+        r#"
+        INSERT INTO proposal_signatures (
+            proposal_id, signer_type, signer_id, ip_address, user_agent,
+            evidence_hash, signer_name, signature_data, consent_accepted
+        )
+        VALUES ($1::uuid, 'portal', $2::uuid, NULLIF($3, '')::inet, $4, $5, $6, $7, TRUE)
+        ON CONFLICT (proposal_id, signer_type, signer_id) DO NOTHING
+        "#,
+    )
+    .bind(&id)
+    .bind(caller.portal_user_id.to_string())
+    .bind(&ip_str)
+    .bind(&ua)
+    .bind(&evidence_hash)
+    .bind(&signer_name)
+    .bind(&signature_data)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "proposal signature insert failed");
+        api_err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Could not record signature.")
+    })?;
+
     if !client_already_confirmed {
         let _ = sqlx::query(
             r#"
             INSERT INTO proposal_events (proposal_id, event_type, actor_type, actor_id, meta)
-            VALUES ($1::uuid, 'client_accepted', 'portal', $2::uuid, '{}'::jsonb)
+            VALUES ($1::uuid, 'client_accepted', 'portal', $2::uuid, jsonb_build_object('signed', true, 'signer_name', $3::text))
             "#,
         )
         .bind(&id)
         .bind(caller.portal_user_id.to_string())
-        .execute(&state.db)
+        .bind(&signer_name)
+        .execute(&mut *tx)
         .await;
 
         let _ = sqlx::query(
             r#"
             INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link)
-            VALUES ('staff', $1::uuid, 'proposal_accepted', $2, 'The client confirmed this proposal in the client portal.', $3)
+            VALUES ('staff', $1::uuid, 'proposal_accepted', $2, 'The client signed and confirmed this proposal in the client portal.', $3)
             "#,
         )
         .bind(&owner_id)
-        .bind(format!("Proposal {proposal_no} confirmed by client"))
+        .bind(format!("Proposal {proposal_no} signed by client"))
         .bind(format!("/sales/proposals/{id}"))
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await;
     }
+
+    tx.commit().await.map_err(|_| {
+        api_err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Could not commit signature.")
+    })?;
 
     Ok(Json(ConfirmProposalResponse {
         id,

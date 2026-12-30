@@ -1,7 +1,6 @@
 //! Dev dataset for the local CRM database: staff accounts and reference data only.
 //!
-//! Accounts: 1 administrator, 1 manager for each department, and 3 staff accounts
-//! in each department (Marketing, Sales, Accounting/Finance, Documentation).
+//! Accounts: 1 administrator only.
 //! No leads, clients, portal users, invoices, payments, or other generated records.
 //!
 //! Every account uses the same password, printed at the end: `WiseDev!2026`.
@@ -119,8 +118,6 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     println!("dev password for every account: {DEV_PASSWORD}");
     println!("admin: admin_1@wiseworkspace.local");
-    println!("managers: manager_marketing@wiseworkspace.local, manager_sales@wiseworkspace.local, manager_accounting@wiseworkspace.local, manager_documentation@wiseworkspace.local");
-    println!("officers: marketing_1..3@wiseworkspace.local, sales_1..3@wiseworkspace.local, accounting_1..3@wiseworkspace.local, documentation_1..3@wiseworkspace.local");
     Ok(())
 }
 
@@ -195,7 +192,7 @@ fn add_staff(
 }
 
 fn roster() -> Vec<Staff> {
-    let mut out = Vec::with_capacity(17);
+    let mut out = Vec::with_capacity(1);
 
     add_staff(
         &mut out,
@@ -206,128 +203,13 @@ fn roster() -> Vec<Staff> {
         "MNL",
         Some("admin_1@wiseworkspace.local"),
     );
-    add_staff(
-        &mut out,
-        "Nora",
-        "Cruz",
-        "marketing_manager",
-        "marketing",
-        "MNL",
-        Some("manager_marketing@wiseworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Liza",
-        "Bautista",
-        "sales_manager",
-        "sales",
-        "MNL",
-        Some("manager_sales@wiseworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Paolo",
-        "Reyes",
-        "accounting_manager",
-        "accounting",
-        "MNL",
-        Some("manager_accounting@wiseworkspace.local"),
-    );
-    add_staff(
-        &mut out,
-        "Elena",
-        "Santos",
-        "documentation_manager",
-        "documentation",
-        "MNL",
-        Some("manager_documentation@wiseworkspace.local"),
-    );
-
-    for (first, last, email) in [
-        ("Maya", "Cruz", "marketing_1@wiseworkspace.local"),
-        ("Ada", "Lim", "marketing_2@wiseworkspace.local"),
-        ("Nico", "Mercado", "marketing_3@wiseworkspace.local"),
-    ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "marketing_officer",
-            "marketing",
-            "MNL",
-            Some(email),
-        );
-    }
-    for (first, last, email) in [
-        ("Luis", "Tan", "sales_1@wiseworkspace.local"),
-        ("Rita", "Cruz", "sales_2@wiseworkspace.local"),
-        ("Dante", "Flores", "sales_3@wiseworkspace.local"),
-    ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "case_officer",
-            "sales",
-            "MNL",
-            Some(email),
-        );
-    }
-    for (first, last, email) in [
-        ("Mia", "Garcia", "accounting_1@wiseworkspace.local"),
-        ("Cora", "Tan", "accounting_2@wiseworkspace.local"),
-        ("Emilio", "Reyes", "accounting_3@wiseworkspace.local"),
-    ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "accountant",
-            "accounting",
-            "MNL",
-            Some(email),
-        );
-    }
-    for (first, last, email) in [
-        ("Leo", "Flores", "documentation_1@wiseworkspace.local"),
-        ("Yana", "Bautista", "documentation_2@wiseworkspace.local"),
-        ("Lila", "Aquino", "documentation_3@wiseworkspace.local"),
-    ] {
-        add_staff(
-            &mut out,
-            first,
-            last,
-            "documentation_officer",
-            "documentation",
-            "MNL",
-            Some(email),
-        );
-    }
 
     assert_eq!(
         out.len(),
-        17,
-        "staff roster must contain exactly 17 accounts"
+        1,
+        "staff roster must contain only the admin account"
     );
-    let mut emails: Vec<_> = out.iter().map(|s| s.email.clone()).collect();
-    emails.sort();
-    let total = emails.len();
-    emails.dedup();
-    assert_eq!(emails.len(), total, "staff emails must be unique");
     assert_eq!(out.iter().filter(|s| s.role == "admin").count(), 1);
-    assert_eq!(
-        out.iter().filter(|s| s.role.ends_with("_manager")).count(),
-        4
-    );
-    assert_eq!(
-        out.iter()
-            .filter(|s| matches!(
-                s.role,
-                "marketing_officer" | "case_officer" | "accountant" | "documentation_officer"
-            ))
-            .count(),
-        12
-    );
     out
 }
 
@@ -390,7 +272,8 @@ async fn seed_master(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
     step(conn, "schools and programs", SCHOOLS_AND_PROGRAMS).await?;
     step(conn, "partner institutions", PARTNER_INSTITUTIONS).await?;
     step(conn, "services and packages", SERVICES_AND_PACKAGES).await?;
-    step(conn, "exchange rates", EXCHANGE_RATES).await
+    step(conn, "exchange rates", EXCHANGE_RATES).await?;
+    step(conn, "dropdown choices", DROPDOWN_CHOICES).await
 }
 
 async fn verify(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
@@ -409,14 +292,14 @@ async fn verify(conn: &mut PgConnection) -> Result<(), Box<dyn Error>> {
         counts.portals,
     );
     if counts.admins != 1
-        || counts.managers != 4
-        || counts.officers != 12
-        || counts.staff != 17
+        || counts.managers != 0
+        || counts.officers != 0
+        || counts.staff != 1
         || counts.leads != 0
         || counts.clients != 0
         || counts.portals != 0
     {
-        return Err("seed counts are outside the expected values (expected 1 admin, 4 managers, 12 department staff, 17 staff in total, and no leads, clients, or portal users)".into());
+        return Err("seed counts are outside the expected values (expected 1 admin, no managers, no department staff, 1 staff in total, and no leads, clients, or portal users)".into());
     }
     Ok(())
 }
@@ -697,4 +580,85 @@ SELECT
   (SELECT count(*) FROM leads) AS leads,
   (SELECT count(*) FROM clients) AS clients,
   (SELECT count(*) FROM portal_users) AS portals
+"#;
+
+const DROPDOWN_CHOICES: &str = r#"
+INSERT INTO lookup_options (kind, code, name, sort_order) VALUES
+  ('language', 'English', 'English', 10),
+  ('language', 'Tagalog', 'Tagalog', 20),
+  ('language', 'Cebuano', 'Cebuano', 30),
+  ('language', 'Korean', 'Korean', 40),
+  ('language', 'Japanese', 'Japanese', 50),
+  ('language', 'Chinese', 'Chinese', 60),
+  ('timezone', 'Asia/Manila', 'Asia/Manila', 10),
+  ('timezone', 'Asia/Seoul', 'Asia/Seoul', 20),
+  ('timezone', 'Asia/Tokyo', 'Asia/Tokyo', 30),
+  ('timezone', 'Asia/Dubai', 'Asia/Dubai', 40),
+  ('timezone', 'Australia/Sydney', 'Australia/Sydney', 50),
+  ('timezone', 'Europe/London', 'Europe/London', 60),
+  ('timezone', 'America/Toronto', 'America/Toronto', 70),
+  ('timezone', 'America/Vancouver', 'America/Vancouver', 80),
+  ('currency', 'PHP', 'PHP', 10),
+  ('currency', 'USD', 'USD', 20),
+  ('currency', 'CAD', 'CAD', 30),
+  ('currency', 'AUD', 'AUD', 40),
+  ('currency', 'KRW', 'KRW', 50),
+  ('currency', 'EUR', 'EUR', 60),
+  ('portal_currency', 'PHP', 'PHP (₱)', 10),
+  ('portal_currency', 'USD', 'USD ($)', 20),
+  ('portal_currency', 'AUD', 'AUD (A$)', 30),
+  ('portal_currency', 'CAD', 'CAD (C$)', 40),
+  ('portal_currency', 'NZD', 'NZD (NZ$)', 50),
+  ('portal_currency', 'GBP', 'GBP (£)', 60),
+  ('portal_currency', 'EUR', 'EUR (€)', 70),
+  ('portal_language', 'en', 'English (EN)', 10),
+  ('portal_language', 'fil', 'Filipino (FIL)', 20),
+  ('date_format', 'locale', 'Regional (Dec 27, 2026 / 27 Dis 2026)', 10),
+  ('date_format', 'iso', 'ISO (2026-12-27)', 20),
+  ('date_format', 'dmy', 'DD/MM/YYYY (27/12/2026)', 30),
+  ('date_format', 'mdy', 'MM/DD/YYYY (12/27/2026)', 40),
+  ('interest', 'Student Visa', 'Student Visa', 10),
+  ('interest', 'Tourist Visa', 'Tourist Visa', 20),
+  ('interest', 'Work Permit', 'Work Permit', 30),
+  ('interest', 'Study Program', 'Study Program', 40),
+  ('interest', 'Permanent Residence', 'Permanent Residence', 50),
+  ('inquiry_type', 'student', 'Student', 10),
+  ('inquiry_type', 'tourist', 'Tourist', 20),
+  ('inquiry_type', 'owp', 'OWP', 30),
+  ('inquiry_type', 'eeprofile', 'EE Profile', 40),
+  ('inquiry_type', 'other', 'Others, please specify', 50),
+  ('engagement_kind', 'call', 'Call', 10),
+  ('engagement_kind', 'meeting', 'Meeting', 20),
+  ('engagement_kind', 'email', 'Email', 30),
+  ('engagement_kind', 'chat', 'Chat', 40),
+  ('engagement_kind', 'visit', 'Visit', 50),
+  ('engagement_kind', 'other', 'Other', 60),
+  ('lead_engagement_kind', 'call', 'Call', 10),
+  ('lead_engagement_kind', 'meeting', 'Meeting', 20),
+  ('lead_engagement_kind', 'email', 'Email', 30),
+  ('document_kind', 'passport', 'Passport', 10),
+  ('document_kind', 'permit', 'Permit', 20),
+  ('document_kind', 'test', 'Test result', 30),
+  ('document_kind', 'other', 'Other', 40),
+  ('contract_kind', 'initial_consultation', 'Initial consultation', 10),
+  ('contract_kind', 'moa_education', 'MOA education services', 20),
+  ('contract_kind', 'moa_generic', 'MOA generic services', 30),
+  ('contract_kind', 'retainer', 'Retainer', 40),
+  ('lead_schedule', 'Mon 09:00', 'Mon 09:00', 10),
+  ('lead_schedule', 'Tue 11:00', 'Tue 11:00', 20),
+  ('lead_schedule', 'Wed 14:00', 'Wed 14:00', 30),
+  ('lead_schedule', 'Thu 16:00', 'Thu 16:00', 40),
+  ('lead_schedule', 'Fri 10:00', 'Fri 10:00', 50),
+  ('partner_kind', 'school', 'School', 10),
+  ('partner_kind', 'company', 'Company', 20),
+  ('message_channel', 'whatsapp', 'whatsapp', 10),
+  ('message_channel', 'messenger', 'messenger', 20),
+  ('message_channel', 'email', 'email', 30),
+  ('message_channel', 'sms', 'sms', 40)
+ON CONFLICT (kind, code) DO NOTHING;
+
+INSERT INTO proposal_templates (name, category)
+SELECT v.name, 'service'
+FROM (VALUES ('Student pathway'), ('FSW pathway')) AS v(name)
+WHERE NOT EXISTS (SELECT 1 FROM proposal_templates t WHERE t.name = v.name);
 "#;

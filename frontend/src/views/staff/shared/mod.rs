@@ -10,7 +10,7 @@ use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
 use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
-use crate::state::{use_workspace, CalendarItem, CHANNELS, TODAY};
+use crate::state::{use_workspace, CalendarItem, TODAY};
 
 #[component]
 pub fn Notifications() -> Element {
@@ -574,6 +574,7 @@ pub fn StaffCalendar() -> Element {
 
 #[component]
 pub fn Chats() -> Element {
+    let lookups = crate::lookups::use_lookups();
     let store = use_workspace();
     let ws = store.snapshot();
     let mut channel = use_signal(|| "all".to_owned());
@@ -585,7 +586,7 @@ pub fn Chats() -> Element {
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let channels: Vec<(String, String)> = std::iter::once(("all".into(), "All channels".into()))
-        .chain(CHANNELS.iter().map(|c| (c.to_string(), c.to_string())))
+        .chain(lookups.read().choices("message_channel"))
         .collect();
     let rows: Vec<TableRow> = ws
         .threads
