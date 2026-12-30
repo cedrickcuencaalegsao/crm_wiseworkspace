@@ -10,8 +10,7 @@
 mod admin;
 #[path = "../../crates/app/config.rs"]
 mod config;
-#[path = "../../crates/app/db_events.rs"]
-mod db_events;
+use infrastructure::database::db_events;
 
 use std::error::Error;
 use std::time::Instant;
@@ -74,7 +73,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     db_events::log("seed started");
     db_events::log(&format!(
         "target database: {}",
-        db_events::target(&cfg.database)
+        db_events::target(&cfg.database.host, cfg.database.port, &cfg.database.name)
     ));
 
     let pool = connect(&cfg.database).await?;
@@ -112,7 +111,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     db_events::log(&format!(
         "seed finished on {} in {:.1}s",
-        db_events::target(&cfg.database),
+        db_events::target(&cfg.database.host, cfg.database.port, &cfg.database.name),
         started.elapsed().as_secs_f64()
     ));
 

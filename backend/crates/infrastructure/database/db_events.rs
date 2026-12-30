@@ -47,8 +47,8 @@ pub fn log(message: &str) {
     println!("{LOG_PREFIX} {} {message}", timestamp());
 }
 
-pub fn target(db: &crate::config::DatabaseConfig) -> String {
-    format!("{}:{}/{}", db.host, db.port, db.name)
+pub fn target(host: &str, port: u16, name: &str) -> String {
+    format!("{host}:{port}/{name}")
 }
 
 // ---------- migration status ----------
@@ -740,7 +740,7 @@ mod tests {
 
     #[test]
     fn existing_migrations_have_no_critical_statements() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/database/migrations");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../database/migrations");
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().and_then(|e: &std::ffi::OsStr| e.to_str()) != Some("sql") {

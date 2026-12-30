@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+infrastructure = { path = "../infrastructure" }
 futures-util = "0.3"
 lettre = { version = "0.11", default-features = false, features = [
 	"builder",

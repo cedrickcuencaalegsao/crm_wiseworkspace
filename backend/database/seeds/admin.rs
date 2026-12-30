@@ -114,7 +114,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     tx.commit().await?;
     crate::db_events::log(&format!(
         "admin seed finished on {}: created administrator {}",
-        crate::db_events::target(&cfg.database),
+        crate::db_events::target(&cfg.database.host, cfg.database.port, &cfg.database.name),
         ADMIN_EMAIL
     ));
     if !custom_password {

@@ -16,6 +16,7 @@ members = [
     "backend/crates/proposals",
     "backend/crates/leads",
     "backend/crates/platform",
+    "backend/crates/infrastructure",
     "backend/crates/runtime",
     "backend/crates/shared_kernel",
     "frontend",

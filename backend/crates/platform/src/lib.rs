@@ -1,8 +1,8 @@
 //! Technical services shared by the API and the domain crates: staff SMTP mail,
 //! live refresh and notification publishing, and optional Stripe settings.
 
-pub mod live;
-pub mod staff_mail;
+pub use infrastructure::sse::live;
+pub use infrastructure::email::staff_mail;
 
 /// Optional Stripe settings passed from `config.toml`'s `[stripe]` section.
 /// Deliberately has no `Debug` derive so keys cannot leak into logs.

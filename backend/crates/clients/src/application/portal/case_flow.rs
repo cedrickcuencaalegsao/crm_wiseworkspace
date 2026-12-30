@@ -13,7 +13,6 @@ use runtime::ApiState;
 use base64::Engine;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
 
 use super::{api_err, is_uuid_like, require_portal_caller, ApiResult};
 
@@ -562,16 +561,15 @@ pub async fn upload_document(
         &checksum[..16],
         safe_name.replace(' ', "_")
     );
-    let dir = PathBuf::from(&state.upload_dir)
-        .join("portal")
-        .join(caller.client_id.to_string());
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|_| api_err(500, "storage_error", "Could not prepare upload storage."))?;
+    let dir = infrastructure::storage::prepare_portal_client_dir(
+        &state.upload_dir,
+        &caller.client_id.to_string(),
+    )
+    .await
+    .map_err(|_| api_err(500, "storage_error", "Could not prepare upload storage."))?;
 
     let disk_name = format!("{}-{}", &checksum[..16], safe_name.replace(' ', "_"));
-    let disk_path = dir.join(&disk_name);
-    tokio::fs::write(&disk_path, &bytes)
+    let disk_path = infrastructure::storage::save_portal_file(&dir, &disk_name, &bytes)
         .await
         .map_err(|_| api_err(500, "storage_error", "Could not save uploaded file."))?;
 
@@ -605,7 +603,7 @@ pub async fn upload_document(
     // (or rename disk_path) so download finds it cleanly.
     let final_disk_name = storage_key.rsplit('/').next().unwrap_or(&disk_name);
     let final_disk_path = dir.join(final_disk_name);
-    let _ = tokio::fs::rename(&disk_path, &final_disk_path).await;
+    let _ = infrastructure::storage::rename_portal_file(&disk_path, &final_disk_path).await;
 
     Ok(inserted)
 }
@@ -634,13 +632,14 @@ pub async fn download_document(
         return Err(api_err(404, "not_found", "Document not found."));
     };
 
-    let disk_name = doc.storage_key.rsplit('/').next().unwrap_or(&doc.file_name);
-    let path = PathBuf::from(&state.upload_dir)
-        .join("portal")
-        .join(caller.client_id.to_string())
-        .join(disk_name);
-
-    let bytes = tokio::fs::read(&path).await.map_err(|_| {
+    let bytes = infrastructure::storage::read_portal_file(
+        &state.upload_dir,
+        &caller.client_id.to_string(),
+        &doc.storage_key,
+        &doc.file_name,
+    )
+    .await
+    .map_err(|_| {
         api_err(
             404,
             "file_missing",

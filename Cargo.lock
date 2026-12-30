@@ -16,6 +16,7 @@ dependencies = [
  "auth",
  "hex",
  "http",
+ "infrastructure",
  "platform",
  "rand 0.8.8",
  "runtime",
@@ -67,6 +68,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "infrastructure",
  "leads",
  "lettre",
  "planning",
@@ -436,6 +438,7 @@ dependencies = [
  "argon2",
  "auth",
  "axum",
+ "infrastructure",
  "lettre",
  "redis",
  "serde",
@@ -662,6 +665,7 @@ dependencies = [
  "hex",
  "hmac",
  "http",
+ "infrastructure",
  "platform",
  "reqwest",
  "runtime",
@@ -2542,6 +2546,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "infrastructure"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "axum",
+ "futures-util",
+ "lettre",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "inventory"
 version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3353,6 +3375,7 @@ name = "platform"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "infrastructure",
  "lettre",
  "redis",
  "serde",

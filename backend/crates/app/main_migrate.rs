@@ -1,7 +1,6 @@
 #[path = "config.rs"]
 mod config;
-#[path = "db_events.rs"]
-mod db_events;
+use infrastructure::database::db_events;
 
 use std::time::Instant;
 
@@ -25,7 +24,7 @@ async fn main() {
         std::process::exit(1);
     });
 
-    if let Err(e) = run(&db, &db_events::target(&cfg.database), &cfg.database.name).await {
+    if let Err(e) = run(&db, &db_events::target(&cfg.database.host, cfg.database.port, &cfg.database.name), &cfg.database.name).await {
         db_events::log(&format!("database migrations failed: {e}"));
         std::process::exit(1);
     }

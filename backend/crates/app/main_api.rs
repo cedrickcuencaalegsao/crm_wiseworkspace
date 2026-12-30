@@ -1,22 +1,11 @@
 mod config;
-#[path = "db_events.rs"]
-mod db_events;
+use infrastructure::database::db_events;
 
 use redis::aio::ConnectionManager;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::{env, net::SocketAddr, sync::Arc};
 use tracing::{error, info};
-use tracing_subscriber::{fmt, prelude::*, EnvFilter};
-
-fn init_tracing() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let registry = tracing_subscriber::registry().with(filter);
-    if env::var("LOG_FORMAT").as_deref() == Ok("json") {
-        registry.with(fmt::layer().json()).init();
-    } else {
-        registry.with(fmt::layer()).init();
-    }
-}
+use infrastructure::telemetry::init_tracing;
 
 #[tokio::main]
 async fn main() {
@@ -51,7 +40,7 @@ async fn main() {
 
     // Applies pending migrations from backend/database/migrations at startup.
     // sqlx takes a database lock, so api1 and api2 starting together is safe.
-    run_startup_migrations(&db, &db_events::target(&cfg.database)).await;
+    run_startup_migrations(&db, &db_events::target(&cfg.database.host, cfg.database.port, &cfg.database.name)).await;
 
     // Redis
     let redis_url = format!(
