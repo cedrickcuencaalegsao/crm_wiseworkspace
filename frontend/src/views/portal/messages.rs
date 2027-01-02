@@ -1,5 +1,4 @@
 use dioxus::prelude::*;
-use gloo_timers::future::TimeoutFuture;
 
 use crate::components::buttons::PrimaryButton;
 use crate::components::icons;
@@ -9,6 +8,20 @@ use crate::routes::Route;
 
 use super::locale::use_portal_locale;
 use super::placeholders::{PortalEmptyState, PortalSkeleton, SkeletonKind};
+
+/// Up to two initials from a name: "Maria Santos" -> "MS".
+fn consultant_initials(name: &str) -> String {
+    let mut out = String::new();
+    for word in name.split_whitespace().take(2) {
+        if let Some(c) = word.chars().next() {
+            out.extend(c.to_uppercase());
+        }
+    }
+    if out.is_empty() {
+        out.push('?');
+    }
+    out
+}
 
 /// C.9 — Direct chat with assigned consultant, persisted in PostgreSQL with live polling.
 #[component]
@@ -24,16 +37,47 @@ pub fn ClientMessages() -> Element {
     let mut draft = use_signal(String::new);
     let mut sending = use_signal(|| false);
     let mut reload = use_signal(|| 0u32);
+    let mut seen_last = use_signal(String::new);
+    // Counts thread loads, so a slow older response cannot overwrite a newer one.
+    let mut thread_loads = use_signal(|| 0u64);
+    use_effect(move || {
+        let current = thread();
+        let Some(open) = current else {
+            return;
+        };
+        let Some(last) = open.messages.last().map(|message| message.id.clone()) else {
+            return;
+        };
+        if *seen_last.peek() == last {
+            return;
+        }
+        seen_last.set(last);
+        spawn(async move {
+            gloo_timers::future::TimeoutFuture::new(40).await;
+            if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                if let Some(end) = document.get_element_by_id("portal-chat-end") {
+                    end.scroll_into_view();
+                }
+            }
+        });
+    });
 
     use_effect(move || {
         let _tick = reload();
         let Some(session) = auth.client() else {
             return;
         };
+        let load = thread_loads.peek().saturating_add(1);
+        thread_loads.set(load);
         spawn(async move {
             match fetch_messages(&session.access_token).await {
                 Ok(t) => {
-                    thread.set(Some(t));
+                    if *thread_loads.peek() != load {
+                        return;
+                    }
+                    if thread.peek().as_ref() != Some(&t) {
+                        thread.set(Some(t));
+                    }
                     loading.set(false);
                     error.set(None);
                 }
@@ -51,17 +95,35 @@ pub fn ClientMessages() -> Element {
         });
     });
 
-    // Gentle 12s poll so consultant replies appear live
+    // Fallback refresh every 5 seconds. Live events over SSE normally show a
+    // consultant's reply at once; this catches a reply whose live event was
+    // missed, so no page refresh is needed. It also lets a consultant whose
+    // connection dropped without closing stop showing as online.
+    use_future(move || async move {
+        loop {
+            gloo_timers::future::TimeoutFuture::new(5_000).await;
+            reload += 1;
+        }
+    });
+
+    // Live updates over SSE (/api/portal/events): the portal chrome keeps one
+    // stream open for the whole portal and bumps its tick on chat and presence
+    // events. Reuse that tick instead of opening a second stream, so a tab
+    // does not hold two of the browser's 6 HTTP/1.1 connections.
+    let notice_tick = super::chrome::use_portal_notice_tick();
+    let seen_notice = use_hook(|| CopyValue::new(None::<u32>));
     use_effect(move || {
-        spawn(async move {
-            loop {
-                TimeoutFuture::new(12_000).await;
-                if auth.client().is_none() {
-                    break;
-                }
-                reload += 1;
-            }
-        });
+        let Some(tick) = notice_tick else {
+            return;
+        };
+        let current = tick();
+        let mut seen_notice = seen_notice;
+        let previous = *seen_notice.peek();
+        seen_notice.set(Some(current));
+        // The first run only records the tick; the load effect already fetched.
+        if previous.is_some_and(|previous| previous != current) {
+            reload += 1;
+        }
     });
 
     let on_send = move |evt: Event<FormData>| {
@@ -79,8 +141,11 @@ pub fn ClientMessages() -> Element {
                 Ok(msg) => {
                     draft.set(String::new());
                     if let Some(mut cur) = thread() {
-                        cur.messages.push(msg);
-                        thread.set(Some(cur));
+                        // The live reload may already have added this message.
+                        if !cur.messages.iter().any(|existing| existing.id == msg.id) {
+                            cur.messages.push(msg);
+                            thread.set(Some(cur));
+                        }
                     } else {
                         reload += 1;
                     }
@@ -111,15 +176,24 @@ pub fn ClientMessages() -> Element {
             } else if let Some(t) = thread() {
                 div { class: "card portal-chat-card",
                     div { class: "portal-chat-head",
-                        div {
-                            strong { "{t.consultant_name}" }
-                            p { class: "portal-profile-meta", "{t.consultant_role}" }
-                        }
-                        button {
-                            class: "portal-mini-btn",
-                            r#type: "button",
-                            onclick: move |_| reload += 1,
-                            "Refresh"
+                        div { class: "chat-person",
+                            span { class: "chat-avatar-wrap", title: if t.consultant_online { "Online" } else { "Offline" },
+                                span { class: "avatar chat-avatar", "aria-hidden": "true", "{consultant_initials(&t.consultant_name)}" }
+                                span {
+                                    class: if t.consultant_online { "chat-presence-dot is-online" } else { "chat-presence-dot" },
+                                    "aria-label": if t.consultant_online { "Online" } else { "Offline" },
+                                }
+                            }
+                            div {
+                                strong { "{t.consultant_name}" }
+                                p { class: "portal-profile-meta chat-presence-line",
+                                    span {
+                                        class: if t.consultant_online { "chat-presence is-online" } else { "chat-presence" },
+                                        if t.consultant_online { "Online" } else { "Offline" }
+                                    }
+                                    " · {t.consultant_role}"
+                                }
+                            }
                         }
                     }
 
@@ -146,6 +220,7 @@ pub fn ClientMessages() -> Element {
                                     p { "{m.body}" }
                                 }
                             }
+                            div { id: "portal-chat-end", class: "chat-end" }
                         }
                     }
 

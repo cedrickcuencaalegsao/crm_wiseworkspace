@@ -720,7 +720,9 @@ pub struct ProposalDetail {
     #[serde(default)]
     pub discount_amount_minor: i64,
     #[serde(default)]
-    pub net_total_minor: i64,
+    pub net_total_minor: i64,    /// Electronic signatures recorded when the client approved this proposal.
+    #[serde(default)]
+    pub signatures: Vec<ContractSignature>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -756,14 +758,22 @@ pub async fn fetch_proposal_detail(
     .await
 }
 
+/// Approves the proposal with the client's typed electronic signature.
 pub async fn confirm_proposal(
     access_token: &str,
     id: &str,
+    signer_name: &str,
+    consent_accepted: bool,
 ) -> Result<ConfirmProposalResult, PortalApiError> {
-    post_empty(
+    post_json(
         &format!("/api/portal/proposals/{id}/confirm"),
         access_token,
-        "confirm proposal",
+        &serde_json::json!({
+            "signer_name": signer_name,
+            "signature_data": signer_name,
+            "consent_accepted": consent_accepted
+        }),
+        "sign proposal",
     )
     .await
 }
@@ -1067,6 +1077,9 @@ pub struct MessagesThread {
     pub conversation_id: Option<String>,
     pub consultant_name: String,
     pub consultant_role: String,
+    /// True while the consultant is signed in with the live connection open.
+    #[serde(default)]
+    pub consultant_online: bool,
     #[serde(default)]
     pub messages: Vec<PortalMessage>,
 }

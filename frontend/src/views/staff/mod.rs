@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod client_management;
 pub mod dashboard;
 pub mod dashboards;
 pub mod documentation;

@@ -7,7 +7,7 @@ use crate::components::icons::{self, Icon};
 use crate::components::owly::{use_owly_provider, OwlyChat};
 use crate::components::scroll_area::{ScrollArea, ScrollAxis, ScrollTone};
 use crate::components::topbar::{provide_shell_search, Topbar};
-use crate::hooks::use_auth::{remember_portal_redirect, use_auth, AuthStatus};
+use crate::hooks::use_auth::{remember_access_request_redirect, remember_portal_redirect, use_auth, AuthStatus};
 use crate::leads_api::{self, provide_new_lead_refresh};
 use crate::routes::Route;
 use crate::views::portal::{use_portal_locale_provider, PortalChrome};
@@ -43,7 +43,7 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         Route::Notifications {} => "Updates for your departments.",
         Route::Tasks {} => "Tasks linked to leads, clients, and proposals.",
         Route::Calendar {} => "Your schedule.",
-        Route::Chats {} => "WhatsApp, Messenger, email, and SMS.",
+        Route::Chats { .. } => "Portal conversations with your clients.",
         Route::Security {} => "Multi-factor authentication for this session.",
         Route::MarketingLeads {}
         | Route::MarketingLead { .. }
@@ -76,7 +76,10 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         | Route::DocumentationReminders {} => "Documentation.",
         Route::AdminHome {}
         | Route::AdminMasterlists {}
-        | Route::AdminUsers {}
+        | Route::AdminUsers { tab: _ }
+        | Route::AdminRole { id: _ }
+        | Route::AdminUser { id: _ }
+        | Route::AdminAccessRequests { request: _ }
         | Route::AdminPackages {}
         | Route::AdminRecords {}
         | Route::AdminAudit {}
@@ -84,7 +87,23 @@ fn shell_greeting_sub(route: &Route) -> &'static str {
         | Route::AdminBackups {}
         | Route::AdminErrors {}
         | Route::AdminWorkflows {}
-        | Route::AdminApi {} => "Administration.",
+        | Route::AdminApi {}
+        | Route::AdminInstitutions {}
+        | Route::AdminSettings {}
+        | Route::AdminReports {}
+        | Route::AdminBranches {}
+        | Route::AdminClients {} => "Administration.",
+        Route::ClientManagement {} | Route::ClientManagementAllClients {} => {
+            "Every client, with their status, stage, case officer, and branch."
+        }
+        Route::ClientManagementConfirmedClients {} => "Clients with a confirmed proposal.",
+        Route::ClientManagementAssignDocuOfficer {} => {
+            "Assign a client to a documentation officer."
+        }
+        Route::ClientManagementAssignments {} => "Current client assignments.",
+        Route::ClientManagementPoClients {} => "Clients assigned to a processing officer.",
+        Route::ClientManagementAoClients {} => "Clients assigned to an admission officer.",
+        Route::ClientManagementReassignment {} => "Move a client from one officer to another.",
         _ => "Here's what's happening in Wise Workspace today.",
     }
 }
@@ -360,6 +379,10 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
     if access.marketing || access.sales {
         menu.push(lead_management_group(false));
     }
+    // Client management sits directly below Lead management, for administrators and managers.
+    if access.manages_clients() {
+        menu.push(client_management_link());
+    }
     let calendar = leaf(
         "calendar",
         "Calendar",
@@ -389,7 +412,7 @@ fn build_nav(access: &Access) -> Vec<NavItem> {
                 "chats",
                 "Chats",
                 Some(icons::MESSAGE_SQUARE),
-                Route::Chats {},
+                Route::Chats { conversation: None },
             ),
             leaf(
                 "security",
@@ -441,7 +464,43 @@ fn department_groups(access: &Access) -> Vec<NavItem> {
                     "admin-users",
                     "Users",
                     Some(icons::USERS),
-                    Route::AdminUsers {},
+                    Route::AdminUsers { tab: None },
+                ),
+                leaf(
+                    "admin-access-requests",
+                    "Access requests",
+                    Some(icons::INBOX),
+                    Route::AdminAccessRequests { request: None },
+                ),
+                leaf(
+                    "admin-clients",
+                    "Clients",
+                    Some(icons::USERS),
+                    Route::AdminClients {},
+                ),
+                leaf(
+                    "admin-institutions",
+                    "Institutions",
+                    Some(icons::BRIEFCASE),
+                    Route::AdminInstitutions {},
+                ),
+                leaf(
+                    "admin-reports",
+                    "Reports",
+                    Some(icons::SHEET),
+                    Route::AdminReports {},
+                ),
+                leaf(
+                    "admin-branches",
+                    "Branches",
+                    Some(icons::FOLDER),
+                    Route::AdminBranches {},
+                ),
+                leaf(
+                    "admin-settings",
+                    "Settings",
+                    Some(icons::SETTINGS),
+                    Route::AdminSettings {},
                 ),
                 leaf(
                     "admin-packages",
@@ -568,7 +627,7 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
         Route::Notifications {}
             | Route::Tasks {}
             | Route::Calendar {}
-            | Route::Chats {}
+            | Route::Chats { .. }
             | Route::Security {}
             | Route::LeadManagementLeads {}
             | Route::LeadManagementRecentlyEncoded {}
@@ -582,6 +641,14 @@ fn shell_department(route: &Route, access: &Access) -> Option<Department> {
             | Route::LeadManagementUnassigned {}
             | Route::LeadManagementMyAssigned {}
             | Route::LeadManagementReassignment {}
+            | Route::ClientManagement {}
+            | Route::ClientManagementAllClients {}
+            | Route::ClientManagementConfirmedClients {}
+            | Route::ClientManagementAssignDocuOfficer {}
+            | Route::ClientManagementAssignments {}
+            | Route::ClientManagementPoClients {}
+            | Route::ClientManagementAoClients {}
+            | Route::ClientManagementReassignment {}
     );
     if shared && access.signed_in && !access.admin {
         return department_from_home(access).or_else(|| {
@@ -616,7 +683,7 @@ fn workspace_links() -> Vec<NavItem> {
             "chats",
             "Chats",
             Some(icons::MESSAGE_SQUARE),
-            Route::Chats {},
+            Route::Chats { conversation: None },
         ),
         leaf(
             "security",
@@ -629,7 +696,7 @@ fn workspace_links() -> Vec<NavItem> {
 
 fn department_links(department: Department, access: &Access) -> Vec<NavItem> {
     match department {
-        Department::Marketing => super::marketing::sidebar_links(),
+        Department::Marketing => super::marketing::sidebar_links(access),
         Department::Sales => super::sales::sidebar_links(access),
         Department::Finance => super::finance::sidebar_links(),
         Department::Documentation => super::documentation::sidebar_links(),
@@ -769,6 +836,60 @@ fn lead_management_group(include_my_assigned: bool) -> NavItem {
     )
 }
 
+/// Client management submenu, shown to administrators and department managers only.
+fn client_management_link() -> NavItem {
+    let children = vec![
+        leaf(
+            "client-mgmt-all",
+            "List All Clients",
+            Some(icons::USERS),
+            Route::ClientManagementAllClients {},
+        ),
+        leaf(
+            "client-mgmt-confirmed",
+            "List Confirmed Clients",
+            Some(icons::BADGE_CHECK),
+            Route::ClientManagementConfirmedClients {},
+        ),
+        leaf(
+            "client-mgmt-assign-docu",
+            "Assign to Docu Officer",
+            Some(icons::USER),
+            Route::ClientManagementAssignDocuOfficer {},
+        ),
+        leaf(
+            "client-mgmt-assignments",
+            "List Client Assignments",
+            Some(icons::BRIEFCASE),
+            Route::ClientManagementAssignments {},
+        ),
+        leaf(
+            "client-mgmt-po",
+            "PO Clients",
+            Some(icons::FILE_TEXT),
+            Route::ClientManagementPoClients {},
+        ),
+        leaf(
+            "client-mgmt-ao",
+            "AO Clients",
+            Some(icons::FILE_TEXT),
+            Route::ClientManagementAoClients {},
+        ),
+        leaf(
+            "client-mgmt-reassignment",
+            "Clients Reassignment",
+            Some(icons::REFRESH_CW),
+            Route::ClientManagementReassignment {},
+        ),
+    ];
+    group(
+        "client-management",
+        "Client management",
+        icons::BRIEFCASE,
+        children,
+    )
+}
+
 /// Sidebar for one department: its own pages, shared tools, and a way out.
 fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
     let mut menu = department_links(department, access);
@@ -778,6 +899,17 @@ fn department_nav(department: Department, access: &Access) -> Vec<NavItem> {
     {
         let at = if menu.is_empty() { 0 } else { 1 };
         menu.insert(at, lead_management_group(department == Department::Sales));
+    }
+    // Client management goes directly below Lead management. Finance and
+    // Documentation sidebars have no Lead management, so it follows Dashboard.
+    if access.manages_clients() {
+        let lead_at = menu.iter().position(|item| item.id == "lead-management");
+        let at = match lead_at {
+            Some(index) => index + 1,
+            None if menu.is_empty() => 0,
+            None => 1,
+        };
+        menu.insert(at, client_management_link());
     }
 
     menu.extend(workspace_links());
@@ -1015,7 +1147,11 @@ fn NavRow(
 
     // ---------- leaf with a real page ----------
     if let Some(route) = item.route.clone() {
-        let active = route == current;
+        let active = route == current
+            || matches!(
+                (&route, &current),
+                (Route::AdminUsers { .. }, Route::AdminRole { .. } | Route::AdminUser { .. })
+            );
         return rsx! {
             li { class: "nav-item",
                 Link {
@@ -1084,8 +1220,15 @@ pub fn AuthenticatedLayout() -> Element {
     provide_shell_search(shell_search);
     crate::live::provide_live_notes(notes);
     crate::live::provide_toasts(toasts);
+    crate::live::install_sound_unlock();
+    let chat_live = crate::live::provide_chat_live();
     use_effect(move || {
         let _bump = count_refresh();
+        // An expired access token is still stored while the refresh is in flight.
+        // Sending it produces console 401s on /api/graphql after a reload or deploy.
+        if auth.status() != AuthStatus::SignedIn {
+            return;
+        }
         let Some(token) = auth.session().map(|session| session.access_token) else {
             return;
         };
@@ -1096,6 +1239,12 @@ pub fn AuthenticatedLayout() -> Element {
         });
     });
     use_effect(move || {
+        // Wait until the access token has been refreshed. The shell is blank
+        // while restoring, but these effects still run and would open
+        // /api/events and /api/notifications/ws with the expired token.
+        if auth.status() != AuthStatus::SignedIn {
+            return;
+        }
         let Some(token) = auth.session().map(|session| session.access_token) else {
             return;
         };
@@ -1107,7 +1256,22 @@ pub fn AuthenticatedLayout() -> Element {
         let notes = notes;
         let toasts = toasts;
         spawn(async move {
-            crate::live::run(token, mine, generation, refresh, notes, toasts).await;
+            crate::live::run(token, mine, generation, refresh, notes, toasts, chat_live.tick, chat_live.presence).await;
+        });
+    });
+    use_effect(move || {
+        let _tick = (chat_live.tick)();
+        if auth.status() != AuthStatus::SignedIn {
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            if let Ok(count) = crate::messages_api::fetch_unread(&token).await {
+                let mut unread = chat_live.unread;
+                unread.set(count);
+            }
         });
     });
     let new_leads = new_leads();
@@ -1158,6 +1322,9 @@ pub fn AuthenticatedLayout() -> Element {
             return;
         }
         if status != AuthStatus::SignedIn || auth.session().is_none() {
+            // Keep an emailed access-request link, query included, so an admin
+            // returns to that request after signing in.
+            remember_access_request_redirect(&route);
             nav.replace(Route::AuthUI {});
             return;
         }
@@ -1242,6 +1409,12 @@ pub fn AuthenticatedLayout() -> Element {
                                                 } else if let Some(lead) = link.strip_prefix("/marketing/leads/") {
                                                     nav.push(Route::MarketingLead {
                                                         id: lead.to_owned(),
+                                                    });
+                                                } else if link == "/chats" || link.starts_with("/chats?") {
+                                                    nav.push(Route::Chats {
+                                                        conversation: link
+                                                            .strip_prefix("/chats?conversation=")
+                                                            .map(str::to_owned),
                                                     });
                                                 }
                                             }

@@ -10,6 +10,7 @@ const ACTIVE_KEY: &str = "wise.active";
 const LEGACY_SESSION_KEY: &str = "wise.session";
 const LEGACY_WORKSPACE_KEY: &str = "wise.workspace";
 const PORTAL_NEXT_KEY: &str = "wise.portal.next";
+const ACCESS_REQUEST_NEXT_KEY: &str = "wise.staff.access_request_next";
 /// Refresh this long before the access token expires.
 const REFRESH_SKEW_MS: i64 = 30_000;
 /// Retry a refresh that failed because the server could not be reached.
@@ -231,6 +232,63 @@ pub fn remember_portal_redirect(path: &str) {
     if let Some(storage) = storage() {
         let _ = storage.set_item(PORTAL_NEXT_KEY, path);
     }
+}
+
+/// Remember an admin access-request link (from the administrator email) before an
+/// unsigned visitor is sent to the staff sign-in page. Only the access requests
+/// page, with an optional request id, is stored.
+pub fn remember_access_request_redirect(route: &Route) {
+    let Route::AdminAccessRequests { request } = route else {
+        return;
+    };
+    let path = match request.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) if is_safe_request_id(id) => format!("/admin/access-requests?request={id}"),
+        Some(_) => return,
+        None => "/admin/access-requests".to_owned(),
+    };
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(ACCESS_REQUEST_NEXT_KEY, &path);
+    }
+}
+
+fn is_safe_request_id(id: &str) -> bool {
+    id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// After a successful staff or admin sign-in: an administrator goes back to the
+/// remembered access-request link, query included. Anyone else goes to their own
+/// home, and the remembered link is dropped so it cannot send them to the admin page.
+pub fn after_staff_sign_in(session: &Session) -> Route {
+    // Read without clearing: the sign-in page can navigate more than once right
+    // after sign-in, and every one of those must land on the same request.
+    // The access requests page clears it once it opens.
+    let remembered = storage().and_then(|storage| storage.get_item(ACCESS_REQUEST_NEXT_KEY).ok().flatten());
+    if Access::from_session(Some(session)).admin {
+        if let Some(route) = remembered.as_deref().and_then(parse_access_request_redirect) {
+            return route;
+        }
+    } else {
+        clear_access_request_redirect();
+    }
+    session.home()
+}
+
+/// Forget the remembered access-request link.
+pub fn clear_access_request_redirect() {
+    if let Some(storage) = storage() {
+        let _ = storage.remove_item(ACCESS_REQUEST_NEXT_KEY);
+    }
+}
+
+fn parse_access_request_redirect(path: &str) -> Option<Route> {
+    if path == "/admin/access-requests" {
+        return Some(Route::AdminAccessRequests { request: None });
+    }
+    let id = path.strip_prefix("/admin/access-requests?request=")?;
+    if id.is_empty() || !is_safe_request_id(id) {
+        return None;
+    }
+    Some(Route::AdminAccessRequests { request: Some(id.to_owned()) })
 }
 
 /// Take and clear any remembered portal destination after client sign-in.

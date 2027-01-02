@@ -15,7 +15,8 @@ use lettre::transport::smtp::response::{Code, Response};
 use lettre::transport::smtp::Error as SmtpError;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
-use crate::config::{is_simple_email, MailConfig};
+use super::MailSettings;
+use super::is_simple_email;
 
 const SMTP_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -43,7 +44,7 @@ pub struct MailtrapClient {
 }
 
 impl MailtrapClient {
-    pub fn new(mail: &MailConfig) -> Result<Self, String> {
+    pub fn new(mail: &MailSettings) -> Result<Self, String> {
         let tls_parameters =
             TlsParameters::new(mail.smtp_host.clone()).map_err(|_: SmtpError| {
                 format!("cannot set up TLS for mail.smtp_host '{}'", mail.smtp_host)
@@ -378,7 +379,7 @@ fn capitalize_name_word(word: &str) -> String {
 
 /// Company logo used by the client portal, embedded so the email does not depend on a remote image.
 const WISE_LOGO_PNG: &[u8] =
-    include_bytes!("../../../frontend/assets/images/company_logo_blue.png");
+    include_bytes!("../../../../frontend/assets/images/company_logo_blue.png");
 const WISE_LOGO_CID: &str = "wise-logo";
 const PORTAL_ACTIONS: &str =
     "review it, ask for revisions, request updates or leave comments, or confirm it";

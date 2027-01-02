@@ -19,6 +19,7 @@ const LEAD_HEADERS: &[&str] = &[
 pub fn MarketingLeads() -> Element {
     let nav = navigator();
     let auth = crate::hooks::use_auth::use_auth();
+    let lookups = crate::lookups::use_lookups();
     let counts = crate::leads_api::use_new_lead_refresh();
     let mut board = use_signal(crate::leads_api::KanbanPage::default);
     let mut board_loading = use_signal(|| true);
@@ -27,6 +28,7 @@ pub fn MarketingLeads() -> Element {
     let mut open = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut source = use_signal(|| "Website".to_owned());
@@ -94,17 +96,8 @@ pub fn MarketingLeads() -> Element {
             ]
         })
         .collect();
-    let sources = crate::leads_api::source_options();
-    let interests: Vec<(String, String)> = [
-        "Student Visa",
-        "Tourist Visa",
-        "Work Permit",
-        "Study Program",
-        "Permanent Residence",
-    ]
-    .into_iter()
-    .map(|s| (s.to_owned(), s.to_owned()))
-    .collect();
+    let sources = lookups.read().lead_source_options();
+    let interests = lookups.read().choices("interest");
 
     rsx! {
         section { class: "portal-stack lead-page mkt-page",
@@ -206,6 +199,12 @@ pub fn MarketingLeads() -> Element {
                                 on_input: move |v| last.set(v),
                             }
                             TextField {
+                                label: "Birthday".to_owned(),
+                                value: birthday(),
+                                input_type: "date".to_owned(),
+                                on_input: move |v| birthday.set(v),
+                            }
+                            TextField {
                                 label: "Email".to_owned(),
                                 value: email(),
                                 input_type: "email".to_owned(),
@@ -305,7 +304,7 @@ pub fn MarketingLeads() -> Element {
                                     };
                                     let body = with_partner(
                                         serde_json::json!(
-                                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                                            { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                                             email().trim(), "phone" : phone().trim(), "source" : source(), "interest"
                                             : interest(), "is_fsw" : fsw(), "schedule_on" : schedule_on(),
                                             "starts_at" : starts_at(), "confirm_duplicate" : force(), }
@@ -329,6 +328,7 @@ pub fn MarketingLeads() -> Element {
                                                     );
                                                 first.set(String::new());
                                                 last.set(String::new());
+                                                birthday.set(String::new());
                                                 email.set(String::new());
                                                 phone.set(String::new());
                                                 source.set("Website".to_owned());
@@ -999,6 +999,7 @@ pub fn MarketingEvent(id: String) -> Element {
     let mut saving = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut interest = use_signal(String::new);
@@ -1128,6 +1129,12 @@ pub fn MarketingEvent(id: String) -> Element {
                     on_input: move |v| last.set(v),
                 }
                 TextField {
+                    label: "Birthday".to_owned(),
+                    value: birthday(),
+                    input_type: "date".to_owned(),
+                    on_input: move |v| birthday.set(v),
+                }
+                TextField {
                     label: "Email".to_owned(),
                     value: email(),
                     on_input: move |v| {
@@ -1200,7 +1207,7 @@ pub fn MarketingEvent(id: String) -> Element {
                     let event_id = route_id.clone();
                     let body = with_partner(
                         serde_json::json!(
-                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                            { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                             email().trim(), "phone" : phone().trim(), "interest" : interest().trim(),
                             "confirm_duplicate" : force(), }
                         ),
@@ -1221,6 +1228,7 @@ pub fn MarketingEvent(id: String) -> Element {
                                     );
                                 first.set(String::new());
                                 last.set(String::new());
+                                birthday.set(String::new());
                                 email.set(String::new());
                                 phone.set(String::new());
                                 force.set(false);
@@ -1577,16 +1585,6 @@ const WIZARD_STEPS: [&str; 5] = [
 ];
 
 /// "Where did you hear about us?" choices: the stored `lead_sources` name and the label shown.
-const WEBFORM_SOURCES: [(&str, &str); 8] = [
-    ("Social media", "Social media"),
-    ("Facebook", "Facebook"),
-    ("Instagram", "Instagram"),
-    ("TikTok", "TikTok"),
-    ("Walk-in", "Walk-in"),
-    ("Referral", "From a friend"),
-    ("Campaign", "Campaign"),
-    ("Website", "Website"),
-];
 
 /// "Capture" card on Marketing > Web forms: a 5-step sliding wizard.
 ///
@@ -1599,6 +1597,7 @@ fn WebFormCapture(
     on_saved: EventHandler<()>,
 ) -> Element {
     let auth = crate::hooks::use_auth::use_auth();
+    let lookups = crate::lookups::use_lookups();
     let toasts = crate::live::use_toasts();
     let toast_seq = use_signal(|| 0u64);
     let mut saving = use_signal(|| false);
@@ -1685,13 +1684,8 @@ fn WebFormCapture(
         "Select partner employer (optional)",
     );
     let sources_now = sources();
-    let inquiry_choices = [
-        ("student", "Student"),
-        ("tourist", "Tourist"),
-        ("owp", "OWP"),
-        ("eeprofile", "EE Profile"),
-        ("other", "Others, please specify"),
-    ];
+    let webform_sources = lookups.read().lead_source_options();
+    let inquiry_choices = lookups.read().choices("inquiry_type");
 
     // Checks the fields of one step. Returns the message to show when something is wrong.
     let step_problem = move |index: usize| -> Option<String> {
@@ -2023,10 +2017,10 @@ fn WebFormCapture(
     let summary_sources = sources_now
         .iter()
         .map(|value: &String| {
-            WEBFORM_SOURCES
+            webform_sources
                 .iter()
-                .find(|(stored, _): &&(&str, &str)| stored == value)
-                .map(|(_, label): &(&str, &str)| (*label).to_owned())
+                .find(|(stored, _)| stored == value)
+                .map(|(_, label)| label.clone())
                 .unwrap_or_else(|| value.clone())
         })
         .collect::<Vec<String>>()
@@ -2470,9 +2464,9 @@ fn WebFormCapture(
                                             " *"
                                         }
                                     }
-                                    for (value , label) in WEBFORM_SOURCES {
+                                    for (value , label) in webform_sources.clone() {
                                         {
-                                            let is_checked = sources_now.iter().any(|item: &String| item == value);
+                                            let is_checked = sources_now.iter().any(|item: &String| item == &value);
                                             rsx! {
                                                 label {
                                                     key: "{value}",
@@ -2485,7 +2479,7 @@ fn WebFormCapture(
                                                         onchange: move |_| {
                                                             step_error.set(String::new());
                                                             let mut next = sources.peek().clone();
-                                                            if let Some(pos) = next.iter().position(|item: &String| item == value) {
+                                                            if let Some(pos) = next.iter().position(|item: &String| item == &value) {
                                                                 next.remove(pos);
                                                             } else {
                                                                 next.push(value.to_owned());
@@ -2937,6 +2931,7 @@ fn WalkInRegister(
     let mut saving = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut interest = use_signal(|| "Student Visa".to_owned());
@@ -2960,6 +2955,12 @@ fn WalkInRegister(
                     label: "Last name".to_owned(),
                     value: last(),
                     on_input: move |v: String| last.set(v),
+                }
+                TextField {
+                    label: "Birthday".to_owned(),
+                    value: birthday(),
+                    input_type: "date".to_owned(),
+                    on_input: move |v: String| birthday.set(v),
                 }
                 TextField {
                     label: "Email".to_owned(),
@@ -3034,7 +3035,7 @@ fn WalkInRegister(
                     };
                     let body = with_partner(
                         serde_json::json!(
-                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                            { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                             email().trim(), "phone" : phone().trim(), "source" : "Walk-in",
                             "interest" : interest().trim(), "confirm_duplicate" : force(), }
                         ),
@@ -3055,6 +3056,7 @@ fn WalkInRegister(
                                     );
                                 first.set(String::new());
                                 last.set(String::new());
+                                birthday.set(String::new());
                                 email.set(String::new());
                                 phone.set(String::new());
                                 force.set(false);

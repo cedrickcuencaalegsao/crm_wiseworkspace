@@ -1,22 +1,11 @@
 mod config;
-#[path = "db_events.rs"]
-mod db_events;
+use infrastructure::database::db_events;
 
 use redis::aio::ConnectionManager;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::{env, net::SocketAddr, sync::Arc};
 use tracing::{error, info};
-use tracing_subscriber::{fmt, prelude::*, EnvFilter};
-
-fn init_tracing() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let registry = tracing_subscriber::registry().with(filter);
-    if env::var("LOG_FORMAT").as_deref() == Ok("json") {
-        registry.with(fmt::layer().json()).init();
-    } else {
-        registry.with(fmt::layer()).init();
-    }
-}
+use infrastructure::telemetry::init_tracing;
 
 #[tokio::main]
 async fn main() {
@@ -51,7 +40,7 @@ async fn main() {
 
     // Applies pending migrations from backend/database/migrations at startup.
     // sqlx takes a database lock, so api1 and api2 starting together is safe.
-    run_startup_migrations(&db, &db_events::target(&cfg.database)).await;
+    run_startup_migrations(&db, &db_events::target(&cfg.database.host, cfg.database.port, &cfg.database.name)).await;
 
     // Redis
     let redis_url = format!(
@@ -79,6 +68,28 @@ async fn main() {
         })
         .unwrap_or_default();
 
+    // SMTP sender for staff password-reset codes, from the same [mail] settings the worker uses.
+    let staff_mail = cfg.mail.as_ref().and_then(|mail| {
+        let settings = api::staff_mail::StaffMailSettings {
+            smtp_host: mail.smtp_host.clone(),
+            smtp_port: mail.smtp_port,
+            smtp_username: mail.smtp_username.clone(),
+            smtp_password: mail.smtp_password.clone(),
+            from_email: mail.from_email.clone(),
+            from_name: mail.from_name.clone(),
+        };
+        match api::staff_mail::StaffMailer::new(&settings) {
+            Ok(mailer) => Some(mailer),
+            Err(e) => {
+                error!(error = %e, "staff password reset email is disabled");
+                None
+            }
+        }
+    });
+    if staff_mail.is_none() {
+        tracing::warn!("no SMTP mail settings loaded; staff password reset codes cannot be emailed");
+    }
+
     let state = Arc::new(api::ApiState {
         app_name: cfg.app.name.clone(),
         instance: env::var("INSTANCE_NAME").unwrap_or_else(|_| "local".into()),
@@ -90,11 +101,21 @@ async fn main() {
         live,
         login,
         portal,
+        staff_mail,
     });
 
-    let app = api::middleware::guard(api::rest::router().layer(
-        axum::middleware::from_fn_with_state(state.clone(), api::rest::maintenance_gate),
-    ))
+    let app = api::middleware::guard(
+        api::rest::router()
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                api::rest::maintenance_gate,
+            ))
+            // Outermost of the two: reject a flood before the maintenance check.
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                api::middleware::rate_limit,
+            )),
+    )
     .with_state(state);
 
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);

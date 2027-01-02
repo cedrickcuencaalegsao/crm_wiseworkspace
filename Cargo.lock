@@ -9,6 +9,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
 
 [[package]]
+name = "admin"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "auth",
+ "hex",
+ "http",
+ "infrastructure",
+ "platform",
+ "rand 0.8.8",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -33,16 +54,32 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "api"
 version = "0.1.0"
 dependencies = [
+ "admin",
+ "argon2",
  "async-graphql",
  "async-graphql-axum",
+ "audit",
  "auth",
  "axum",
  "base64 0.22.1",
+ "clients",
+ "contracts",
+ "finance",
  "futures-util",
  "hex",
  "hmac",
+ "infrastructure",
+ "leads",
+ "lettre",
+ "messaging",
+ "planning",
+ "platform",
+ "proposals",
  "redis",
+ "reference",
+ "reporting",
  "reqwest",
+ "runtime",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -300,6 +337,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audit"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+]
+
+[[package]]
 name = "auth"
 version = "0.1.0"
 dependencies = [
@@ -387,6 +439,7 @@ dependencies = [
  "argon2",
  "auth",
  "axum",
+ "infrastructure",
  "lettre",
  "redis",
  "serde",
@@ -605,6 +658,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "clients"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "base64 0.22.1",
+ "hex",
+ "hmac",
+ "http",
+ "infrastructure",
+ "platform",
+ "reqwest",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -733,6 +808,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc14a88e1463ddd193906285abe5c360c7e8564e05ccc5d501755f7fbc9ca9c"
 dependencies = [
  "charset",
+]
+
+[[package]]
+name = "contracts"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "hex",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tracing",
 ]
 
 [[package]]
@@ -1735,6 +1827,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "finance"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2440,6 +2547,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "infrastructure"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "axum",
+ "futures-util",
+ "lettre",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "inventory"
 version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2565,6 +2690,19 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "leads"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+]
 
 [[package]]
 name = "lettre"
@@ -2776,6 +2914,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "messaging"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "infrastructure",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio-stream",
+ "tracing",
 ]
 
 [[package]]
@@ -3219,6 +3372,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "planning"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+]
+
+[[package]]
+name = "platform"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "infrastructure",
+ "lettre",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "polling"
 version = "3.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3284,6 +3467,23 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "version_check",
+]
+
+[[package]]
+name = "proposals"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "hex",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tracing",
 ]
 
 [[package]]
@@ -3534,6 +3734,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3561,6 +3776,21 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "reporting"
+version = "0.1.0"
+dependencies = [
+ "async-graphql",
+ "http",
+ "leads",
+ "platform",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+]
 
 [[package]]
 name = "reqwest"
@@ -3624,6 +3854,16 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "runtime"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "platform",
+ "redis",
+ "sqlx",
 ]
 
 [[package]]

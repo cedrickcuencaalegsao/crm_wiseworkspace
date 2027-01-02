@@ -22,7 +22,7 @@ RUN cargo build --release -p backend --bin api --bin migrate --bin seed --bin wo
 FROM debian:trixie-slim
 RUN useradd --system --uid 10001 --create-home app \
  && apt-get update \
- && apt-get install -y --no-install-recommends util-linux curl ca-certificates \
+ && apt-get install -y --no-install-recommends util-linux curl ca-certificates postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/api /usr/local/bin/api
 COPY --from=build /usr/local/bin/migrate /usr/local/bin/migrate

@@ -10,74 +10,109 @@ use crate::state::{
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+mod live;
+mod user_edit;
+
+pub use user_edit::AdminUserLive;
+pub use live::{AdminBranches, AdminClients, AdminInstitutions, AdminReports, AdminSettings};
+
 #[component]
 pub fn AdminHome() -> Element {
     let ws = use_workspace().snapshot();
-    let nav = navigator();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-home admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Admin" }
                 p { class: "page-sub",
                     "Masterlists, people, records, audit, archive, backups, errors, workflows, and the API."
                 }
             }
-            ul { class: "portal-inline",
+            ul { class: "admin-home-counts",
                 li {
-                    button {
-                        class: "card-link",
-                        r#type: "button",
-                        onclick: move |_| {
-                            nav.push(Route::AdminMasterlists {});
-                        },
-                        "Masterlists"
-                    }
+                    strong { "{ws.leads.len()}" }
+                    span { "Leads" }
                 }
                 li {
-                    button {
-                        class: "card-link",
-                        r#type: "button",
-                        onclick: move |_| {
-                            nav.push(Route::AdminUsers {});
-                        },
-                        "Users"
-                    }
+                    strong { "{ws.clients.len()}" }
+                    span { "Clients" }
                 }
                 li {
-                    button {
-                        class: "card-link",
-                        r#type: "button",
-                        onclick: move |_| {
-                            nav.push(Route::AdminRecords {});
-                        },
-                        "Records"
-                    }
+                    strong { "{ws.proposals.len()}" }
+                    span { "Proposals" }
                 }
                 li {
-                    button {
-                        class: "card-link",
-                        r#type: "button",
-                        onclick: move |_| {
-                            nav.push(Route::SystemDashboard {});
-                        },
-                        "System performance"
+                    strong { "{ws.staff.len()}" }
+                    span { "Staff" }
+                }
+            }
+            div { class: "admin-home-groups",
+                section { class: "admin-home-group", aria_label: "People and organisations",
+                    h2 { class: "admin-home-group-title", "People and organisations" }
+                    ul { class: "admin-home-list",
+                        AdminHomeLink { label: "Users", route: Route::AdminUsers { tab: None } }
+                        AdminHomeLink { label: "Access requests", route: Route::AdminAccessRequests { request: None } }
+                        AdminHomeLink { label: "Clients", route: Route::AdminClients {} }
+                        AdminHomeLink { label: "Institutions", route: Route::AdminInstitutions {} }
                     }
                 }
-                li {
-                    button {
-                        class: "card-link",
-                        r#type: "button",
-                        onclick: move |_| {
-                            nav.push(Route::AdminAudit {});
-                        },
-                        "Audit"
+                section { class: "admin-home-group", aria_label: "Setup",
+                    h2 { class: "admin-home-group-title", "Setup" }
+                    ul { class: "admin-home-list",
+                        AdminHomeLink { label: "Masterlists", route: Route::AdminMasterlists {} }
+                        AdminHomeLink { label: "Branches", route: Route::AdminBranches {} }
+                        AdminHomeLink { label: "Settings", route: Route::AdminSettings {} }
+                        AdminHomeLink { label: "Packages", route: Route::AdminPackages {} }
+                    }
+                }
+                section { class: "admin-home-group", aria_label: "Oversight",
+                    h2 { class: "admin-home-group-title", "Oversight" }
+                    ul { class: "admin-home-list",
+                        AdminHomeLink { label: "Records", route: Route::AdminRecords {} }
+                        AdminHomeLink { label: "Reports", route: Route::AdminReports {} }
+                        AdminHomeLink { label: "Audit", route: Route::AdminAudit {} }
+                        AdminHomeLink { label: "System performance", route: Route::SystemDashboard {} }
+                        AdminHomeLink { label: "Archive", route: Route::AdminArchive {} }
+                        AdminHomeLink { label: "Backups", route: Route::AdminBackups {} }
+                        AdminHomeLink { label: "Errors", route: Route::AdminErrors {} }
+                        AdminHomeLink { label: "Workflows", route: Route::AdminWorkflows {} }
+                        AdminHomeLink { label: "API", route: Route::AdminApi {} }
                     }
                 }
             }
-            p { class: "page-sub",
-                "{ws.leads.len()} leads · {ws.clients.len()} clients · {ws.proposals.len()} proposals · {ws.staff.len()} staff"
-            }
+            live::AdminHomeTools {}
             MaintenanceCard {}
+        }
+    }
+}
+
+#[component]
+fn AdminHomeLink(label: &'static str, route: Route) -> Element {
+    let nav = navigator();
+    rsx! {
+        li {
+            button {
+                class: "admin-home-row",
+                r#type: "button",
+                onclick: move |_| {
+                    nav.push(route.clone());
+                },
+                span { class: "admin-home-row-text",
+                    span { class: "admin-home-row-label", "{label}" }
+                }
+                svg {
+                    class: "admin-home-chevron",
+                    view_box: "0 0 16 16",
+                    width: "16",
+                    height: "16",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "1.5",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    "aria-hidden": "true",
+                    path { d: "M6 3.5 10.5 8 6 12.5" }
+                }
+            }
         }
     }
 }
@@ -257,7 +292,7 @@ fn MaintenanceCard() -> Element {
 }
 
 #[component]
-pub fn AdminMasterlists() -> Element {
+pub fn AdminMasterlistsLegacy() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
     let lists = [
@@ -285,7 +320,7 @@ pub fn AdminMasterlists() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Masterlists" }
                 p { class: "page-sub",
@@ -349,7 +384,7 @@ pub fn AdminMasterlists() -> Element {
 }
 
 #[component]
-pub fn AdminUsers() -> Element {
+pub fn AdminUsersLegacy() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
     let mut name = use_signal(String::new);
@@ -383,7 +418,7 @@ pub fn AdminUsers() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Users and roles" }
                 p { class: "page-sub",
@@ -474,7 +509,7 @@ pub fn AdminUsers() -> Element {
 }
 
 #[component]
-pub fn AdminPackages() -> Element {
+pub fn AdminPackagesLegacy() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
     let mut name = use_signal(String::new);
@@ -494,7 +529,7 @@ pub fn AdminPackages() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Packages and services" }
             }
@@ -554,7 +589,7 @@ pub fn AdminPackages() -> Element {
 }
 
 #[component]
-pub fn AdminRecords() -> Element {
+pub fn AdminRecordsLegacy() -> Element {
     let store = use_workspace();
     let nav = navigator();
     let ws = store.snapshot();
@@ -619,7 +654,7 @@ pub fn AdminRecords() -> Element {
         ),
     };
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Records" }
                 p { class: "page-sub",
@@ -661,74 +696,8 @@ pub fn AdminRecords() -> Element {
         }
     }
 }
-
 #[component]
-pub fn AdminAudit() -> Element {
-    let auth = crate::hooks::use_auth::use_auth();
-    let ws = use_workspace().snapshot();
-    let mut saved = use_signal(Vec::<crate::leads_api::AuditEntry>::new);
-    let mut notice = use_signal(String::new);
-
-    use_effect(move || {
-        let Some(token) = auth.session().map(|session| session.access_token) else {
-            return;
-        };
-        spawn(async move {
-            match crate::leads_api::fetch_lead_audits(&token).await {
-                Ok(rows) => saved.set(rows),
-                Err(message) => notice.set(message),
-            }
-        });
-    });
-
-    let mut rows: Vec<TableRow> = saved()
-        .iter()
-        .map(|entry| TableRow {
-            id: format!("db-{}", entry.id),
-            cells: vec![
-                Cell::text(entry.at.clone()),
-                Cell::text(entry.actor.clone()),
-                Cell::badge(entry.action.clone()),
-                Cell::text(format!(
-                    "{} {} {}",
-                    entry.entity_type, entry.entity_id, entry.meta
-                )),
-            ],
-        })
-        .collect();
-    rows.extend(ws.audit.iter().map(|entry| TableRow {
-        id: entry.id.clone(),
-        cells: vec![
-            Cell::text(entry.at.clone()),
-            Cell::text(entry.actor.clone()),
-            Cell::badge(entry.action.clone()),
-            Cell::text(entry.target.clone()),
-        ],
-    }));
-    rsx! {
-        section { class: "portal-stack admin-page",
-            if !notice().is_empty() {
-                Notice { tone: "error", text: notice() }
-            }
-            PageToolbar {
-                title: "Audit log".to_owned(),
-                subtitle: "Lead actions saved in the database, then other actions from this session."
-                    .to_owned(),
-                export_name: "audit".to_owned(),
-                export_headers: vec!["When".into(), "Who".into(), "Action".into(), "Target".into()],
-                export_rows: rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),
-            }
-            RecordTable {
-                columns: vec!["When".into(), "Who".into(), "Action".into(), "Target".into()],
-                rows,
-                on_open: move |_| {},
-            }
-        }
-    }
-}
-
-#[component]
-pub fn AdminArchive() -> Element {
+pub fn AdminArchiveLegacy() -> Element {
     let store = use_workspace();
     let ws = store.snapshot();
     let mut notice = use_signal(String::new);
@@ -745,7 +714,7 @@ pub fn AdminArchive() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Archive" }
                 p { class: "page-sub", "Deleted records wait here and can be restored." }
@@ -781,13 +750,17 @@ pub fn AdminBackups() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Backups" }
                 p { class: "page-sub",
                     "Automatic backup every 3 hours. This screen records a sample run only."
                 }
             }
+            div { class: "admin-split",
+                div { class: "admin-panel admin-split-side",
+                    h2 { class: "admin-panel-title", "Run a backup" }
+                    p { class: "page-sub", "Record a backup run now. Scheduled backups run every 3 hours." }
             PrimaryButton {
                 onclick: move |_| {
                     store
@@ -807,10 +780,15 @@ pub fn AdminBackups() -> Element {
                 },
                 "Run backup now"
             }
+                }
+                div { class: "admin-panel admin-split-main",
+                    h2 { class: "admin-panel-title", "Backup runs" }
             RecordTable {
                 columns: vec!["When".into(), "Status".into()],
                 rows,
                 on_open: move |_| {},
+            }
+                }
             }
         }
     }
@@ -834,25 +812,38 @@ pub fn AdminErrors() -> Element {
         .collect();
     let detail = ws.errors.iter().find(|e| e.id == selected()).cloned();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Error reports" }
                 p { class: "page-sub",
                     "Each error has a detailed email report and a short SMS alert."
                 }
             }
+            div { class: "admin-split is-detail-right",
+                div { class: "admin-panel admin-split-main",
+                    h2 { class: "admin-panel-title", "Errors" }
             RecordTable {
                 columns: vec!["Error".into(), "Count".into(), "When".into()],
                 rows,
                 on_open: move |id: String| selected.set(id),
             }
+                }
+                div { class: "admin-split-detail",
             if let Some(error) = detail {
-                article { class: "card",
+                article { class: "admin-panel admin-error-detail",
+                    h2 { class: "admin-panel-title", "Error details" }
                     h3 { class: "card-title", "{error.title}" }
                     p { "{error.detail}" }
                     p { "{error.sms}" }
                 }
-            }
+            } else {
+                    div { class: "admin-panel admin-access-placeholder",
+                        h2 { class: "admin-panel-title", "Error details" }
+                        p { class: "page-sub", "Select an error to see its report." }
+                    }
+                }
+                }
+                }
         }
     }
 }
@@ -876,7 +867,7 @@ pub fn AdminWorkflows() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             div { class: "page-header",
                 h1 { class: "page-title", "Workflows" }
                 p { class: "page-sub", "Open a rule to toggle it. Edit the condition below." }
@@ -884,6 +875,8 @@ pub fn AdminWorkflows() -> Element {
             if !notice().is_empty() {
                 Notice { tone: "ok", text: notice() }
             }
+            div { class: "admin-panel",
+                h2 { class: "admin-panel-title", "Rules" }
             RecordTable {
                 columns: vec!["Rule".into(), "Condition".into(), "Action".into(), "State".into()],
                 rows,
@@ -900,6 +893,7 @@ pub fn AdminWorkflows() -> Element {
                         });
                     notice.set("Workflow updated.".into());
                 },
+            }
             }
         }
     }
@@ -924,7 +918,7 @@ pub fn AdminApi() -> Element {
         })
         .collect();
     rsx! {
-        section { class: "portal-stack admin-page",
+        section { class: "portal-stack admin-page admin-screen",
             PageToolbar {
                 title: "API and transfer".to_owned(),
                 subtitle: "Create a key, or export and import a JSON snapshot of leads.".to_owned(),
@@ -935,6 +929,9 @@ pub fn AdminApi() -> Element {
             if !notice().is_empty() {
                 Notice { tone: "ok", text: notice() }
             }
+            div { class: "admin-split",
+                div { class: "admin-panel admin-split-side",
+                    h2 { class: "admin-panel-title", "Create a key or export" }
             div { class: "portal-inline",
                 TextField {
                     label: "Key name".to_owned(),
@@ -980,11 +977,61 @@ pub fn AdminApi() -> Element {
                     "Export sample"
                 }
             }
+                }
+                div { class: "admin-panel admin-split-main",
+                    h2 { class: "admin-panel-title", "API keys" }
             RecordTable {
                 columns: vec!["Name".into(), "Token".into(), "Created".into()],
                 rows,
                 on_open: move |_| {},
             }
+                }
+            }
         }
     }
+}
+
+#[component]
+pub fn AdminMasterlists() -> Element {
+    rsx! { live::AdminMasterlistsLive {} }
+}
+
+#[component]
+pub fn AdminUsers(tab: Option<String>) -> Element {
+    rsx! { live::AdminUsersLive { tab } }
+}
+
+#[component]
+pub fn AdminUser(id: String) -> Element {
+    rsx! { AdminUserLive { id } }
+}
+
+#[component]
+pub fn AdminRole(id: String) -> Element {
+    rsx! { live::AdminRoleLive { id } }
+}
+
+#[component]
+pub fn AdminAccessRequests(request: Option<String>) -> Element {
+    rsx! { live::AdminAccessRequestsLive { request } }
+}
+
+#[component]
+pub fn AdminPackages() -> Element {
+    rsx! { live::AdminPackagesLive {} }
+}
+
+#[component]
+pub fn AdminRecords() -> Element {
+    rsx! { live::AdminRecordsLive {} }
+}
+
+#[component]
+pub fn AdminAudit() -> Element {
+    rsx! { live::AdminAuditLive {} }
+}
+
+#[component]
+pub fn AdminArchive() -> Element {
+    rsx! { live::AdminArchiveLive {} }
 }

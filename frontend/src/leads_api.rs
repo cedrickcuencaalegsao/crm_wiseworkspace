@@ -49,6 +49,10 @@ pub struct BoardLead {
     #[serde(default)]
     pub created_by_name: String,
     pub created_on: String,
+    #[serde(default, rename = "deadlineAt")]
+    pub deadline_at: String,
+    #[serde(default, rename = "deadlineFlagged")]
+    pub deadline_flagged: bool,
 }
 
 impl BoardLead {
@@ -138,6 +142,10 @@ pub struct LeadRecord {
     pub partner_name: String,
     #[serde(default)]
     pub partner_kind: String,
+    #[serde(default)]
+    pub deadline_at: String,
+    #[serde(default)]
+    pub deadline_flagged: bool,
     #[serde(default)]
     pub partner_institution_id: String,
     #[serde(default)]
@@ -306,17 +314,6 @@ impl ClientRecord {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct AuditEntry {
-    pub id: String,
-    pub at: String,
-    pub actor: String,
-    pub action: String,
-    pub entity_type: String,
-    pub entity_id: String,
-    pub meta: String,
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ConvertedLead {
     pub id: String,
@@ -353,17 +350,6 @@ pub struct ApiFailure {
     pub message: String,
 }
 
-pub const SOURCES: &[&str] = &[
-    "Facebook",
-    "Walk-in",
-    "Education fair",
-    "Referral",
-    "Website",
-    "TikTok",
-    "Partner school",
-    "Seminar",
-    "Event Registration",
-];
 
 const BOARD_QUERY: &str = "query { leadBoard { id leadNo firstName lastName email phone source stage isFsw score assignedTo assigneeName createdByName createdOn } }";
 /// Newest leads of each stage shown on the kanban.
@@ -448,12 +434,6 @@ pub async fn fetch_officers(token: &str, role: &str) -> Result<Vec<(String, Stri
     Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
 }
 
-pub fn source_options() -> Vec<(String, String)> {
-    SOURCES
-        .iter()
-        .map(|name| ((*name).to_owned(), (*name).to_owned()))
-        .collect()
-}
 
 /// True when `value` is a staff UUID the lead API will accept.
 pub fn is_staff_id(value: &str) -> bool {
@@ -763,22 +743,6 @@ pub async fn get_client(token: &str, id: &str) -> Result<ClientRecord, ApiFailur
     })
 }
 
-pub async fn fetch_lead_audits(token: &str) -> Result<Vec<AuditEntry>, String> {
-    let response = reqwest::Client::new()
-        .get(crate::api_url("/api/audit?entity_type=lead"))
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
-    if !response.status().is_success() {
-        return Err("The audit log could not be read.".to_owned());
-    }
-    response
-        .json()
-        .await
-        .map_err(|_| "The audit log could not be read.".to_owned())
-}
-
 pub async fn delete_lead(token: &str, id: &str) -> Result<(), ApiFailure> {
     let response = reqwest::Client::new()
         .delete(crate::api_url(&format!("/api/leads/{id}")))
@@ -975,6 +939,190 @@ pub async fn clear_absent(token: &str, officer: &str, date: &str) -> Result<(), 
     }
 }
 
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct SlotChoice {
+    pub start: String,
+    pub end: String,
+    pub period: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct OpenSlot {
+    pub date: String,
+    pub start: String,
+    #[serde(default)]
+    pub booked: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ScheduleSlots {
+    #[serde(default)]
+    pub choices: Vec<SlotChoice>,
+    #[serde(default)]
+    pub slots: Vec<OpenSlot>,
+    #[serde(default)]
+    pub today: String,
+    #[serde(default)]
+    pub daily_target: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct TeamOfficer {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub open_leads: i64,
+    #[serde(default)]
+    pub overdue_leads: i64,
+    #[serde(default)]
+    pub converted_leads: i64,
+    #[serde(default)]
+    pub clients: i64,
+    #[serde(default)]
+    pub engagements: i64,
+    #[serde(default)]
+    pub follow_ups: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct TeamSlot {
+    pub staff_id: String,
+    pub date: String,
+    pub start: String,
+    #[serde(default)]
+    pub booked: bool,
+    #[serde(default)]
+    pub lead_id: String,
+    #[serde(default)]
+    pub lead_name: String,
+    #[serde(default)]
+    pub lead_status: String,
+    #[serde(default)]
+    pub deadline_flagged: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct TeamAbsence {
+    pub staff_id: String,
+    pub date: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct TeamOverdueLead {
+    pub id: String,
+    #[serde(default)]
+    pub lead_no: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub staff_id: String,
+    #[serde(default)]
+    pub officer_name: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub deadline_at: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct TeamSchedule {
+    #[serde(default)]
+    pub choices: Vec<SlotChoice>,
+    #[serde(default)]
+    pub officers: Vec<TeamOfficer>,
+    #[serde(default)]
+    pub slots: Vec<TeamSlot>,
+    #[serde(default)]
+    pub absences: Vec<TeamAbsence>,
+    #[serde(default)]
+    pub overdue: Vec<TeamOverdueLead>,
+    #[serde(default)]
+    pub unassigned_leads: i64,
+    #[serde(default)]
+    pub pending_approvals: i64,
+    #[serde(default)]
+    pub engagements: i64,
+    #[serde(default)]
+    pub follow_ups: i64,
+    #[serde(default)]
+    pub today: String,
+    #[serde(default)]
+    pub daily_target: u32,
+    #[serde(default)]
+    pub all_branches: bool,
+}
+
+/// Sales manager: every case officer's opened slots and the leads placed in them.
+pub async fn fetch_team_schedule(token: &str, from: &str, to: &str) -> Result<TeamSchedule, String> {
+    let response = reqwest::Client::new()
+        .get(crate::api_url(&format!("/api/calendar/team-schedule-slots?from={from}&to={to}")))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    if !response.status().is_success() {
+        let message = response
+            .json::<ErrorBody>()
+            .await
+            .ok()
+            .map(|body| body.message)
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| "The team schedules could not be read.".to_owned());
+        return Err(message);
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "The team schedules could not be read.".to_owned())
+}
+
+async fn slots_response(response: reqwest::Response) -> Result<ScheduleSlots, String> {
+    if response.status().as_u16() == 401 {
+        return Err("Sign in to continue.".to_owned());
+    }
+    if !response.status().is_success() {
+        let message = response
+            .json::<ErrorBody>()
+            .await
+            .ok()
+            .map(|body| body.message)
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| "The schedule could not be saved.".to_owned());
+        return Err(message);
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "The schedule could not be read.".to_owned())
+}
+
+pub async fn fetch_schedule_slots(token: &str, from: &str, to: &str) -> Result<ScheduleSlots, String> {
+    let response = reqwest::Client::new()
+        .get(crate::api_url(&format!("/api/calendar/schedule-slots?from={from}&to={to}")))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    slots_response(response).await
+}
+
+pub async fn save_schedule_slots(token: &str, date: &str, starts: &[String]) -> Result<ScheduleSlots, String> {
+    let response = reqwest::Client::new()
+        .put(crate::api_url("/api/calendar/schedule-slots"))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "date": date, "starts": starts }))
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server. Please try again.".to_owned())?;
+    slots_response(response).await
+}
+
 fn fallback(status: u16) -> String {
     match status {
         401 => "Sign in to continue.".to_owned(),
@@ -1045,6 +1193,10 @@ pub struct LeadListItem {
     pub assigned_at: String,
     #[serde(default)]
     pub assignment_source: String,
+    #[serde(default)]
+    pub deadline_at: String,
+    #[serde(default)]
+    pub deadline_flagged: bool,
 }
 
 impl LeadListItem {

@@ -10,7 +10,7 @@ use crate::hooks::use_auth::use_auth;
 use crate::proposals_api::ProposalRecord;
 use crate::routes::Route;
 use crate::state::{
-    format_money, parse_money, use_audit_view, use_workspace, CLIENT_STAGES, TODAY,
+    format_money, parse_money, use_audit_view, use_workspace, TODAY,
 };
 
 #[component]
@@ -56,6 +56,7 @@ pub fn SalesClients() -> Element {
 
 #[component]
 pub fn SalesClient(id: String) -> Element {
+    let lookups = crate::lookups::use_lookups();
     let store = use_workspace();
     let nav = navigator();
     let auth = crate::hooks::use_auth::use_auth();
@@ -121,6 +122,7 @@ pub fn SalesClient(id: String) -> Element {
                             p { class: "lead-card-meta", "Stage {client.stage}" }
                             p { class: "lead-card-meta", "Case officer {officer}" }
                         }
+                        ClientContractsPanel { client_id: client.id.clone() }
                     }
                 };
             }
@@ -135,9 +137,11 @@ pub fn SalesClient(id: String) -> Element {
     let Some(client) = ws.clients.iter().find(|c| c.id == record_id()).cloned() else {
         return rsx! { p { class: "page-sub", "Client not found." } };
     };
-    let stages: Vec<(String, String)> = CLIENT_STAGES
-        .iter()
-        .map(|s| (s.to_string(), s.to_string()))
+    let stages: Vec<(String, String)> = lookups
+        .read()
+        .client_stage_names()
+        .into_iter()
+        .map(|s| (s.clone(), s))
         .collect();
     let payments: Vec<_> = ws
         .payments
@@ -509,8 +513,55 @@ pub fn SalesProposal(id: String) -> Element {
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let saving = use_signal(|| false);
+    let mut confirm_approve = use_signal(|| false);
     let mut phase = use_signal(|| "loading".to_owned());
     let mut proposal = use_signal(|| None::<ProposalRecord>);
+    let is_admin = access.admin;
+    let mut admin_signer = use_signal(|| {
+        auth.session()
+            .map(|session| {
+                format!("{} {}", session.staff.first_name.trim(), session.staff.last_name.trim())
+                    .trim()
+                    .to_owned()
+            })
+            .unwrap_or_default()
+    });
+    let mut admin_consent = use_signal(|| false);
+    let mut admin_signing = use_signal(|| false);
+    let sign_proposal_id = id.clone();
+    let admin_sign = move |_| {
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        let name = admin_signer().trim().to_owned();
+        if name.chars().count() < 2 {
+            tone.set("error");
+            notice.set("Type your full legal name to sign.".to_owned());
+            return;
+        }
+        if !admin_consent() {
+            tone.set("error");
+            notice.set("Check the consent box before signing.".to_owned());
+            return;
+        }
+        let pid = sign_proposal_id.clone();
+        admin_signing.set(true);
+        spawn(async move {
+            match crate::proposals_api::sign_proposal(&token, &pid, &name).await {
+                Ok(row) => {
+                    tone.set("ok");
+                    notice.set("Proposal signed electronically for the agency.".to_owned());
+                    proposal.set(Some(row));
+                    admin_consent.set(false);
+                }
+                Err(err) => {
+                    tone.set("error");
+                    notice.set(err.message);
+                }
+            }
+            admin_signing.set(false);
+        });
+    };
 
     use_effect(use_reactive!(|id| {
         let Some(token) = auth.session().map(|session| session.access_token) else {
@@ -596,6 +647,76 @@ pub fn SalesProposal(id: String) -> Element {
                     div { class: "sp-meta-item",
                         dt { "Client confirmed" }
                         dd { if record.confirmed { "Yes" } else { "No" } }
+                    }
+                }
+            }
+            section { class: "card sp-card",
+                header { class: "sp-card-head",
+                    h2 { class: "card-title", "Electronic signatures" }
+                }
+                if record.signatures.is_empty() {
+                    p { class: "page-sub", "No electronic signature has been recorded for this proposal yet." }
+                } else {
+                    ul { class: "esign-list",
+                        for sig in record.signatures.iter() {
+                            li { key: "{sig.id}", class: "esign-item",
+                                div { class: "esign-item-head",
+                                    strong {
+                                        "{sig.signer_name.as_deref().unwrap_or_default()} · "
+                                        if sig.signer_type == "staff" { "Administrator" } else { "Client" }
+                                    }
+                                    span { class: "page-sub", "Signed {sig.signed_at} (PHT)" }
+                                }
+                                if let Some(script) = sig.signature_data.as_deref() {
+                                    div { class: "portal-sig-script is-compact", "{script}" }
+                                }
+                                p { class: "page-sub esign-hash", "SHA-256 evidence hash: {sig.evidence_hash}" }
+                            }
+                        }
+                    }
+                }
+                if is_admin {
+                    {
+                        let admin_signed = record.signatures.iter().any(|sig| sig.signer_type == "staff");
+                        let signable = !matches!(record.status.as_str(), "draft" | "pending" | "pending_approval" | "rejected" | "expired");
+                        rsx! {
+                            if admin_signed {
+                                p { class: "page-sub", "An administrator has signed this proposal for the agency." }
+                            } else if signable {
+                                div { class: "esign-admin-sign",
+                                    h3 { class: "esign-subtitle", "Administrator e-signature" }
+                                    p { class: "page-sub", "Type your full legal name to sign this proposal for the agency. Your signature is recorded next to the client's." }
+                                    TextField {
+                                        label: "Full legal name".to_owned(),
+                                        value: admin_signer(),
+                                        on_input: move |v| admin_signer.set(v),
+                                    }
+                                    if !admin_signer().trim().is_empty() {
+                                        div { class: "portal-sig-preview",
+                                            span { class: "portal-sig-caption", "Electronic signature preview" }
+                                            div { class: "portal-sig-script", "{admin_signer}" }
+                                        }
+                                    }
+                                    label { class: "portal-checkbox",
+                                        input {
+                                            r#type: "checkbox",
+                                            checked: admin_consent(),
+                                            onchange: move |evt: Event<FormData>| admin_consent.set(evt.checked()),
+                                        }
+                                        span { "I agree that my typed name is my legally binding electronic signature for the agency." }
+                                    }
+                                    div { class: "esign-actions",
+                                        PrimaryButton {
+                                            disabled: admin_signing() || !admin_consent() || admin_signer().trim().chars().count() < 2,
+                                            onclick: admin_sign,
+                                            if admin_signing() { "Signing…" } else { "Sign as administrator" }
+                                        }
+                                    }
+                                }
+                            } else {
+                                p { class: "page-sub", "Approve and send this proposal before signing it for the agency." }
+                            }
+                        }
                     }
                 }
             }
@@ -828,7 +949,7 @@ pub fn SalesProposal(id: String) -> Element {
                     }
                         }
                     }
-                    if access.sales_manager {
+                    if access.sales_manager || access.marketing_manager {
                     section { class: "card sp-card sp-actions", "aria-labelledby": "sp-actions-title",
                         header { class: "sp-card-head",
                             div {
@@ -839,22 +960,9 @@ pub fn SalesProposal(id: String) -> Element {
                 div { class: "portal-inline sp-actions-row",
                         PrimaryButton {
                             disabled: saving(),
-                            onclick: {
-                                let token = auth.session().map(|session| session.access_token);
-                                move |_| {
-                                let Some(current) = proposal() else { return };
-                                save_proposal(
-                                    token.clone(),
-                                    current.id,
-                                    serde_json::json!({ "decision": "approve" }),
-                                    proposal,
-                                    title,
-                                    discount,
-                                    notice,
-                                    tone,
-                                    saving,
-                                    SaveNotice::Approved,
-                                );
+                            onclick: move |_| {
+                                if proposal().is_some() {
+                                    confirm_approve.set(true);
                                 }
                             },
                             "Approve"
@@ -941,6 +1049,54 @@ pub fn SalesProposal(id: String) -> Element {
                 }
             }
         }
+        if confirm_approve() {
+            div {
+                class: "lead-modal-scrim",
+                onclick: move |_| confirm_approve.set(false),
+                div {
+                    class: "lead-modal",
+                    role: "dialog",
+                    aria_modal: "true",
+                    aria_labelledby: "proposal-detail-approve-title",
+                    onclick: move |event: MouseEvent| event.stop_propagation(),
+                    div { class: "lead-modal-head",
+                        h2 { id: "proposal-detail-approve-title", "Approve this proposal?" }
+                    }
+                    p { class: "page-sub", "One approval is enough. Confirm to approve this proposal." }
+                    div { class: "portal-inline lead-modal-actions",
+                        SecondaryButton {
+                            disabled: saving(),
+                            onclick: move |_| confirm_approve.set(false),
+                            "Cancel"
+                        }
+                        PrimaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let Some(current) = proposal() else {
+                                    confirm_approve.set(false);
+                                    return;
+                                };
+                                confirm_approve.set(false);
+                                let token = auth.session().map(|session| session.access_token);
+                                save_proposal(
+                                    token,
+                                    current.id,
+                                    serde_json::json!({ "decision": "approve" }),
+                                    proposal,
+                                    title,
+                                    discount,
+                                    notice,
+                                    tone,
+                                    saving,
+                                    SaveNotice::Approved,
+                                );
+                            },
+                            "Confirm approval"
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -988,7 +1144,7 @@ fn save_proposal(
                                 _ => "Approved.".to_owned(),
                             }
                         } else {
-                            "First approval recorded. A second approval is required because of the price or discount.".to_owned()
+                            "Approval recorded.".to_owned()
                         }
                     }
                 };
@@ -1143,5 +1299,62 @@ fn proposal_section_label(section: &str) -> Option<&'static str> {
         "items" => Some("Included Items"),
         "milestones" => Some("Payment Milestones"),
         _ => None,
+    }
+}
+
+
+/// Contracts of one client with their e-signature status (S.15 lookup).
+#[component]
+fn ClientContractsPanel(client_id: String) -> Element {
+    let auth = crate::hooks::use_auth::use_auth();
+    let mut rows = use_signal(Vec::<crate::contracts_api::StaffContract>::new);
+    let mut error = use_signal(String::new);
+    let mut loaded = use_signal(|| false);
+    let token = auth.session().map(|session| session.access_token);
+    use_effect(use_reactive!(|client_id| {
+        let Some(token) = token.clone() else {
+            return;
+        };
+        spawn(async move {
+            match crate::contracts_api::list_contracts(&token, Some(&client_id)).await {
+                Ok(list) => rows.set(list),
+                Err(err) => error.set(err.message),
+            }
+            loaded.set(true);
+        });
+    }));
+    rsx! {
+        div { class: "card",
+            h2 { class: "card-title", "Contracts" }
+            if !error().is_empty() {
+                p { class: "page-sub", "{error}" }
+            } else if loaded() && rows().is_empty() {
+                p { class: "page-sub", "No contracts for this client yet." }
+            }
+            ul { class: "esign-list",
+                for c in rows().iter() {
+                    li { key: "{c.id}", class: "esign-item",
+                        div { class: "esign-item-head",
+                            strong { "{c.contract_no} · {crate::state::contract_label(&c.kind)}" }
+                            span { class: "page-sub", "{c.status}" }
+                        }
+                        p { class: "page-sub",
+                            if c.signature_count > 0 {
+                                "Signed electronically by {c.signer_name.as_deref().unwrap_or_default()}"
+                                if let Some(at) = c.signed_at.as_deref() {
+                                    " on {at} (PHT)"
+                                }
+                            } else if c.status == "sent" {
+                                "Awaiting the client's electronic signature"
+                            } else if c.status == "draft" {
+                                "Draft, not sent for signature yet"
+                            } else {
+                                "No electronic signature recorded"
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

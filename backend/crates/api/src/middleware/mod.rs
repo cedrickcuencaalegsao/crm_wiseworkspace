@@ -1,3 +1,5 @@
+mod rate_limit;
+
 use axum::{body::Body, http::Request, Router};
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
@@ -9,6 +11,8 @@ use tracing::{info_span, Level};
 ///
 /// The outermost layer assigns `x-request-id`, tracing reads it, then the id
 /// is copied onto the response.
+pub use rate_limit::rate_limit;
+
 pub fn guard<S>(router: Router<S>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,

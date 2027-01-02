@@ -6,7 +6,7 @@ use crate::access::use_access;
 use crate::components::icons::{self, Icon};
 use crate::hooks::use_auth::use_auth;
 use crate::leads_api::{self, BoardLead};
-use crate::state::LEAD_STAGES;
+
 
 /// Interest level label for a 0-100 lead rating (same thresholds as the lead profile).
 fn interest_level(score: i32) -> &'static str {
@@ -129,13 +129,11 @@ pub fn LeadBoard(
     #[props(default)] loading: bool,
 ) -> Element {
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let access = use_access();
     let can_edit_converted = access.manages_leads();
     let counts = leads_api::use_new_lead_refresh();
-    let stages: Vec<String> = LEAD_STAGES
-        .iter()
-        .map(|stage| (*stage).to_owned())
-        .collect();
+    let stages: Vec<String> = lookups.read().lead_stage_names();
     let add_text = if add_label.trim().is_empty() {
         "+ Add lead".to_owned()
     } else {
@@ -449,6 +447,9 @@ fn LeadCard(
                 div { class: "lead-card-chips",
                     if fsw {
                         span { class: "lead-chip lead-card-fsw", "FSW" }
+                    }
+                    if lead.deadline_flagged {
+                        span { class: "lead-chip lead-deadline-flag", title: "Past its 3-day deadline", "Overdue" }
                     }
                 }
                 time { class: "lead-card-date", "{when}" }

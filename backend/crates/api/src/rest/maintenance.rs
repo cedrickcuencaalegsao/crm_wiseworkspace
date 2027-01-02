@@ -203,6 +203,10 @@ fn is_exempt_path(path: &str) -> bool {
             | "/api/auth/login"
             | "/api/auth/refresh"
             | "/api/auth/logout"
+            | "/api/auth/request-access"
+            | "/api/auth/forgot-password"
+            | "/api/auth/verify-otp"
+            | "/api/auth/reset-password"
             // Public deploy/maintenance stream: tabs must keep hearing
             // "maintenance"/"updated" while app-level maintenance is on.
             | "/api/events/public"

@@ -222,19 +222,19 @@ Owner, Manager and administrators. Full access.
 | A.1 | **Main dashboard:** new leads, active applications, visas granted, money collected this month | R | H | Done | Done | Done | Implemented |
 | A.2 | **Journey funnel** (inquiry to visa) showing drop-off | R | H | Done | Done | Done | Implemented |
 | A.3 | Consultant leaderboard and rankings; alerts (unassigned students, documents waiting, overdue follow-ups) | R, D | H | Done | Done | Done | Implemented |
-| A.4 | Users, roles and departments; per-branch permissions enforced on the server; staff in multiple departments | P, G | H | Done | Partial | Partial | Partial |
+| A.4 | Users, roles and departments; per-branch permissions enforced on the server; staff in multiple departments | P, G | H | Done | Done | Done | Implemented |
 | A.5 | MFA policy; audit log viewer (who viewed, changed, downloaded, exported) | G | H | Done | Partial | Partial | Partial |
-| A.6 | Management of leads, clients, proposals, payments, contracts, packages and services | P | H | Done | Partial | Partial | Partial |
-| A.7 | Masterlists: document types, stages, programs, schools, lead sources, countries | P | H | Done | Partial | Missing | Partial |
-| A.8 | **Institution management:** universities, courses, fees, intakes, commission rates, entry requirements | R | H | Partial | Missing | Partial | Partial |
-| A.9 | Settings: document checklists per country, application stages, visa checklists, fees, branding | R | H | Partial | Partial | Missing | Not implemented |
+| A.6 | Management of leads, clients, proposals, payments, contracts, packages and services | P | H | Done | Done | Done | Implemented |
+| A.7 | Masterlists: document types, stages, programs, schools, lead sources, countries | P | H | Done | Done | Done | Implemented |
+| A.8 | **Institution management:** universities, courses, fees, intakes, commission rates, entry requirements | R | H | Done | Done | Done | Implemented |
+| A.9 | Settings: document checklists per country, application stages, visa checklists, fees, branding | R | H | Done | Done | Done | Implemented |
 | A.10 | Complete dashboards for each department | D | H | Done | Done | Done | Implemented |
-| A.11 | Export dashboards to spreadsheet, Excel or PDF | D | H | N/A | Missing | Missing | Not implemented |
-| A.12 | Reports: lead sources, conversions, revenue, commission, proposal performance | R, G | M | Done | Partial | Partial | Partial |
-| A.13 | Team and branches: caseload and results across branches | R | M | Partial | Partial | Partial | Partial |
-| A.14 | Bulk reassign and Excel export of clients | R | H | Done | Missing | Missing | Not implemented |
-| A.15 | Archive recovery (restore soft-deleted data) | D | H | Done | Partial | Partial | Partial |
-| A.16 | Branches and countries on every record | P | H | Partial | Partial | Partial | Partial |
+| A.11 | Export dashboards to spreadsheet, Excel or PDF | D | H | N/A | Done | Done | Implemented |
+| A.12 | Reports: lead sources, conversions, revenue, commission, proposal performance | R, G | M | Done | Done | Done | Implemented |
+| A.13 | Team and branches: caseload and results across branches | R | M | Done | Done | Done | Implemented |
+| A.14 | Bulk reassign and Excel export of clients | R | H | Done | Done | Done | Implemented |
+| A.15 | Archive recovery (restore soft-deleted data) | D | H | Done | Done | Done | Implemented |
+| A.16 | Branches and countries on every record | P | H | Done | Done | Done | Implemented |
 
 ```mermaid
 flowchart TD

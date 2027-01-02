@@ -17,8 +17,14 @@ use crate::views::portal::{
     ClientProfile, ClientProposal, ClientProposals, ClientReminders, ClientUpdates, Landing,
 };
 use crate::views::staff::admin::{
-    AdminApi, AdminArchive, AdminAudit, AdminBackups, AdminErrors, AdminHome, AdminMasterlists,
-    AdminPackages, AdminRecords, AdminUsers, AdminWorkflows,
+    AdminApi, AdminArchive, AdminAudit, AdminBackups, AdminBranches, AdminClients, AdminErrors,
+    AdminHome, AdminInstitutions, AdminMasterlists, AdminPackages, AdminRecords, AdminReports,
+    AdminAccessRequests, AdminRole, AdminSettings, AdminUser, AdminUsers, AdminWorkflows,
+};
+use crate::views::staff::client_management::{
+    ClientManagement, ClientManagementAllClients, ClientManagementAoClients,
+    ClientManagementAssignDocuOfficer, ClientManagementAssignments,
+    ClientManagementConfirmedClients, ClientManagementPoClients, ClientManagementReassignment,
 };
 use crate::views::staff::dashboard::Dashboard;
 use crate::views::staff::dashboards::documentation::DocumentationDashboard;
@@ -79,8 +85,8 @@ pub enum Route {
         #[route("/auth/staff/forgot-password")]
         ForgetPassword {},
 
-        #[route("/auth/staff/confirm-otp?:token")]
-        ConfirmOTP { token: String },
+        #[route("/auth/staff/confirm-otp?:token&:email")]
+        ConfirmOTP { token: String, email: Option<String> },
 
         #[route("/auth/staff/reset-password?:token")]
         ResetPassword { token: String },
@@ -157,8 +163,8 @@ pub enum Route {
         #[route("/calendar")]
         Calendar {},
 
-        #[route("/chats")]
-        Chats {},
+        #[route("/chats?:conversation")]
+        Chats { conversation: Option<String> },
 
         #[route("/settings/security")]
         Security {},
@@ -198,6 +204,30 @@ pub enum Route {
 
         #[route("/lead-management/reassignment")]
         LeadManagementReassignment {},
+
+        #[route("/client-management")]
+        ClientManagement {},
+
+        #[route("/client-management/all")]
+        ClientManagementAllClients {},
+
+        #[route("/client-management/confirmed")]
+        ClientManagementConfirmedClients {},
+
+        #[route("/client-management/assign-docu-officer")]
+        ClientManagementAssignDocuOfficer {},
+
+        #[route("/client-management/assignments")]
+        ClientManagementAssignments {},
+
+        #[route("/client-management/po-clients")]
+        ClientManagementPoClients {},
+
+        #[route("/client-management/ao-clients")]
+        ClientManagementAoClients {},
+
+        #[route("/client-management/reassignment")]
+        ClientManagementReassignment {},
 
         #[route("/marketing/leads")]
         MarketingLeads {},
@@ -295,8 +325,17 @@ pub enum Route {
         #[route("/admin/masterlists")]
         AdminMasterlists {},
 
-        #[route("/admin/users")]
-        AdminUsers {},
+        #[route("/admin/users?:tab")]
+        AdminUsers { tab: Option<String> },
+
+        #[route("/admin/users/:id")]
+        AdminUser { id: String },
+
+        #[route("/admin/roles/:id")]
+        AdminRole { id: String },
+
+        #[route("/admin/access-requests?:request")]
+        AdminAccessRequests { request: Option<String> },
 
         #[route("/admin/packages")]
         AdminPackages {},
@@ -321,6 +360,21 @@ pub enum Route {
 
         #[route("/admin/api")]
         AdminApi {},
+
+        #[route("/admin/institutions")]
+        AdminInstitutions {},
+
+        #[route("/admin/settings")]
+        AdminSettings {},
+
+        #[route("/admin/reports")]
+        AdminReports {},
+
+        #[route("/admin/branches")]
+        AdminBranches {},
+
+        #[route("/admin/clients")]
+        AdminClients {},
     #[end_layout]
 
     // Catch-all 404. Keep this last.
@@ -366,6 +420,7 @@ impl Route {
             "documentation" => "Documentation",
             "admin" => "Admin",
             "lead-management" => "Marketing",
+            "client-management" => "Client management",
             "auth" => match second {
                 "client" => "Client",
                 "admin" => "Admin",

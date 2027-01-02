@@ -23,6 +23,8 @@ pub struct Access {
     pub sales_manager: bool,
     /// Marketing manager. With admin and sales manager, may edit a converted lead.
     pub marketing_manager: bool,
+    /// Administrator or any department manager role. Opens Client management.
+    pub manager: bool,
     pub signed_in: bool,
     home: Home,
 }
@@ -38,6 +40,7 @@ impl Access {
                 admin: false,
                 sales_manager: false,
                 marketing_manager: false,
+                manager: false,
                 signed_in: false,
                 home: Home::Overview,
             };
@@ -57,6 +60,7 @@ impl Access {
                 admin: true,
                 sales_manager: true,
                 marketing_manager: true,
+                manager: true,
                 signed_in: true,
                 home: Home::Overview,
             };
@@ -69,6 +73,7 @@ impl Access {
             admin: false,
             sales_manager: false,
             marketing_manager: false,
+            manager: roles.iter().any(|r| is_manager_role(r)),
             signed_in: true,
             home: home_for(session),
         };
@@ -85,11 +90,16 @@ impl Access {
                 }
                 "case_officer" => access.sales = true,
                 "accountant" | "accounting_manager" => access.finance = true,
-                "documentation_officer" => access.documentation = true,
+                "documentation_officer" | "documentation_manager" => access.documentation = true,
                 _ => {}
             }
         }
         access
+    }
+
+    /// Administrator or a department manager. Client management is for these accounts.
+    pub fn manages_clients(self) -> bool {
+        self.admin || self.manager
     }
 
     /// Admin, sales manager, or marketing manager.
@@ -119,7 +129,7 @@ impl Access {
             Route::Notifications {}
             | Route::Tasks {}
             | Route::Calendar {}
-            | Route::Chats {}
+            | Route::Chats { .. }
             | Route::Security {} => true,
             Route::LeadManagementLeads {}
             | Route::LeadManagementRecentlyEncoded {}
@@ -133,6 +143,14 @@ impl Access {
             | Route::LeadManagementUnassigned {}
             | Route::LeadManagementReassignment {} => self.marketing || self.sales,
             Route::LeadManagementMyAssigned {} => self.sales,
+            Route::ClientManagement {}
+            | Route::ClientManagementAllClients {}
+            | Route::ClientManagementConfirmedClients {}
+            | Route::ClientManagementAssignDocuOfficer {}
+            | Route::ClientManagementAssignments {}
+            | Route::ClientManagementPoClients {}
+            | Route::ClientManagementAoClients {}
+            | Route::ClientManagementReassignment {} => self.manages_clients(),
             Route::MarketingDashboard {}
             | Route::MarketingLeads {}
             | Route::MarketingLead { .. }
@@ -147,12 +165,12 @@ impl Access {
             | Route::SalesPipeline {}
             | Route::SalesClients {}
             | Route::SalesClient { .. }
-            | Route::SalesProposals {}
-            | Route::SalesProposal { .. }
             | Route::SalesAppointments {}
             | Route::SalesFollowUps {}
             | Route::SalesLookups {} => self.sales,
-            Route::SalesApprovals {} | Route::SalesRankings {} => self.sales && self.sales_manager,
+            Route::SalesProposals {} | Route::SalesProposal { .. } => self.sales || self.marketing_manager,
+            Route::SalesApprovals {} => (self.sales && self.sales_manager) || self.marketing_manager,
+            Route::SalesRankings {} => self.sales && self.sales_manager,
             Route::FinanceDashboard {}
             | Route::FinanceClients {}
             | Route::FinancePayments {}
@@ -169,7 +187,10 @@ impl Access {
             Route::SystemDashboard {}
             | Route::AdminHome {}
             | Route::AdminMasterlists {}
-            | Route::AdminUsers {}
+            | Route::AdminUsers { tab: _ }
+            | Route::AdminRole { id: _ }
+            | Route::AdminUser { id: _ }
+            | Route::AdminAccessRequests { request: _ }
             | Route::AdminPackages {}
             | Route::AdminRecords {}
             | Route::AdminAudit {}
@@ -177,10 +198,21 @@ impl Access {
             | Route::AdminBackups {}
             | Route::AdminErrors {}
             | Route::AdminWorkflows {}
-            | Route::AdminApi {} => self.admin,
+            | Route::AdminApi {}
+            | Route::AdminInstitutions {}
+            | Route::AdminSettings {}
+            | Route::AdminReports {}
+            | Route::AdminBranches {}
+            | Route::AdminClients {} => self.admin,
             _ => true,
         }
     }
+}
+
+/// A department manager role, such as `sales_manager` or `documentation_manager`.
+fn is_manager_role(role: &str) -> bool {
+    let role = role.trim().to_ascii_lowercase();
+    role.ends_with("_manager") || role == "manager"
 }
 
 /// Primary assignment first, then the rest in the order they were stored.
@@ -192,7 +224,7 @@ fn home_for(session: &crate::hooks::use_auth::Session) -> Home {
             "marketing_officer" | "marketing_manager" => return Home::Marketing,
             "sales_manager" | "case_officer" => return Home::Sales,
             "accountant" | "accounting_manager" => return Home::Finance,
-            "documentation_officer" => return Home::Documentation,
+            "documentation_officer" | "documentation_manager" => return Home::Documentation,
             _ => {}
         }
     }

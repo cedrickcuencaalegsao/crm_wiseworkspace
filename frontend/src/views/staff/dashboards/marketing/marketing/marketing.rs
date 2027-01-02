@@ -995,6 +995,10 @@ pub fn MarketingDashboard() -> Element {
         true,
     );
 
+    // Marketing managers and admins see the case officer schedule calendar.
+    let marketing_access = crate::access::use_access();
+    let show_team_calendar = marketing_access.admin || marketing_access.marketing_manager;
+
     let nav = navigator();
     let total_leads_metric = stats[0].value.clone();
     let fsw_metric = stats[1].value.clone();
@@ -1388,6 +1392,13 @@ pub fn MarketingDashboard() -> Element {
                         tag: "Sample data",
                         agents: campaigns,
                     }
+                }
+            }
+            // Marketing managers (and admins) see every schedule the case
+            // officers opened, the same calendar as the sales manager dashboard.
+            if show_team_calendar {
+                crate::views::staff::dashboards::sales::manager_dashboard::ManagerDashboard {
+                    calendar_only: true,
                 }
             }
             DepartmentPortal { work }

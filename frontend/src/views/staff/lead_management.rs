@@ -12,13 +12,12 @@ use crate::leads_api::{
     use_new_lead_refresh, CoAssignmentCountItem, CoAssignmentCountResponse, CoEngagementCountItem,
     CoEngagementCountResponse, EngagementFeedFilter, EngagementFeedItem, EngagementFeedResponse,
     LeadListFilter, LeadListItem, LeadListResponse, ReassignmentHistoryFilter,
-    ReassignmentHistoryItem, ReassignmentHistoryResponse, SOURCES,
+    ReassignmentHistoryItem, ReassignmentHistoryResponse,
 };
 use crate::routes::Route;
-use crate::state::LEAD_STAGES;
+
 use crate::views::staff::sales::SalesLeads;
 
-const ENGAGEMENT_KINDS: [&str; 7] = ["All", "call", "meeting", "email", "chat", "visit", "other"];
 
 /// Picks the lead detail route the signed-in user is permitted to open.
 pub fn lead_detail_route(access: &Access, id: String) -> Route {
@@ -180,6 +179,16 @@ pub fn LeadManagementMyRecentEngagement() -> Element {
     }
 }
 
+fn deadline_cell(lead: &LeadListItem) -> Cell {
+    if lead.deadline_flagged {
+        Cell::badge("Overdue".to_owned())
+    } else if lead.deadline_at.trim().is_empty() {
+        Cell::text("—".to_owned())
+    } else {
+        Cell::text(format_manila_timestamp(&lead.deadline_at))
+    }
+}
+
 fn build_rows(mode: LeadTableMode, items: &[LeadListItem]) -> Vec<TableRow> {
     items
         .iter()
@@ -255,6 +264,8 @@ fn build_rows(mode: LeadTableMode, items: &[LeadListItem]) -> Vec<TableRow> {
                     Cell::text(format_manila_timestamp(&lead.assigned_at)),
                 ],
             };
+            let mut cells = cells;
+            cells.push(deadline_cell(lead));
             TableRow {
                 id: lead.id.clone(),
                 cells,
@@ -306,6 +317,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
     let nav = navigator();
     let access = use_access();
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let counts = use_new_lead_refresh();
 
     let mut search_input = use_signal(String::new);
@@ -385,10 +397,12 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
 
     let mut stage_options: Vec<String> = vec!["All".to_owned()];
     stage_options.extend(
-        LEAD_STAGES
+        lookups
+            .read()
+            .lead_stage_names()
             .iter()
-            .filter(|s: &&&str| !mode.is_top50() || (**s != "Converted" && **s != "Lost"))
-            .map(|s: &&str| -> String { (*s).to_owned() }),
+            .filter(|s| !mode.is_top50() || (s.as_str() != "Converted" && s.as_str() != "Lost"))
+            .cloned(),
     );
 
     let columns: Vec<String> = match mode {
@@ -401,6 +415,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Encoded by".to_owned(),
             "Assigned to".to_owned(),
             "Encoded at (PHT)".to_owned(),
+            "Deadline (PHT)".to_owned(),
         ],
         LeadTableMode::Assigned => vec![
             "Lead #".to_owned(),
@@ -411,6 +426,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Assigned to".to_owned(),
             "Assigned by".to_owned(),
             "Assigned at (PHT)".to_owned(),
+            "Deadline (PHT)".to_owned(),
         ],
         LeadTableMode::Top50 | LeadTableMode::MyTop50 => vec![
             "Rank".to_owned(),
@@ -421,6 +437,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Score".to_owned(),
             "Assigned to".to_owned(),
             "Encoded at (PHT)".to_owned(),
+            "Deadline (PHT)".to_owned(),
         ],
         LeadTableMode::Unassigned => vec![
             "Lead #".to_owned(),
@@ -430,6 +447,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Score".to_owned(),
             "Encoded by".to_owned(),
             "Encoded at (PHT)".to_owned(),
+            "Deadline (PHT)".to_owned(),
         ],
         LeadTableMode::MyAssigned => vec![
             "Lead #".to_owned(),
@@ -439,6 +457,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
             "Score".to_owned(),
             "Assigned by".to_owned(),
             "Assigned at (PHT)".to_owned(),
+            "Deadline (PHT)".to_owned(),
         ],
     };
 
@@ -556,7 +575,7 @@ fn LeadManagementTableView(mode: LeadTableMode) -> Element {
                                 page.set(1);
                             },
                             option { value: "All", "All sources" }
-                            for option_source in SOURCES {
+                            for option_source in lookups.read().lead_source_names() {
                                 option { value: "{option_source}", "{option_source}" }
                             }
                         }
@@ -947,6 +966,7 @@ pub fn LeadManagementCoAssignmentCount() -> Element {
 #[component]
 pub fn LeadManagementCoEngagementCount() -> Element {
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let counts = use_new_lead_refresh();
 
     let mut search_input = use_signal(String::new);
@@ -983,10 +1003,8 @@ pub fn LeadManagementCoEngagementCount() -> Element {
     });
 
     let response = data();
-    let kind_options: Vec<String> = ENGAGEMENT_KINDS
-        .iter()
-        .map(|k: &&str| -> String { (*k).to_owned() })
-        .collect();
+    let mut kind_options: Vec<String> = vec!["All".to_owned()];
+    kind_options.extend(lookups.read().choices("engagement_kind").into_iter().map(|(code, _)| code));
     let columns = vec![
         "Case officer".to_owned(),
         "Total engagements".to_owned(),
@@ -1153,6 +1171,7 @@ fn EngagementFeedView(mine: bool) -> Element {
     let nav = navigator();
     let access = use_access();
     let auth = use_auth();
+    let lookups = crate::lookups::use_lookups();
     let counts = use_new_lead_refresh();
 
     let mut search_input = use_signal(String::new);
@@ -1199,10 +1218,8 @@ fn EngagementFeedView(mine: bool) -> Element {
     });
 
     let response = data();
-    let kind_options: Vec<String> = ENGAGEMENT_KINDS
-        .iter()
-        .map(|k: &&str| -> String { (*k).to_owned() })
-        .collect();
+    let mut kind_options: Vec<String> = vec!["All".to_owned()];
+    kind_options.extend(lookups.read().choices("engagement_kind").into_iter().map(|(code, _)| code));
     let columns = vec![
         "Lead #".to_owned(),
         "Lead".to_owned(),

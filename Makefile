@@ -15,6 +15,29 @@ TUNNEL_TOKEN   := $(filter-out paste-your-tunnel-token-here,$(TUNNEL_TOKEN))
 TUNNEL_PROFILE := $(if $(TUNNEL_TOKEN),named,quick)
 ALL_PROFILES   := --profile quick --profile named
 
+# ---------- terminal colors ----------
+# Warnings yellow, success green, errors red, normal text gray.
+# Piped or redirected output stays plain. NO_COLOR=1 also disables colors.
+help init check-app-key config-init check-config deploy docker-rebuild docker-rebuild-app \
+docker-rebuild-infra worker-restart run docker-migrate docker-migrate-refresh docker-seed seed-admin tunnel-url \
+tunnel-restart down logs ps docker-clean docker-clean-all clean migrate \
+migrate-refresh seed local-config local-infra api-local web-local run-local local-down \
+add-icon : SHELL = $(CURDIR)/infra/scripts/make-color.sh
+
+# Show the commands Make normally echoes, in gray on a terminal.
+# Dry runs keep Make's original display.
+CRM_SHORT_FLAGS := $(firstword $(MAKEFLAGS))
+ifneq ($(filter -%,$(CRM_SHORT_FLAGS)),)
+CRM_SHORT_FLAGS :=
+endif
+CRM_TRACE := @: __CRM_MAKE_TRACE__;
+ifneq ($(findstring s,$(CRM_SHORT_FLAGS)),)
+CRM_TRACE := @
+endif
+ifneq ($(findstring n,$(CRM_SHORT_FLAGS)),)
+CRM_TRACE :=
+endif
+
 .DEFAULT_GOAL := help
 .PHONY: help init deploy config-init check-config run docker-rebuild docker-rebuild-app docker-rebuild-infra worker-restart docker-migrate docker-migrate-refresh docker-seed down logs ps tunnel-url tunnel-restart docker-clean docker-clean-all clean
 
@@ -188,7 +211,7 @@ docker-rebuild-app: check-config
 # Also recreates postgres/redis if their /run/secrets/app_config mount went stale (e.g. after Vim replaced config.toml).
 docker-rebuild-infra: check-config
 	@echo "[infra] testing the Nginx config"
-	$(COMPOSE) run --rm --no-deps nginx nginx -t
+	$(CRM_TRACE)$(COMPOSE) run --rm --no-deps nginx nginx -t
 	@for svc in postgres redis; do \
 	    cid="$$($(COMPOSE) ps -q $$svc 2>/dev/null || true)"; \
 	    if [ -n "$$cid" ] && ! $(COMPOSE) exec -T $$svc test -s /run/secrets/app_config 2>/dev/null; then \
@@ -196,16 +219,16 @@ docker-rebuild-infra: check-config
 	        $(COMPOSE) up -d --wait --no-deps --force-recreate $$svc; \
 	    fi; \
 	done
-	$(COMPOSE) up -d --wait postgres redis
-	$(COMPOSE) up -d --wait --no-deps --force-recreate nginx
+	$(CRM_TRACE)$(COMPOSE) up -d --wait postgres redis
+	$(CRM_TRACE)$(COMPOSE) up -d --wait --no-deps --force-recreate nginx
 	@curl -fsS http://127.0.0.1:8080/nginx-health >/dev/null && echo "[infra] HTTP OK:  http://localhost:8080"
 
 # Reload [mail] config.toml changes with zero downtime for users.
 worker-restart: check-config
-	$(COMPOSE) up -d --no-deps --force-recreate worker
+	$(CRM_TRACE)$(COMPOSE) up -d --no-deps --force-recreate worker
 
 run: check-config
-	$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \
+	$(CRM_TRACE)$(COMPOSE) --profile $(TUNNEL_PROFILE) up --build -d --remove-orphans || { \
 	  echo "---- postgres / redis logs ----"; \
 	  $(COMPOSE) logs --tail 80 postgres redis; \
 	  exit 1; \
@@ -217,36 +240,36 @@ run: check-config
 # Runs the migrate/seed binaries from the api image on the compose network, with api1's config secret.
 docker-migrate: check-config
 	@echo "[db] docker-migrate: applying migrations to the Docker database (make run)"
-	$(COMPOSE) build api1
-	$(COMPOSE) up -d --wait postgres redis
-	$(COMPOSE) run --rm --no-deps -e DB_CONFIRM -e CONFIRM api1 migrate $(SEED_YES)
+	$(CRM_TRACE)$(COMPOSE) build api1
+	$(CRM_TRACE)$(COMPOSE) up -d --wait postgres redis
+	$(CRM_TRACE)$(COMPOSE) run --rm --no-deps -e DB_CONFIRM -e CONFIRM api1 migrate $(SEED_YES)
 
 # DESTRUCTIVE: deletes all data in the Docker database. APIs are stopped during the drop, then started again.
 docker-migrate-refresh: check-config
 	$(call db_confirm,config.toml,docker-migrate-refresh will DROP SCHEMA public CASCADE in the Docker database: every table and all data are deleted)
 	@echo "[db] docker-migrate-refresh: building the api image and starting postgres"
-	$(COMPOSE) build api1
-	$(COMPOSE) up -d --wait postgres redis
-	-$(COMPOSE) stop api1 api2 worker
+	$(CRM_TRACE)$(COMPOSE) build api1
+	$(CRM_TRACE)$(COMPOSE) up -d --wait postgres redis
+	-$(CRM_TRACE)$(COMPOSE) stop api1 api2 worker
 	@echo "[db] docker-migrate-refresh: dropping and recreating schema public"
-	$(COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
+	$(CRM_TRACE)$(COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
 	@echo "[db] docker-migrate-refresh: schema public recreated, re-applying all migrations"
-	$(COMPOSE) run --rm --no-deps -e DB_CONFIRM=1 api1 migrate
-	$(COMPOSE) up -d --no-deps api1 api2
+	$(CRM_TRACE)$(COMPOSE) run --rm --no-deps -e DB_CONFIRM=1 api1 migrate
+	$(CRM_TRACE)$(COMPOSE) up -d --no-deps api1 api2
 	@echo "[db] docker-migrate-refresh: done"
 
 # Migrate, then wipe and reload dev data
 docker-seed: docker-migrate
 	$(call db_confirm,config.toml,docker-seed will TRUNCATE all CRM tables in the Docker database and reload dev data)
 	@echo "[db] docker-seed: truncating and reseeding the Docker database"
-	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed --yes
+	$(CRM_TRACE)$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=1 api1 seed --yes
 
 # Server seed: creates one administrator only. Safe to rerun; never deletes or resets existing data.
 # Optional initial password: export ADMIN_SEED_PASSWORD before running make seed-admin.
 .PHONY: seed-admin
 seed-admin: docker-migrate
 	@echo "[db] seed-admin: creating one administrator in the Docker database if none exists"
-	$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=0 $(if $(filter undefined,$(origin ADMIN_SEED_PASSWORD)),,-e ADMIN_SEED_PASSWORD )api1 seed --admin-only
+	$(CRM_TRACE)$(COMPOSE) run --rm --no-deps -e ALLOW_DESTRUCTIVE_DEV_SEED=0 $(if $(filter undefined,$(origin ADMIN_SEED_PASSWORD)),,-e ADMIN_SEED_PASSWORD )api1 seed --admin-only
 
 tunnel-url:
 ifeq ($(TUNNEL_PROFILE),quick)
@@ -260,41 +283,41 @@ endif
 
 tunnel-restart: check-config
 ifeq ($(TUNNEL_PROFILE),quick)
-	$(COMPOSE) --profile quick up -d --no-deps --force-recreate tunnel-quick
+	$(CRM_TRACE)$(COMPOSE) --profile quick up -d --no-deps --force-recreate tunnel-quick
 else
-	$(COMPOSE) --profile named up -d --no-deps --force-recreate tunnel-token
-	$(COMPOSE) --profile named up -d --no-deps --force-recreate tunnel
+	$(CRM_TRACE)$(COMPOSE) --profile named up -d --no-deps --force-recreate tunnel-token
+	$(CRM_TRACE)$(COMPOSE) --profile named up -d --no-deps --force-recreate tunnel
 endif
 	@$(MAKE) --no-print-directory tunnel-url
 
 down:
-	$(COMPOSE) $(ALL_PROFILES) down
+	$(CRM_TRACE)$(COMPOSE) $(ALL_PROFILES) down
 
 logs:
-	$(COMPOSE) $(ALL_PROFILES) logs -f
+	$(CRM_TRACE)$(COMPOSE) $(ALL_PROFILES) logs -f
 
 ps:
-	$(COMPOSE) $(ALL_PROFILES) ps
+	$(CRM_TRACE)$(COMPOSE) $(ALL_PROFILES) ps
 
 # ---------- cleanup ----------
 # Stop containers and delete the CRM images (keeps the database volumes)
 docker-clean:
-	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans
-	-docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
-	docker image prune -f
+	$(CRM_TRACE)$(COMPOSE) $(ALL_PROFILES) down --remove-orphans
+	-$(CRM_TRACE)docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
+	$(CRM_TRACE)docker image prune -f
 
 # Same, plus wipe Postgres/Redis data and the tunnel volume (DESTRUCTIVE)
 docker-clean-all:
 	$(call db_confirm,config.toml,docker-clean-all will delete the Docker volumes: Postgres data and Redis data and the tunnel volume)
 	@echo "[db] docker-clean-all: stopping containers and deleting volumes"
-	$(COMPOSE) $(ALL_PROFILES) down --remove-orphans --volumes
-	-docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
-	docker image prune -f
+	$(CRM_TRACE)$(COMPOSE) $(ALL_PROFILES) down --remove-orphans --volumes
+	-$(CRM_TRACE)docker image rm -f $(API_IMAGE) $(WEB_IMAGE)
+	$(CRM_TRACE)docker image prune -f
 	@echo "[db] docker-clean-all: done"
 
 # Delete the Rust target/ folder
 clean:
-	cargo clean
+	$(CRM_TRACE)cargo clean
 
 # ---------- local (no Docker for api/frontend, no tunnel) ----------
 LOCAL_COMPOSE = CONFIG_FILE=../config.local.toml docker compose -p crm-local -f infra/docker-compose.yaml -f infra/docker-compose.local.yaml
@@ -308,33 +331,33 @@ DX ?= $(HOME)/.cargo/bin/dx
 # `make run` database, which has no published port and migrates inside the API container.
 migrate: local-infra
 	@echo "[db] migrate: applying migrations to the local Postgres (127.0.0.1:5433)"
-	APP_CONFIG=config.local.toml cargo run -p backend --bin migrate -- $(SEED_YES)
+	$(CRM_TRACE)APP_CONFIG=config.local.toml cargo run -p backend --bin migrate -- $(SEED_YES)
 
 migrate-refresh: local-infra
 	$(call db_confirm,config.local.toml,migrate-refresh will DROP SCHEMA public CASCADE in the local database: every table and all data are deleted)
 	@echo "[db] migrate-refresh: dropping and recreating schema public in the local database"
-	$(LOCAL_COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
+	$(CRM_TRACE)$(LOCAL_COMPOSE) exec -T postgres sh -c '. /scripts/cfg.sh && psql -v ON_ERROR_STOP=1 -U "$$(cfg database user)" -d "$$(cfg database name)" -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"'
 	@echo "[db] migrate-refresh: schema public recreated, re-applying all migrations"
-	$(MAKE) --no-print-directory migrate
+	$(CRM_TRACE)$(MAKE) --no-print-directory migrate
 	@echo "[db] migrate-refresh: done"
 
 seed: migrate
 	$(call db_confirm,config.local.toml,seed will TRUNCATE all CRM tables in the local database and reload dev data)
 	@echo "[db] seed: truncating and reseeding the local database"
-	APP_CONFIG=config.local.toml ALLOW_DESTRUCTIVE_DEV_SEED=1 cargo run -p backend --bin seed -- --yes
+	$(CRM_TRACE)APP_CONFIG=config.local.toml ALLOW_DESTRUCTIVE_DEV_SEED=1 cargo run -p backend --bin seed -- --yes
 
 local-config: check-config
 	@test -f config.local.toml || (sed -e 's/^host = "postgres"/host = "localhost"/' -e 's/^host = "redis"/host = "localhost"/' -e 's/^port = 5432/port = 5433/' -e 's/^port = 6379/port = 6380/' config.toml > config.local.toml && echo "Created config.local.toml")
 	@$(call require_app_key,config.local.toml)
 
 local-infra: local-config
-	$(LOCAL_COMPOSE) up -d --wait postgres redis
+	$(CRM_TRACE)$(LOCAL_COMPOSE) up -d --wait postgres redis
 
 api-local: local-config
-	APP_CONFIG=config.local.toml INSTANCE_NAME=local RUST_LOG=info cargo run -p backend --bin api
+	$(CRM_TRACE)APP_CONFIG=config.local.toml INSTANCE_NAME=local RUST_LOG=info cargo run -p backend --bin api
 
 web-local:
-	cd frontend && $(DX) serve --platform web --port 8081
+	$(CRM_TRACE)cd frontend && $(DX) serve --platform web --port 8081
 
 run-local: local-infra
 	@echo "API: http://localhost:3000  |  App: http://localhost:8081  |  Ctrl+C stops both"
@@ -344,7 +367,7 @@ run-local: local-infra
 	    wait
 
 local-down:
-	$(LOCAL_COMPOSE) down
+	$(CRM_TRACE)$(LOCAL_COMPOSE) down
 
 # ---------- icons (Lucide) ----------
 ICONS_DIR  := frontend/assets/icons

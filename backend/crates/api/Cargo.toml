@@ -4,6 +4,19 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+infrastructure = { path = "../infrastructure" }
+platform = { path = "../platform" }
+leads = { path = "../leads" }
+proposals = { path = "../proposals" }
+contracts = { path = "../contracts" }
+finance = { path = "../finance" }
+planning = { path = "../planning" }
+reference = { path = "../reference" }
+audit = { path = "../audit" }
+admin = { path = "../admin" }
+clients = { path = "../clients" }
+messaging = { path = "../messaging" }
+argon2 = "0.5"
 auth = { path = "../auth" }
 async-graphql = "7"
 async-graphql-axum = "7"
@@ -11,6 +24,13 @@ axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 futures-util = "0.3"
 hex = "0.4"
+lettre = { version = "0.11", default-features = false, features = [
+	"builder",
+	"smtp-transport",
+	"tokio1",
+	"tokio1-rustls-tls",
+	"hostname",
+] }
 hmac = "0.13"
 redis = { version = "1.8.4", features = ["tokio-comp", "connection-manager"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -22,3 +42,5 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tower-http = { version = "0.7.1", features = ["trace", "request-id"] }
 tracing = "0.1"
+runtime = { path = "../runtime" }
+reporting = { path = "../reporting" }

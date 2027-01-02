@@ -249,6 +249,12 @@ pub fn Topbar(
                                                                 nav.push(Route::MarketingLead {
                                                                     id: lead.to_owned(),
                                                                 });
+                                                            } else if link == "/chats" || link.starts_with("/chats?") {
+                                                                nav.push(Route::Chats {
+                                                                    conversation: link
+                                                                        .strip_prefix("/chats?conversation=")
+                                                                        .map(str::to_owned),
+                                                                });
                                                             }
                                                         }
                                                     },
@@ -292,12 +298,28 @@ pub fn Topbar(
                         }
                     }
                 }
-                button {
-                    r#type: "button",
-                    class: "round-btn",
-                    title: "Messages",
-                    "aria-label": "Messages",
-                    Icon { svg: icons::MESSAGE_SQUARE, size: 18 }
+                {
+                    let unread_messages = crate::live::use_chat_live().unread;
+                    let unread_messages = unread_messages();
+                    let messages_label = match unread_messages {
+                        0 => "Messages".to_owned(),
+                        1 => "Messages, 1 unread".to_owned(),
+                        count => format!("Messages, {count} unread"),
+                    };
+                    rsx! {
+                        Link {
+                            to: Route::Chats { conversation: None },
+                            class: "round-btn shell-messages",
+                            title: "Messages",
+                            "aria-label": "{messages_label}",
+                            Icon { svg: icons::MESSAGE_SQUARE, size: 18 }
+                            if unread_messages > 0 {
+                                span { class: "shell-bell-dot shell-messages-dot", "aria-hidden": "true",
+                                    if unread_messages > 9 { "9+" } else { "{unread_messages}" }
+                                }
+                            }
+                        }
+                    }
                 }
                 button {
                     r#type: "button",
