@@ -1077,6 +1077,9 @@ pub struct MessagesThread {
     pub conversation_id: Option<String>,
     pub consultant_name: String,
     pub consultant_role: String,
+    /// True while the consultant is signed in with the live connection open.
+    #[serde(default)]
+    pub consultant_online: bool,
     #[serde(default)]
     pub messages: Vec<PortalMessage>,
 }

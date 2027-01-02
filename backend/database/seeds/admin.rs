@@ -241,6 +241,6 @@ ON CONFLICT (kind, code) DO NOTHING;
 
 INSERT INTO proposal_templates (name, category)
 SELECT v.name, 'service'
-FROM (VALUES ('Student pathway'), ('FSW pathway')) AS v(name)
+FROM (VALUES ('Student pathway'), ('FSW pathway'), ('Tourist path')) AS v(name)
 WHERE NOT EXISTS (SELECT 1 FROM proposal_templates t WHERE t.name = v.name);
 "#;

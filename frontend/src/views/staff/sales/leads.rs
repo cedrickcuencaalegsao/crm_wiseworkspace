@@ -960,6 +960,7 @@ fn LeadProposalCard(
     let mut loaded = use_signal(|| false);
     let mut draft = use_signal(ProposalDraft::default);
     let mut saving = use_signal(|| false);
+    let mut confirm_approve = use_signal(|| false);
     let default_title = if interest.trim().is_empty() {
         format!("Proposal for {lead_name}")
     } else {
@@ -997,8 +998,11 @@ fn LeadProposalCard(
         .as_ref()
         .map(|row| row.status.clone())
         .unwrap_or_else(|| "none".to_owned());
+    let access = use_access();
+    let reviewer = access.admin || access.sales_manager || access.marketing_manager;
     let under_review = status == "pending";
     let frozen = locked || proposal_locked(&status);
+    let manager_review = reviewer && under_review && !frozen;
     let current = draft();
     let proposal_services = lookups.read().proposal_template_names();
     let proposal_currencies: Vec<String> = lookups
@@ -1077,7 +1081,7 @@ fn LeadProposalCard(
     };
 
     let mut persist = move |submit: bool| {
-        if saving() || frozen || under_review {
+        if saving() || frozen || (under_review && !manager_review) {
             return;
         }
         let next = draft();
@@ -1237,7 +1241,7 @@ fn LeadProposalCard(
             }
             if status == "pending" {
                 p { class: "lw-note lw-note-warn",
-                    "Waiting for internal approval by the sales manager."
+                    "Waiting for internal approval by the sales manager and the marketing manager."
                 }
             } else if status == "rejected" || status == "revision" {
                 p { class: "lw-note lw-note-error",
@@ -1250,7 +1254,7 @@ fn LeadProposalCard(
             }
             fieldset {
                 class: "lw-proposal-form",
-                disabled: frozen || under_review || saving() || !loaded(),
+                disabled: frozen || (under_review && !manager_review) || saving() || !loaded(),
                 div { class: "portal-form lw-grid-1",
                     TextField {
                         label: "Title".to_owned(),
@@ -1316,7 +1320,7 @@ fn LeadProposalCard(
             }
             if !frozen {
                 div { class: "lw-card-foot",
-                    if under_review {
+                    if under_review && !manager_review {
                         SecondaryButton {
                             class: "lw-btn".to_owned(),
                             disabled: saving() || !loaded(),
@@ -1333,15 +1337,182 @@ fn LeadProposalCard(
                     }
                     PrimaryButton {
                         class: "lw-btn".to_owned(),
-                        disabled: saving() || !loaded() || under_review,
-                        onclick: move |_| persist(true),
+                        disabled: saving() || !loaded() || (under_review && !manager_review),
+                        onclick: move |_| persist(if manager_review { false } else { true }),
                         icons::Icon { svg: icons::CHECK, size: 16 }
                         if saving() {
                             "Saving..."
+                        } else if under_review && manager_review {
+                            "Update proposal"
                         } else if under_review {
                             "Under review"
                         } else {
                             "Submit for internal approval"
+                        }
+                    }
+                    if manager_review {
+                        PrimaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving() || !loaded(),
+                            onclick: move |_| {
+                                if !saving() {
+                                    confirm_approve.set(true);
+                                }
+                            },
+                            "Approve"
+                        }
+                        SecondaryButton {
+                            class: "lw-btn".to_owned(),
+                            disabled: saving() || !loaded(),
+                            onclick: move |_| {
+                                if saving() {
+                                    return;
+                                }
+                                let Some(current) = proposal() else {
+                                    return;
+                                };
+                                let Some(token) = auth.session().map(|session| session.access_token) else {
+                                    push_profile_toast(
+                                        toasts,
+                                        toast_seq,
+                                        "Not signed in",
+                                        "Sign in to continue.".to_owned(),
+                                    );
+                                    return;
+                                };
+                                let proposal_id = current.id.clone();
+                                let lead = lead_id();
+                                saving.set(true);
+                                spawn(async move {
+                                    match crate::proposals_api::patch_proposal(
+                                        &token,
+                                        &proposal_id,
+                                        serde_json::json!({ "decision": "reject" }),
+                                    )
+                                    .await
+                                    {
+                                        Ok(_) => {
+                                            match crate::proposals_api::get_lead_proposal(&token, &lead).await {
+                                                Ok(Some(saved)) => {
+                                                    draft.set(ProposalDraft::from_proposal(&saved));
+                                                    proposal.set(Some(saved));
+                                                }
+                                                Ok(None) => proposal.set(None),
+                                                Err(error) => push_profile_toast(
+                                                    toasts,
+                                                    toast_seq,
+                                                    "Proposal not reloaded",
+                                                    error.message,
+                                                ),
+                                            }
+                                            on_changed.call(());
+                                            push_profile_toast(
+                                                toasts,
+                                                toast_seq,
+                                                "Proposal rejected",
+                                                "The proposal was rejected.".to_owned(),
+                                            );
+                                        }
+                                        Err(error) => push_profile_toast(
+                                            toasts,
+                                            toast_seq,
+                                            "Proposal not rejected",
+                                            error.message,
+                                        ),
+                                    }
+                                    saving.set(false);
+                                });
+                            },
+                            "Reject"
+                        }
+                    }
+                }
+            }
+            if confirm_approve() {
+                div {
+                    class: "lead-modal-scrim",
+                    onclick: move |_| confirm_approve.set(false),
+                    div {
+                        class: "lead-modal",
+                        role: "dialog",
+                        aria_modal: "true",
+                        aria_labelledby: "proposal-approve-title",
+                        onclick: move |event: MouseEvent| event.stop_propagation(),
+                        div { class: "lead-modal-head",
+                            h2 { id: "proposal-approve-title", "Approve this proposal?" }
+                        }
+                        p { class: "page-sub", "One approval is enough. Confirm to approve this proposal." }
+                        div { class: "portal-inline lead-modal-actions",
+                            SecondaryButton {
+                                disabled: saving(),
+                                onclick: move |_| confirm_approve.set(false),
+                                "Cancel"
+                            }
+                            PrimaryButton {
+                                disabled: saving(),
+                                onclick: move |_| {
+                                    if saving() {
+                                        return;
+                                    }
+                                    let Some(current) = proposal() else {
+                                        confirm_approve.set(false);
+                                        return;
+                                    };
+                                    let Some(token) = auth.session().map(|session| session.access_token) else {
+                                        push_profile_toast(
+                                            toasts,
+                                            toast_seq,
+                                            "Not signed in",
+                                            "Sign in to continue.".to_owned(),
+                                        );
+                                        return;
+                                    };
+                                    let proposal_id = current.id.clone();
+                                    let lead = lead_id();
+                                    saving.set(true);
+                                    spawn(async move {
+                                        match crate::proposals_api::patch_proposal(
+                                            &token,
+                                            &proposal_id,
+                                            serde_json::json!({ "decision": "approve" }),
+                                        )
+                                        .await
+                                        {
+                                            Ok(_) => {
+                                                confirm_approve.set(false);
+                                                match crate::proposals_api::get_lead_proposal(&token, &lead).await {
+                                                    Ok(Some(saved)) => {
+                                                        draft.set(ProposalDraft::from_proposal(&saved));
+                                                        proposal.set(Some(saved));
+                                                    }
+                                                    Ok(None) => proposal.set(None),
+                                                    Err(error) => push_profile_toast(
+                                                        toasts,
+                                                        toast_seq,
+                                                        "Proposal not reloaded",
+                                                        error.message,
+                                                    ),
+                                                }
+                                                on_changed.call(());
+                                                push_profile_toast(
+                                                    toasts,
+                                                    toast_seq,
+                                                    "Proposal approved",
+                                                    "The proposal was approved.".to_owned(),
+                                                );
+                                            }
+                                            Err(error) => push_profile_toast(
+                                                toasts,
+                                                toast_seq,
+                                                "Proposal not approved",
+                                                error.message,
+                                            ),
+                                        }
+                                        saving.set(false);
+                                    });
+                                },
+                                "Confirm approval"
+                            }
                         }
                     }
                 }
@@ -2027,7 +2198,9 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
                             "Mark as contacted"
                         }
                     }
-                    if !converted && !marketing {
+                    // Marketing pages hide Convert to client, except for a
+                    // marketing manager or admin, who may convert the lead.
+                    if !converted && (!marketing || access.admin || access.marketing_manager) {
                         PrimaryButton {
                             class: "lw-btn".to_owned(),
                             disabled: saving() || locked || !proposal_ready,
@@ -2076,9 +2249,13 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
                                                     notice.set(converted_text);
                                                 }
                                             }
-                                            nav.push(Route::SalesClient {
-                                                id: client.id,
-                                            });
+                                            if marketing && !access.sales {
+                                                nav.push(Route::ClientManagementAllClients {});
+                                            } else {
+                                                nav.push(Route::SalesClient {
+                                                    id: client.id,
+                                                });
+                                            }
                                         }
                                         Err(error) => {
                                             tone.set("error");
@@ -2097,7 +2274,7 @@ pub(crate) fn LeadDetailWorkspace(id: String, marketing: bool) -> Element {
             if locked {
                 p { class: "lw-note lw-note-warn", "This converted lead is read-only." }
             }
-            if !converted && !proposal_ready && !marketing {
+            if !converted && !proposal_ready && (!marketing || access.admin || access.marketing_manager) {
                 p { class: "lw-note lw-note-warn",
                     match proposal_status().as_deref() {
                         Some("") => "A ready proposal is required to convert this lead to a client. This lead has no proposal yet.",
@@ -2586,6 +2763,7 @@ pub fn SalesLeads(
     let mut entry_open = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut source = use_signal(|| "Website".to_owned());
@@ -3239,6 +3417,12 @@ pub fn SalesLeads(
                                 on_input: move |value| last.set(value),
                             }
                             TextField {
+                                label: "Birthday".to_owned(),
+                                value: birthday(),
+                                input_type: "date".to_owned(),
+                                on_input: move |value| birthday.set(value),
+                            }
+                            TextField {
                                 label: "Email".to_owned(),
                                 value: email(),
                                 input_type: "email".to_owned(),
@@ -3322,7 +3506,7 @@ pub fn SalesLeads(
                                         return;
                                     };
                                     let body = serde_json::json!(
-                                        { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                                        { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                                         email().trim(), "phone" : phone().trim(), "source" : source(), "interest" :
                                         interest(), "is_fsw" : fsw(), "schedule_on" : schedule_on(), "starts_at" :
                                         starts_at(), "confirm_duplicate" : force(), }
@@ -3344,6 +3528,7 @@ pub fn SalesLeads(
                                                     );
                                                 first.set(String::new());
                                                 last.set(String::new());
+                                                birthday.set(String::new());
                                                 email.set(String::new());
                                                 phone.set(String::new());
                                                 source.set("Website".to_owned());
@@ -3893,7 +4078,7 @@ pub fn SalesApprovals() -> Element {
             div { class: "page-header",
                 h1 { class: "page-title", "Approvals" }
                 p { class: "page-sub",
-                    "Sales managers approve proposals. A 15% discount or a price of PHP 150,000 or more needs a second approval."
+                    "Sales managers and marketing managers approve proposals. One approval is enough."
                 }
             }
             if !notice().is_empty() {

@@ -182,6 +182,30 @@ pub async fn save_slots(
             unexpected()
         })?;
     }
+    // The saved slots become this officer's daily schedule from this day
+    // forward, with no end date. Only this officer's versions change.
+    crate::infrastructure::calendar_queries::replace_schedule_version(&mut *tx, &staff, &date).await
+    .map_err(|error| {
+        tracing::error!(%error, "schedule version clear failed");
+        unexpected()
+    })?;
+    crate::infrastructure::calendar_queries::insert_schedule_version(&mut *tx, &staff, &date).await
+    .map_err(|error| {
+        tracing::error!(%error, "schedule version insert failed");
+        unexpected()
+    })?;
+    for start in &starts {
+        crate::infrastructure::calendar_queries::insert_template_slot(&mut *tx, &staff, &date, start).await
+        .map_err(|error| {
+            tracing::error!(%error, "schedule template slot insert failed");
+            unexpected()
+        })?;
+        crate::infrastructure::calendar_queries::remember_opened_start(&mut *tx, &staff, start).await
+        .map_err(|error| {
+            tracing::error!(%error, "schedule opened start insert failed");
+            unexpected()
+        })?;
+    }
     tx.commit().await.map_err(|_| unexpected())?;
     read_slots(state, &staff, &date, &date).await
 }
@@ -202,6 +226,10 @@ pub struct TeamOfficer {
     overdue_leads: i64,
     converted_leads: i64,
     clients: i64,
+    /// Lead engagements recorded on leads assigned to the officer.
+    engagements: i64,
+    /// Follow-up calendar blocks of the officer's leads that are still open.
+    follow_ups: i64,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -242,6 +270,10 @@ pub struct TeamSlotsBody {
     overdue: Vec<TeamOverdueLead>,
     unassigned_leads: i64,
     pending_approvals: i64,
+    /// Lead engagements on leads in the manager's branches.
+    engagements: i64,
+    /// Follow-ups on leads still open in the manager's branches.
+    follow_ups: i64,
     today: String,
     daily_target: u32,
     preferred_before_lunch: u32,
@@ -249,7 +281,7 @@ pub struct TeamSlotsBody {
     all_branches: bool,
 }
 
-/// Admin and sales manager only. Returns (staff id, sees every branch).
+/// Admin, sales manager, and marketing manager. Returns (staff id, sees every branch).
 pub async fn schedule_manager(
     state: &ApiState,
     headers: &HeaderMap,
@@ -268,13 +300,15 @@ pub async fn schedule_manager(
         unexpected()
     })?;
     let admin = identity.audience == "admin" || roles.iter().any(|role| role == "admin");
-    let manager = roles.iter().any(|role| role == "sales_manager");
+    let manager = roles
+        .iter()
+        .any(|role| role == "sales_manager" || role == "marketing_manager");
     if !admin && !manager {
         return Err(Failure::new(
             403,
             ErrorBody {
                 error: "forbidden".into(),
-                message: "Only a sales manager can see every case officer schedule.".into(),
+                message: "Only a sales or marketing manager can see every case officer schedule.".into(),
             },
         ));
     }
@@ -349,6 +383,18 @@ pub async fn team_slots(
         unexpected()
     })?;
 
+    let engagements: i64 = crate::infrastructure::calendar_queries::team_engagements(&state.db, &branches).await
+    .map_err(|error| {
+        tracing::error!(%error, "team schedule engagements count failed");
+        unexpected()
+    })?;
+
+    let follow_ups: i64 = crate::infrastructure::calendar_queries::team_follow_ups(&state.db, &branches).await
+    .map_err(|error| {
+        tracing::error!(%error, "team schedule follow-ups count failed");
+        unexpected()
+    })?;
+
     Ok(TeamSlotsBody {
         choices: slot_choices(),
         officers,
@@ -357,6 +403,8 @@ pub async fn team_slots(
         overdue,
         unassigned_leads,
         pending_approvals,
+        engagements,
+        follow_ups,
         today,
         daily_target: 10,
         preferred_before_lunch: 5,

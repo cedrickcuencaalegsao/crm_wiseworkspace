@@ -1886,6 +1886,20 @@ pub async fn insert_lead(
             tracing::error!(%error, "lead number lock failed");
             WriteError::Http(unexpected())
         })?;
+    // Same full name and same birthday means the lead already exists, even when
+    // the email and phone are new. Skipped when no birthday was given.
+    if let Some(birthday) = draft.date_of_birth.as_deref() {
+        let name = full_lead_name(&draft.first_name, draft.middle_name.as_deref(), &draft.last_name);
+        let exists = crate::infrastructure::leads_queries::leads_67(&mut *tx, &name, birthday)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead name and birthday lookup failed");
+                WriteError::Http(unexpected())
+            })?;
+        if exists {
+            return Err(WriteError::Http(lead_already_exists()));
+        }
+    }
     let id: String = crate::infrastructure::leads_queries::leads_14(&mut *tx, &caller.branch_id, &draft.first_name, &draft.last_name, &draft.email, &draft.phone, &draft.source_id, &draft.interest, draft.is_fsw, &assignee, &caller.staff_id, &draft.partner_institution_id, &draft.middle_name, &draft.home_address, draft.home_pin.map(|pin| pin.0), draft.home_pin.map(|pin| pin.1), &draft.inquiry_type, &draft.inquiry_other, &draft.destination_country_id, &draft.date_of_birth, &draft.social_media).await
     .map_err(|error| {
         if let Some(conflict) = unique_conflict(&error) {
@@ -3465,4 +3479,25 @@ pub mod distribution_tests {
         assert!(!deadline_flagged(true, "converted"));
         assert!(!deadline_flagged(true, "lost"));
     }
+}
+
+/// Full name used for the duplicate name + birthday check: first, middle and
+/// last name, trimmed, joined with single spaces.
+pub fn full_lead_name(first: &str, middle: Option<&str>, last: &str) -> String {
+    [Some(first), middle, Some(last)]
+        .into_iter()
+        .flatten()
+        .flat_map(|part| part.split_whitespace())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn lead_already_exists() -> Failure {
+    Failure::new(
+        409,
+        ErrorBody {
+            error: "lead_already_exists".into(),
+            message: "Lead already exists.".into(),
+        },
+    )
 }

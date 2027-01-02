@@ -15,6 +15,7 @@ reference = { path = "../reference" }
 audit = { path = "../audit" }
 admin = { path = "../admin" }
 clients = { path = "../clients" }
+messaging = { path = "../messaging" }
 argon2 = "0.5"
 auth = { path = "../auth" }
 async-graphql = "7"

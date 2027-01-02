@@ -395,7 +395,7 @@ pub fn DepartmentPortal(work: DepartmentWork) -> Element {
         ("Notifications".to_owned(), Route::Notifications {}),
         ("Tasks".to_owned(), Route::Tasks {}),
         ("Calendar".to_owned(), Route::Calendar {}),
-        ("Chats".to_owned(), Route::Chats {}),
+        ("Chats".to_owned(), Route::Chats { conversation: None }),
         ("Security".to_owned(), Route::Security {}),
     ];
 

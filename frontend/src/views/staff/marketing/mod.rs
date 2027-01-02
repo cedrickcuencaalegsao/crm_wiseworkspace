@@ -28,6 +28,7 @@ pub fn MarketingLeads() -> Element {
     let mut open = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut source = use_signal(|| "Website".to_owned());
@@ -198,6 +199,12 @@ pub fn MarketingLeads() -> Element {
                                 on_input: move |v| last.set(v),
                             }
                             TextField {
+                                label: "Birthday".to_owned(),
+                                value: birthday(),
+                                input_type: "date".to_owned(),
+                                on_input: move |v| birthday.set(v),
+                            }
+                            TextField {
                                 label: "Email".to_owned(),
                                 value: email(),
                                 input_type: "email".to_owned(),
@@ -297,7 +304,7 @@ pub fn MarketingLeads() -> Element {
                                     };
                                     let body = with_partner(
                                         serde_json::json!(
-                                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                                            { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                                             email().trim(), "phone" : phone().trim(), "source" : source(), "interest"
                                             : interest(), "is_fsw" : fsw(), "schedule_on" : schedule_on(),
                                             "starts_at" : starts_at(), "confirm_duplicate" : force(), }
@@ -321,6 +328,7 @@ pub fn MarketingLeads() -> Element {
                                                     );
                                                 first.set(String::new());
                                                 last.set(String::new());
+                                                birthday.set(String::new());
                                                 email.set(String::new());
                                                 phone.set(String::new());
                                                 source.set("Website".to_owned());
@@ -991,6 +999,7 @@ pub fn MarketingEvent(id: String) -> Element {
     let mut saving = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut interest = use_signal(String::new);
@@ -1120,6 +1129,12 @@ pub fn MarketingEvent(id: String) -> Element {
                     on_input: move |v| last.set(v),
                 }
                 TextField {
+                    label: "Birthday".to_owned(),
+                    value: birthday(),
+                    input_type: "date".to_owned(),
+                    on_input: move |v| birthday.set(v),
+                }
+                TextField {
                     label: "Email".to_owned(),
                     value: email(),
                     on_input: move |v| {
@@ -1192,7 +1207,7 @@ pub fn MarketingEvent(id: String) -> Element {
                     let event_id = route_id.clone();
                     let body = with_partner(
                         serde_json::json!(
-                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                            { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                             email().trim(), "phone" : phone().trim(), "interest" : interest().trim(),
                             "confirm_duplicate" : force(), }
                         ),
@@ -1213,6 +1228,7 @@ pub fn MarketingEvent(id: String) -> Element {
                                     );
                                 first.set(String::new());
                                 last.set(String::new());
+                                birthday.set(String::new());
                                 email.set(String::new());
                                 phone.set(String::new());
                                 force.set(false);
@@ -2915,6 +2931,7 @@ fn WalkInRegister(
     let mut saving = use_signal(|| false);
     let mut first = use_signal(String::new);
     let mut last = use_signal(String::new);
+    let mut birthday = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut phone = use_signal(String::new);
     let mut interest = use_signal(|| "Student Visa".to_owned());
@@ -2938,6 +2955,12 @@ fn WalkInRegister(
                     label: "Last name".to_owned(),
                     value: last(),
                     on_input: move |v: String| last.set(v),
+                }
+                TextField {
+                    label: "Birthday".to_owned(),
+                    value: birthday(),
+                    input_type: "date".to_owned(),
+                    on_input: move |v: String| birthday.set(v),
                 }
                 TextField {
                     label: "Email".to_owned(),
@@ -3012,7 +3035,7 @@ fn WalkInRegister(
                     };
                     let body = with_partner(
                         serde_json::json!(
-                            { "first_name" : first().trim(), "last_name" : last().trim(), "email" :
+                            { "first_name" : first().trim(), "last_name" : last().trim(), "date_of_birth" : birthday().trim(), "email" :
                             email().trim(), "phone" : phone().trim(), "source" : "Walk-in",
                             "interest" : interest().trim(), "confirm_duplicate" : force(), }
                         ),
@@ -3033,6 +3056,7 @@ fn WalkInRegister(
                                     );
                                 first.set(String::new());
                                 last.set(String::new());
+                                birthday.set(String::new());
                                 email.set(String::new());
                                 phone.set(String::new());
                                 force.set(false);

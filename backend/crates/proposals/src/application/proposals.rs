@@ -156,7 +156,7 @@ pub async fn list(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(like_pattern);
-    let heads = load_heads(&state.db, &caller.branch_id, None, search.as_deref()).await?;
+    let heads = load_heads_for(&state.db, &caller, None, search.as_deref()).await?;
     assemble(&state.db, heads).await
 }
 
@@ -169,7 +169,7 @@ pub async fn one(
     let Some(id) = uuid_id(&id) else {
         return Err(not_found());
     };
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
+    let heads = load_heads_for(&state.db, &caller, Some(&id), None).await?;
     assemble(&state.db, heads)
         .await?
         .into_iter()
@@ -226,7 +226,7 @@ pub async fn create(
     let Some(id) = created else {
         return Err(unexpected());
     };
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
+    let heads = load_heads_for(&state.db, &caller, Some(&id), None).await?;
     let body = assemble(&state.db, heads)
         .await?
         .into_iter()
@@ -255,18 +255,20 @@ pub async fn update(
         tracing::error!(%error, "proposal update transaction failed");
         unexpected()
     })?;
-    let Some(mut stored) = lock_proposal(&mut tx, &id, &caller.branch_id).await? else {
+    let scope_branch = proposal_scope_branch(&mut tx, &caller, &id).await?;
+    let Some(mut stored) = lock_proposal(&mut tx, &id, &scope_branch).await? else {
         return Err(not_found());
     };
     stored = apply_fields(&mut tx, &id, &stored, &body).await?;
     let mut approval_email_status = None;
+    let mut notices: Vec<String> = Vec::new();
     if let Some(status) = body.status.as_deref() {
-        approval_email_status = apply_status(&mut tx, &caller, &id, &mut stored, status).await?;
+        approval_email_status = apply_status(&mut tx, &caller, &id, &mut stored, status, &mut notices).await?;
     }
     let mut approval_email_status_decision = None;
     if let Some(decision) = body.decision.as_deref() {
         approval_email_status_decision =
-            apply_decision(&mut tx, &caller, &id, &mut stored, decision).await?;
+            apply_decision(&mut tx, &caller, &id, &mut stored, decision, &mut notices).await?;
     }
     if approval_email_status_decision.is_some() {
         approval_email_status = approval_email_status_decision;
@@ -275,7 +277,8 @@ pub async fn update(
         tracing::error!(%error, "proposal update commit failed");
         unexpected()
     })?;
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
+    platform::live::publish_stored_notifications(&state.db, &state.redis, &notices).await;
+    let heads = load_heads_for(&state.db, &caller, Some(&id), None).await?;
     let mut proposal = assemble(&state.db, heads)
         .await?
         .into_iter()
@@ -513,6 +516,7 @@ pub async fn apply_status(
     proposal_id: &str,
     stored: &mut Stored,
     status: &str,
+    notices: &mut Vec<String>,
 ) -> Result<Option<String>, Failure> {
     let mut sent_email_status = None;
     let db_status = db_status(status)?;
@@ -530,6 +534,7 @@ pub async fn apply_status(
                 proposal_id,
                 &stored.version_id,
                 stored,
+                notices,
             )
             .await?;
             set_status(tx, proposal_id, "pending_approval").await?;
@@ -576,6 +581,7 @@ pub async fn apply_decision(
     proposal_id: &str,
     stored: &mut Stored,
     decision: &str,
+    notices: &mut Vec<String>,
 ) -> Result<Option<String>, Failure> {
     let prev_status = stored.status.clone();
     let mut approval_email_status = None;
@@ -592,6 +598,7 @@ pub async fn apply_decision(
                 proposal_id,
                 &stored.version_id,
                 stored,
+                notices,
             )
             .await?;
             crate::infrastructure::proposals_queries::proposals_24(&mut **tx, proposal_id, &caller.staff_id).await
@@ -725,38 +732,117 @@ pub async fn ensure_approvals(
     proposal_id: &str,
     version_id: &str,
     stored: &Stored,
+    notices: &mut Vec<String>,
 ) -> Result<(), Failure> {
     let needed = approvals_needed(stored.discount_pct, stored.price);
-    let existing: i64 =
-        crate::infrastructure::proposals_queries::proposals_32(&mut **tx, version_id).await
-            .map_err(|error| {
-                tracing::error!(%error, "proposal approval count failed");
-                unexpected()
-            })?;
-    if existing >= i64::from(needed) {
-        return Ok(());
-    }
-    let approver = sales_manager_id(tx, branch_id).await?;
-    for level in 1..=needed {
-        crate::infrastructure::proposals_queries::proposals_33(&mut **tx, proposal_id, version_id, i32::from(level), &approver).await
+    let proposal_branch: Option<String> = crate::infrastructure::proposals_queries::proposal_review_scope(&mut **tx, proposal_id, branch_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "proposal branch lookup failed");
+            unexpected()
+        })?
+        .map(|(branch, _)| branch);
+    let lookup_branch = proposal_branch.as_deref().unwrap_or(branch_id);
+    let approvers = internal_approvers(tx, lookup_branch).await?;
+    // One row per approval level, and at least one row per assigned manager so
+    // both the sales manager and the marketing manager are recorded as reviewers.
+    let levels = needed.max(approvers.len() as u8);
+    for level in 1..=levels {
+        let approver = &approvers[(usize::from(level) - 1) % approvers.len()];
+        crate::infrastructure::proposals_queries::proposals_33(&mut **tx, proposal_id, version_id, i32::from(level), approver).await
         .map_err(|error| {
             tracing::error!(%error, "proposal approval insert failed");
             unexpected()
         })?;
     }
+    let link = format!("/sales/proposals/{proposal_id}");
+    for approver in &approvers {
+        let inserted: Option<String> =
+            crate::infrastructure::proposals_queries::notify_proposal_reviewer(&mut **tx, approver, &link).await
+        .map_err(|error| {
+            tracing::error!(%error, "proposal reviewer notification failed");
+            unexpected()
+        })?;
+        // Only newly stored rows are pushed, after the transaction commits.
+        if let Some(id) = inserted {
+            notices.push(id);
+        }
+    }
     Ok(())
 }
 
-pub async fn sales_manager_id(
+/// Sales manager and marketing manager who should review this branch's proposal.
+/// Each role prefers an active manager assigned to the branch, then any other
+/// active manager with that role. At least one of the two must exist.
+async fn internal_approvers(
     tx: &mut Transaction<'_, Postgres>,
     branch_id: &str,
+) -> Result<Vec<String>, Failure> {
+    let mut approvers = Vec::new();
+    for role in ["sales_manager", "marketing_manager"] {
+        let id: Option<String> =
+            crate::infrastructure::proposals_queries::manager_for_role(&mut **tx, branch_id, role)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "proposal approver lookup failed");
+                    unexpected()
+                })?;
+        if let Some(id) = id {
+            if !approvers.contains(&id) {
+                approvers.push(id);
+            }
+        }
+    }
+    if approvers.is_empty() {
+        return Err(invalid(
+            "No sales manager or marketing manager is available to review this proposal.".into(),
+        ));
+    }
+    Ok(approvers)
+}
+
+/// Branch used to load or change one proposal. Sales and marketing managers can
+/// open a proposal assigned to them even when it belongs to another branch.
+async fn proposal_scope_branch(
+    tx: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    proposal_id: &str,
 ) -> Result<String, Failure> {
-    let id: Option<String> = crate::infrastructure::proposals_queries::proposals_34(&mut **tx, branch_id).await
-    .map_err(|error| {
-        tracing::error!(%error, "proposal approver lookup failed");
-        unexpected()
-    })?;
-    id.ok_or_else(|| invalid("No sales manager is assigned to this branch.".into()))
+    if !reviews_proposals(&caller.role) {
+        return Ok(caller.branch_id.clone());
+    }
+    let row: Option<(String, bool)> =
+        crate::infrastructure::proposals_queries::proposal_review_scope(&mut **tx, proposal_id, &caller.staff_id)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "proposal reviewer scope failed");
+                unexpected()
+            })?;
+    Ok(match row {
+        Some((branch, assigned)) if assigned || branch == caller.branch_id => branch,
+        _ => caller.branch_id.clone(),
+    })
+}
+
+async fn lead_scope_branch(
+    db: &PgPool,
+    caller: &Caller,
+    lead_id: &str,
+) -> Result<String, Failure> {
+    if !reviews_proposals(&caller.role) {
+        return Ok(caller.branch_id.clone());
+    }
+    let row: Option<(String, bool)> =
+        crate::infrastructure::proposals_queries::lead_review_scope(db, lead_id, &caller.staff_id)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "lead proposal reviewer scope failed");
+                unexpected()
+            })?;
+    Ok(match row {
+        Some((branch, assigned)) if assigned || branch == caller.branch_id => branch,
+        _ => caller.branch_id.clone(),
+    })
 }
 
 pub async fn approved_count(
@@ -885,6 +971,29 @@ pub async fn lock_proposal(
         version_id,
         is_locked,
     }))
+}
+
+async fn load_heads_for(
+    db: &PgPool,
+    caller: &Caller,
+    id: Option<&str>,
+    search: Option<&str>,
+) -> Result<Vec<Head>, Failure> {
+    if reviews_proposals(&caller.role) {
+        return crate::infrastructure::proposals_queries::proposals_for_reviewer(
+            db,
+            &caller.branch_id,
+            id,
+            search,
+            &caller.staff_id,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "proposal list failed");
+            unexpected()
+        });
+    }
+    load_heads(db, &caller.branch_id, id, search).await
 }
 
 pub async fn load_heads(
@@ -1232,10 +1341,11 @@ pub async fn lead_proposal(
     let Some(id) = uuid_id(&id) else {
         return Err(lead_not_found());
     };
-    if !lead_branch(&state.db, &id, &caller.branch_id).await? {
+    let scope_branch = lead_scope_branch(&state.db, &caller, &id).await?;
+    if !lead_branch(&state.db, &id, &scope_branch).await? {
         return Err(lead_not_found());
     }
-    load_lead_proposal(&state.db, &caller.branch_id, &id).await
+    load_lead_proposal(&state.db, &scope_branch, &id).await
 }
 
 /// Creates or updates the lead's proposal. With submit, moves it to pending approval.
@@ -1252,7 +1362,8 @@ pub async fn save_lead_proposal(
     let Some(id) = uuid_id(&id) else {
         return Err(lead_not_found());
     };
-    if !lead_branch(&state.db, &id, &caller.branch_id).await? {
+    let scope_branch = lead_scope_branch(&state.db, &caller, &id).await?;
+    if !lead_branch(&state.db, &id, &scope_branch).await? {
         return Err(lead_not_found());
     }
     if body.notes_only {
@@ -1262,11 +1373,11 @@ pub async fn save_lead_proposal(
             ));
         }
         let summary = summary_text(&body.summary)?;
-        let Some(current) = load_lead_proposal(&state.db, &caller.branch_id, &id).await? else {
+        let Some(current) = load_lead_proposal(&state.db, &scope_branch, &id).await? else {
             return Err(not_found());
         };
         save_lead_proposal_notes(&state.db, &caller, &current.id, &summary).await?;
-        return load_lead_proposal(&state.db, &caller.branch_id, &id)
+        return load_lead_proposal(&state.db, &scope_branch, &id)
             .await?
             .ok_or_else(unexpected);
     }
@@ -1289,7 +1400,7 @@ pub async fn save_lead_proposal(
         ));
     }
 
-    let existing = load_lead_proposal(&state.db, &caller.branch_id, &id).await?;
+    let existing = load_lead_proposal(&state.db, &scope_branch, &id).await?;
     let proposal_id = match existing {
         Some(current) => {
             if matches!(
@@ -1339,21 +1450,22 @@ pub async fn save_lead_proposal(
             tracing::error!(%error, "lead proposal submit transaction failed");
             unexpected()
         })?;
-        let Some(mut stored) = lock_proposal(&mut tx, &proposal_id, &caller.branch_id).await?
+        let Some(mut stored) = lock_proposal(&mut tx, &proposal_id, &scope_branch).await?
         else {
             return Err(not_found());
         };
-        apply_status(&mut tx, &caller, &proposal_id, &mut stored, "pending").await?;
+        let mut notices: Vec<String> = Vec::new();
+        apply_status(&mut tx, &caller, &proposal_id, &mut stored, "pending", &mut notices).await?;
         // Submitting the proposal for internal approval moves a New or Contacted
         // lead to "Under Internal Review" (stage code stays 'qualified') and logs
         // the stage change to audit_logs so it appears in the lead Activity timeline.
-        let prev_stage: Option<String> = crate::infrastructure::proposals_queries::proposals_54(&mut *tx, &id, &caller.branch_id).await
+        let prev_stage: Option<String> = crate::infrastructure::proposals_queries::proposals_54(&mut *tx, &id, &scope_branch).await
         .map_err(|error| {
             tracing::error!(%error, "lead stage read before proposal submit failed");
             unexpected()
         })?;
         if let Some(from_stage) = prev_stage {
-            crate::infrastructure::proposals_queries::proposals_55(&mut *tx, &id, &caller.branch_id).await
+            crate::infrastructure::proposals_queries::proposals_55(&mut *tx, &id, &scope_branch).await
             .map_err(|error| {
                 tracing::error!(%error, "lead stage update after proposal submit failed");
                 unexpected()
@@ -1363,7 +1475,7 @@ pub async fn save_lead_proposal(
                 "changes": { "stage": { "from": from_stage, "to": "Under Internal Review" } },
             }))
             .unwrap_or_else(|_| "{}".to_owned());
-            crate::infrastructure::proposals_queries::proposals_56(&mut *tx, &caller.staff_id, &id, &caller.branch_id, meta).await
+            crate::infrastructure::proposals_queries::proposals_56(&mut *tx, &caller.staff_id, &id, &scope_branch, meta).await
             .map_err(|error| {
                 tracing::error!(%error, "lead stage audit after proposal submit failed");
                 unexpected()
@@ -1373,9 +1485,10 @@ pub async fn save_lead_proposal(
             tracing::error!(%error, "lead proposal submit commit failed");
             unexpected()
         })?;
+        platform::live::publish_stored_notifications(&state.db, &state.redis, &notices).await;
     }
 
-    load_lead_proposal(&state.db, &caller.branch_id, &id)
+    load_lead_proposal(&state.db, &scope_branch, &id)
         .await?
         .ok_or_else(unexpected)
 }
@@ -1447,7 +1560,8 @@ pub async fn save_lead_proposal_notes(
         .begin()
         .await
         .map_err(|error: sqlx::Error| failed(error, "transaction"))?;
-    let Some(stored) = lock_proposal(&mut tx, proposal_id, &caller.branch_id).await? else {
+    let scope_branch = proposal_scope_branch(&mut tx, caller, proposal_id).await?;
+    let Some(stored) = lock_proposal(&mut tx, proposal_id, &scope_branch).await? else {
         return Err(not_found());
     };
     if matches!(
@@ -1511,7 +1625,8 @@ pub async fn update_lead_proposal(
         .begin()
         .await
         .map_err(|error| failed(error, "transaction"))?;
-    let Some(stored) = lock_proposal(&mut tx, proposal_id, &caller.branch_id).await? else {
+    let scope_branch = proposal_scope_branch(&mut tx, caller, proposal_id).await?;
+    let Some(stored) = lock_proposal(&mut tx, proposal_id, &scope_branch).await? else {
         return Err(not_found());
     };
     // Another user may have approved or sent it since it was read.
@@ -1677,7 +1792,7 @@ pub async fn admin_sign(
 
     let _ = crate::infrastructure::proposals_queries::proposals_77(&state.db, &id, &caller.staff_id, &signer_name).await;
 
-    let heads = load_heads(&state.db, &caller.branch_id, Some(&id), None).await?;
+    let heads = load_heads_for(&state.db, &caller, Some(&id), None).await?;
     assemble(&state.db, heads)
         .await?
         .into_iter()

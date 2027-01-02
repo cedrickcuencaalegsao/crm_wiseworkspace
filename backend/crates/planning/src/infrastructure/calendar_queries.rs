@@ -47,9 +47,8 @@ where
                    AND (e.starts_at AT TIME ZONE 'Asia/Manila')::time < s.starts_at + INTERVAL '1 hour'
                    AND s.starts_at < (COALESCE(e.ends_at, e.starts_at + INTERVAL '1 hour') AT TIME ZONE 'Asia/Manila')::time
                ) AS booked
-        FROM case_officer_schedule_slots s
+        FROM case_officer_effective_slots($2::date, $3::date) s
         WHERE s.staff_id = $1::uuid
-          AND s.slot_on BETWEEN $2::date AND $3::date
         ORDER BY s.slot_on, s.starts_at
         "#,
     )
@@ -118,9 +117,8 @@ where
     sqlx::query_scalar(
         r#"
         SELECT to_char(s.starts_at, 'HH24:MI')
-        FROM case_officer_schedule_slots s
+        FROM case_officer_effective_slots($2::date, $2::date) s
         WHERE s.staff_id = $1::uuid
-          AND s.slot_on = $2::date
           AND EXISTS (
             SELECT 1
             FROM calendar_events e
@@ -147,7 +145,7 @@ where
     P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
 {
     sqlx::query(
-        "DELETE FROM case_officer_schedule_slots WHERE staff_id = $1::uuid AND slot_on = $2::date",
+        "DELETE FROM case_officer_schedule_slots WHERE staff_id = $1::uuid AND slot_on >= $2::date",
     )
     .bind(p0)
     .bind(p1)
@@ -261,7 +259,14 @@ where
                    AND l.deadline_at IS NOT NULL AND now() > l.deadline_at) AS overdue_leads,
                (SELECT count(*) FROM leads l
                  WHERE l.assigned_to = u.id AND l.status = 'converted') AS converted_leads,
-               (SELECT count(*) FROM clients c WHERE c.case_officer_id = u.id) AS clients
+               (SELECT count(*) FROM clients c WHERE c.case_officer_id = u.id) AS clients,
+               (SELECT count(*) FROM lead_engagements e
+                  JOIN leads l ON l.id = e.lead_id
+                 WHERE l.assigned_to = u.id) AS engagements,
+               (SELECT count(*) FROM calendar_events ce
+                  JOIN leads l ON l.id = ce.related_id AND ce.related_type = 'lead'
+                 WHERE ce.owner_id = u.id AND ce.kind = 'follow_up'
+                   AND l.status NOT IN ('converted', 'lost')) AS follow_ups
         FROM staff_users u
         JOIN staff_assignments a ON a.staff_id = u.id
         JOIN roles r ON r.id = a.role_id AND r.code = 'case_officer'
@@ -297,7 +302,7 @@ where
                COALESCE(placed.name, '') AS lead_name,
                COALESCE(placed.status, '') AS lead_status,
                COALESCE(placed.flagged, FALSE) AS deadline_flagged
-        FROM case_officer_schedule_slots s
+        FROM case_officer_effective_slots($2::date, $3::date) s
         LEFT JOIN LATERAL (
           SELECT l.id,
                  trim(concat_ws(' ', l.first_name, l.last_name)) AS name,
@@ -315,7 +320,6 @@ where
           LIMIT 1
         ) placed ON TRUE
         WHERE s.staff_id::text = ANY($1)
-          AND s.slot_on BETWEEN $2::date AND $3::date
         ORDER BY s.slot_on, s.starts_at
         "#,
     )
@@ -615,5 +619,117 @@ where
     )
     .bind(p0)
     .fetch_optional(__exec)
+    .await
+}
+
+/// Replace this officer's repeating schedule from `date` forward.
+/// Later versions of the same officer are removed so the new schedule
+/// continues every day with no end date. Other officers are not touched.
+pub async fn replace_schedule_version<'e, E>(
+    __exec: E,
+    staff: &str,
+    date: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        "DELETE FROM case_officer_schedule_versions WHERE staff_id = $1::uuid AND effective_from >= $2::date",
+    )
+    .bind(staff)
+    .bind(date)
+    .execute(__exec)
+    .await
+}
+
+pub async fn insert_schedule_version<'e, E>(
+    __exec: E,
+    staff: &str,
+    date: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        "INSERT INTO case_officer_schedule_versions (staff_id, effective_from) VALUES ($1::uuid, $2::date)",
+    )
+    .bind(staff)
+    .bind(date)
+    .execute(__exec)
+    .await
+}
+
+pub async fn insert_template_slot<'e, E>(
+    __exec: E,
+    staff: &str,
+    date: &str,
+    start: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        "INSERT INTO case_officer_schedule_template_slots (staff_id, effective_from, starts_at) VALUES ($1::uuid, $2::date, $3::time)",
+    )
+    .bind(staff)
+    .bind(date)
+    .bind(start)
+    .execute(__exec)
+    .await
+}
+
+pub async fn remember_opened_start<'e, E>(
+    __exec: E,
+    staff: &str,
+    start: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        "INSERT INTO case_officer_schedule_opened_starts (staff_id, starts_at) VALUES ($1::uuid, $2::time) ON CONFLICT DO NOTHING",
+    )
+    .bind(staff)
+    .bind(start)
+    .execute(__exec)
+    .await
+}
+
+/// Lead engagements recorded on leads in the manager's branches.
+pub async fn team_engagements<'e, E>(__exec: E, branches: &[String]) -> Result<i64, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar(
+        r#"
+        SELECT count(*)
+        FROM lead_engagements e
+        JOIN leads l ON l.id = e.lead_id
+        WHERE l.branch_id::text = ANY($1)
+        "#,
+    )
+    .bind(branches)
+    .fetch_one(__exec)
+    .await
+}
+
+/// Follow-ups: the follow-up calendar block of each lead still open in the
+/// manager's branches.
+pub async fn team_follow_ups<'e, E>(__exec: E, branches: &[String]) -> Result<i64, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar(
+        r#"
+        SELECT count(*)
+        FROM calendar_events ce
+        JOIN leads l ON l.id = ce.related_id AND ce.related_type = 'lead'
+        WHERE ce.kind = 'follow_up'
+          AND l.status NOT IN ('converted', 'lost')
+          AND l.branch_id::text = ANY($1)
+        "#,
+    )
+    .bind(branches)
+    .fetch_one(__exec)
     .await
 }

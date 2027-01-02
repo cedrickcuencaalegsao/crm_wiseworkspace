@@ -19,7 +19,12 @@ use crate::views::portal::{
 use crate::views::staff::admin::{
     AdminApi, AdminArchive, AdminAudit, AdminBackups, AdminBranches, AdminClients, AdminErrors,
     AdminHome, AdminInstitutions, AdminMasterlists, AdminPackages, AdminRecords, AdminReports,
-    AdminAccessRequests, AdminRole, AdminSettings, AdminUsers, AdminWorkflows,
+    AdminAccessRequests, AdminRole, AdminSettings, AdminUser, AdminUsers, AdminWorkflows,
+};
+use crate::views::staff::client_management::{
+    ClientManagement, ClientManagementAllClients, ClientManagementAoClients,
+    ClientManagementAssignDocuOfficer, ClientManagementAssignments,
+    ClientManagementConfirmedClients, ClientManagementPoClients, ClientManagementReassignment,
 };
 use crate::views::staff::dashboard::Dashboard;
 use crate::views::staff::dashboards::documentation::DocumentationDashboard;
@@ -158,8 +163,8 @@ pub enum Route {
         #[route("/calendar")]
         Calendar {},
 
-        #[route("/chats")]
-        Chats {},
+        #[route("/chats?:conversation")]
+        Chats { conversation: Option<String> },
 
         #[route("/settings/security")]
         Security {},
@@ -199,6 +204,30 @@ pub enum Route {
 
         #[route("/lead-management/reassignment")]
         LeadManagementReassignment {},
+
+        #[route("/client-management")]
+        ClientManagement {},
+
+        #[route("/client-management/all")]
+        ClientManagementAllClients {},
+
+        #[route("/client-management/confirmed")]
+        ClientManagementConfirmedClients {},
+
+        #[route("/client-management/assign-docu-officer")]
+        ClientManagementAssignDocuOfficer {},
+
+        #[route("/client-management/assignments")]
+        ClientManagementAssignments {},
+
+        #[route("/client-management/po-clients")]
+        ClientManagementPoClients {},
+
+        #[route("/client-management/ao-clients")]
+        ClientManagementAoClients {},
+
+        #[route("/client-management/reassignment")]
+        ClientManagementReassignment {},
 
         #[route("/marketing/leads")]
         MarketingLeads {},
@@ -299,6 +328,9 @@ pub enum Route {
         #[route("/admin/users?:tab")]
         AdminUsers { tab: Option<String> },
 
+        #[route("/admin/users/:id")]
+        AdminUser { id: String },
+
         #[route("/admin/roles/:id")]
         AdminRole { id: String },
 
@@ -388,6 +420,7 @@ impl Route {
             "documentation" => "Documentation",
             "admin" => "Admin",
             "lead-management" => "Marketing",
+            "client-management" => "Client management",
             "auth" => match second {
                 "client" => "Client",
                 "admin" => "Admin",

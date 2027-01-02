@@ -981,6 +981,10 @@ pub struct TeamOfficer {
     pub converted_leads: i64,
     #[serde(default)]
     pub clients: i64,
+    #[serde(default)]
+    pub engagements: i64,
+    #[serde(default)]
+    pub follow_ups: i64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -1039,6 +1043,10 @@ pub struct TeamSchedule {
     pub unassigned_leads: i64,
     #[serde(default)]
     pub pending_approvals: i64,
+    #[serde(default)]
+    pub engagements: i64,
+    #[serde(default)]
+    pub follow_ups: i64,
     #[serde(default)]
     pub today: String,
     #[serde(default)]

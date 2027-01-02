@@ -688,10 +688,10 @@ pub fn SalesDashboard() -> Element {
         write_stored(ACTIVE_KEY, id);
     });
 
-    // Sales managers (and admins) get the manager layout with every case
-    // officer's schedules. Case officers keep their own dashboard.
+    // Sales managers get the manager layout with every case officer's
+    // schedules. Admin keeps the sales dashboard. Case officers keep their own.
     let access = use_access();
-    if access.sales_manager {
+    if access.sales_manager && !access.admin {
         return rsx! {
             crate::views::staff::dashboards::sales::manager_dashboard::ManagerDashboard {}
         };

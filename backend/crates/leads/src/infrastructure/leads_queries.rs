@@ -1352,9 +1352,8 @@ where
     sqlx::query_as(
             r#"
             SELECT s.staff_id::text, to_char(s.starts_at, 'HH24:MI')
-            FROM case_officer_schedule_slots s
-            WHERE s.slot_on = $2::date
-              AND s.staff_id::text = ANY($1::text[])
+            FROM case_officer_effective_slots($2::date, $2::date) s
+            WHERE s.staff_id::text = ANY($1::text[])
             ORDER BY s.starts_at
             "#,
         )
@@ -1846,3 +1845,34 @@ LEFT JOIN countries res ON res.id = l.residence_country_id
 LEFT JOIN clients c ON c.id = l.converted_client_id
 WHERE l.id = $1::uuid AND l.branch_id = $2::uuid
 "#;
+
+/// True when a lead already has the same full name (first, middle, last;
+/// trimmed, inner spaces collapsed, case-insensitive) and the same birthday.
+pub async fn leads_67<'e, 'q, E, P0, P1>(
+    __exec: E, p0: P0, p1: P1,
+) -> Result<bool, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+          SELECT 1
+          FROM leads
+          WHERE date_of_birth = $2::date
+            AND lower(regexp_replace(btrim(concat_ws(' ',
+                  nullif(btrim(first_name), ''),
+                  nullif(btrim(coalesce(middle_name, '')), ''),
+                  nullif(btrim(last_name), '')
+                )), '\s+', ' ', 'g'))
+              = lower(regexp_replace(btrim($1), '\s+', ' ', 'g'))
+        )
+        "#,
+    )
+    .bind(p0)
+    .bind(p1)
+    .fetch_one(__exec)
+    .await
+}

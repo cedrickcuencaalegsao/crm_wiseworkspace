@@ -48,6 +48,35 @@ pub struct LiveToast {
     pub link: String,
 }
 
+/// Live chat state shared by the staff shell: tick grows whenever the
+/// notification WebSocket reports a portal chat change, and unread is the
+/// number of unread client messages for the signed-in staff member.
+#[derive(Clone, Copy)]
+pub struct ChatLive {
+    pub tick: Signal<u32>,
+    pub unread: Signal<i64>,
+    /// Grows whenever the WebSocket reports a client going online or offline.
+    pub presence: Signal<u32>,
+}
+
+pub fn provide_chat_live() -> ChatLive {
+    let live = ChatLive {
+        tick: Signal::new(0),
+        unread: Signal::new(0),
+        presence: Signal::new(0),
+    };
+    use_context_provider(|| live);
+    live
+}
+
+pub fn use_chat_live() -> ChatLive {
+    use_context::<ChatLive>()
+}
+
+fn bump_chat(mut chat: Signal<u32>) {
+    chat.with_mut(|tick| *tick = tick.saturating_add(1));
+}
+
 pub fn provide_toasts(toasts: Signal<Vec<LiveToast>>) {
     use_context_provider(|| toasts);
 }
@@ -69,11 +98,13 @@ pub async fn run(
     refresh: Signal<u32>,
     notes: Signal<Vec<LiveNote>>,
     toasts: Signal<Vec<LiveToast>>,
+    chat: Signal<u32>,
+    presence: Signal<u32>,
 ) {
     let token_for_socket = token.clone();
     let generation_for_socket = generation;
     spawn(async move {
-        socket_loop(token_for_socket, mine, generation_for_socket, notes, toasts).await;
+        socket_loop(token_for_socket, mine, generation_for_socket, notes, toasts, chat, presence).await;
     });
     if ensure_shared() {
         register_signed(token, mine, generation, refresh);
@@ -113,13 +144,15 @@ async fn socket_loop(
     generation: Signal<u64>,
     notes: Signal<Vec<LiveNote>>,
     toasts: Signal<Vec<LiveToast>>,
+    chat: Signal<u32>,
+    presence: Signal<u32>,
 ) {
     let mut delay = 1_000u32;
     loop {
         if *generation.peek() != mine {
             return;
         }
-        let stayed = read_socket(&token, notes, toasts, mine, generation).await;
+        let stayed = read_socket(&token, notes, toasts, chat, presence, mine, generation).await;
         if *generation.peek() != mine {
             return;
         }
@@ -248,6 +281,8 @@ async fn read_socket(
     token: &str,
     notes: Signal<Vec<LiveNote>>,
     toasts: Signal<Vec<LiveToast>>,
+    chat: Signal<u32>,
+    presence: Signal<u32>,
     mine: u64,
     generation: Signal<u64>,
 ) -> bool {
@@ -293,7 +328,7 @@ async fn read_socket(
             Either::Left(_) => break,
             Either::Right((Some(text), pending_close)) => {
                 close = pending_close;
-                apply_message(&text, notes, toasts);
+                apply_message(&text, notes, toasts, chat, presence);
             }
             Either::Right((None, _)) => break,
         }
@@ -304,7 +339,13 @@ async fn read_socket(
     true
 }
 
-fn apply_message(text: &str, mut notes: Signal<Vec<LiveNote>>, mut toasts: Signal<Vec<LiveToast>>) {
+fn apply_message(
+    text: &str,
+    mut notes: Signal<Vec<LiveNote>>,
+    mut toasts: Signal<Vec<LiveToast>>,
+    chat: Signal<u32>,
+    presence: Signal<u32>,
+) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         return;
     };
@@ -312,6 +353,15 @@ fn apply_message(text: &str, mut notes: Signal<Vec<LiveNote>>, mut toasts: Signa
         .get("type")
         .and_then(|item| item.as_str())
         .unwrap_or("");
+    if kind == "chat" {
+        bump_chat(chat);
+        return;
+    }
+    if kind == "presence" {
+        // A client went online or offline. Only the conversation list needs this.
+        bump_chat(presence);
+        return;
+    }
     if kind == "snapshot" {
         let Some(items) = value.get("items").cloned() else {
             return;
@@ -319,19 +369,28 @@ fn apply_message(text: &str, mut notes: Signal<Vec<LiveNote>>, mut toasts: Signa
         if let Ok(rows) = serde_json::from_value::<Vec<LiveNote>>(items) {
             notes.set(rows);
         }
+        // The snapshot is the first frame after the socket opens, also after a
+        // reconnect. Chat changes sent while the socket was down are not
+        // replayed, so reload chats now to catch up.
+        bump_chat(chat);
         return;
     }
     if kind == "notification" {
         let Ok(note) = serde_json::from_value::<LiveNote>(value) else {
             return;
         };
+        let mut is_new = false;
         notes.with_mut(|rows| {
             if let Some(existing) = rows.iter_mut().find(|row| row.id == note.id) {
                 *existing = note.clone();
             } else {
                 rows.insert(0, note.clone());
+                is_new = true;
             }
         });
+        if is_new {
+            play_notification_sound(&note.id);
+        }
         let toast = LiveToast {
             id: note.id.clone(),
             title: note.title.clone(),
@@ -1210,4 +1269,288 @@ pub fn note_has_link(link: &str) -> bool {
         || link == "/marketing/leads"
         || link.starts_with("/sales/leads/")
         || link.starts_with("/marketing/leads/")
+        || link == "/chats"
+        || link.starts_with("/chats?")
+}
+
+/// Portal-wide live listener: plays the notification sound when a staff reply
+/// creates a portal notification, and refreshes the updates list.
+pub async fn watch_portal_notifications(token: String, mut tick: Signal<u32>) {
+    install_sound_unlock();
+    let mut delay = 1_000u32;
+    loop {
+        let stayed = read_portal_stream(&token, Some(&mut tick), true).await;
+        delay = if stayed { 1_000 } else { (delay.saturating_mul(2)).min(15_000) };
+        TimeoutFuture::new(delay).await;
+    }
+}
+
+struct CancelReaderOnDrop(ReadableStreamDefaultReader);
+
+impl Drop for CancelReaderOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.cancel();
+    }
+}
+
+async fn read_portal_stream(
+    token: &str,
+    reload: Option<&mut Signal<u32>>,
+    sound: bool,
+) -> bool {
+    let Ok(headers) = Headers::new() else {
+        return false;
+    };
+    if headers
+        .set("Authorization", &format!("Bearer {token}"))
+        .is_err()
+    {
+        return false;
+    }
+    let _ = headers.set("Accept", "text/event-stream");
+    let opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_headers(headers.as_ref());
+    let Ok(request) =
+        Request::new_with_str_and_init(&crate::api_url("/api/portal/events"), &opts)
+    else {
+        return false;
+    };
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Ok(response) = JsFuture::from(window.fetch_with_request(&request)).await else {
+        return false;
+    };
+    let Ok(response) = response.dyn_into::<Response>() else {
+        return false;
+    };
+    if !response.ok() {
+        return false;
+    }
+    let Some(body) = response.body() else {
+        return false;
+    };
+    let Ok(reader) = ReadableStreamDefaultReader::new(&body) else {
+        return false;
+    };
+    // Close the stream when this task is dropped (logout, leaving the portal,
+    // or the watcher being restarted). Dropping the reader alone leaves the
+    // HTTP request open, and leaked streams use up the browser's 6 HTTP/1.1
+    // connections, so later requests such as sending a message stall.
+    let _close_on_drop = CancelReaderOnDrop(reader.clone());
+    // Catch up on anything missed while disconnected.
+    let mut reload = reload;
+    if let Some(reload) = reload.as_deref_mut() {
+        reload.with_mut(|tick| *tick = tick.saturating_add(1));
+    }
+    let mut buf = String::new();
+    loop {
+        let Ok(chunk) = JsFuture::from(reader.read()).await else {
+            return false;
+        };
+        let done = js_sys::Reflect::get(&chunk, &JsValue::from_str("done"))
+            .ok()
+            .and_then(|value| value.as_bool())
+            .unwrap_or(true);
+        if done {
+            return true;
+        }
+        let Some(value) = js_sys::Reflect::get(&chunk, &JsValue::from_str("value")).ok() else {
+            return false;
+        };
+        let bytes = js_sys::Uint8Array::new(&value);
+        let mut raw = vec![0u8; bytes.length() as usize];
+        bytes.copy_to(&mut raw[..]);
+        buf.push_str(&String::from_utf8_lossy(&raw));
+        for (event, data) in take_events(&mut buf) {
+            if event == "chat" || event == "presence" {
+                if let Some(reload) = reload.as_deref_mut() {
+                    reload.with_mut(|tick| *tick = tick.saturating_add(1));
+                }
+            } else if event == "notification" && sound {
+                let id = serde_json::from_str::<serde_json::Value>(&data)
+                    .ok()
+                    .and_then(|value| value.get("id").and_then(|id| id.as_str()).map(str::to_owned))
+                    .unwrap_or_default();
+                play_notification_sound(&id);
+                if let Some(reload) = reload.as_deref_mut() {
+                    reload.with_mut(|tick| *tick = tick.saturating_add(1));
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Notification sound
+// ---------------------------------------------------------------------------
+// A short two-tone chime generated with the Web Audio API, so no audio file is
+// needed. Browsers only allow audio after the user interacts with the page, so
+// the context is created or resumed on the first click or key press. Sounds
+// requested before that are dropped quietly. Across tabs, each notification id
+// plays once: the first tab to claim it records it in localStorage.
+
+thread_local! {
+    static AUDIO: RefCell<Option<JsValue>> = const { RefCell::new(None) };
+    static AUDIO_READY: RefCell<bool> = const { RefCell::new(false) };
+    static UNLOCK_INSTALLED: RefCell<bool> = const { RefCell::new(false) };
+/// A notification that arrived before the first click or key press.
+static PENDING_SOUND: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn audio_context() -> Option<JsValue> {
+    AUDIO.with(|slot| {
+        if let Some(ctx) = slot.borrow().as_ref() {
+            return Some(ctx.clone());
+        }
+        let window = web_sys::window()?;
+        let ctor = js_sys::Reflect::get(&window, &JsValue::from_str("AudioContext")).ok()?;
+        let ctor: js_sys::Function = ctor.dyn_into().ok()?;
+        let ctx = js_sys::Reflect::construct(&ctor, &js_sys::Array::new()).ok()?;
+        *slot.borrow_mut() = Some(ctx.clone());
+        Some(ctx)
+    })
+}
+
+fn call_method(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
+    let method: js_sys::Function = js_sys::Reflect::get(target, &JsValue::from_str(name))
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    match args {
+        [] => method.call0(target).ok(),
+        [a] => method.call1(target, a).ok(),
+        [a, b] => method.call2(target, a, b).ok(),
+        [a, b, c] => method.call3(target, a, b, c).ok(),
+        _ => None,
+    }
+}
+
+fn context_running(ctx: &JsValue) -> bool {
+    js_sys::Reflect::get(ctx, &JsValue::from_str("state"))
+        .ok()
+        .and_then(|state| state.as_string())
+        .is_some_and(|state| state == "running")
+}
+
+fn play_pending_sound() {
+    let pending = PENDING_SOUND.with(|slot| slot.borrow_mut().take());
+    if let Some(id) = pending {
+        play_notification_sound(&id);
+    }
+}
+
+fn unlock_audio() {
+    let Some(ctx) = audio_context() else {
+        return;
+    };
+    if context_running(&ctx) {
+        AUDIO_READY.with(|ready| *ready.borrow_mut() = true);
+        play_pending_sound();
+        return;
+    }
+    if let Some(promise) = call_method(&ctx, "resume", &[]) {
+        if let Ok(promise) = promise.dyn_into::<js_sys::Promise>() {
+            spawn(async move {
+                if JsFuture::from(promise).await.is_ok() {
+                    AUDIO_READY.with(|ready| *ready.borrow_mut() = true);
+                    play_pending_sound();
+                }
+            });
+        }
+    }
+}
+
+/// Listens for the first user interaction so notification sounds may play.
+pub fn install_sound_unlock() {
+    let installed = UNLOCK_INSTALLED.with(|flag| {
+        let was = *flag.borrow();
+        *flag.borrow_mut() = true;
+        was
+    });
+    if installed {
+        return;
+    }
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    for name in ["pointerdown", "keydown", "touchstart"] {
+        let handler = Closure::wrap(Box::new(move || unlock_audio()) as Box<dyn FnMut()>);
+        let _ = window.add_event_listener_with_callback(name, handler.as_ref().unchecked_ref());
+        handler.forget();
+    }
+}
+
+/// True when this tab is the first to play this notification.
+fn claim_sound(id: &str) -> bool {
+    if id.is_empty() {
+        return true;
+    }
+    let Some(store) = local_store() else {
+        return true;
+    };
+    let key = format!("wise.notification.sound.{id}");
+    if store.get_item(&key).ok().flatten().is_some() {
+        return false;
+    }
+    let _ = store.set_item(&key, &js_sys::Date::now().to_string());
+    true
+}
+
+fn tone(ctx: &JsValue, frequency: f64, start: f64, duration: f64) {
+    let Some(osc) = call_method(ctx, "createOscillator", &[]) else {
+        return;
+    };
+    let Some(gain) = call_method(ctx, "createGain", &[]) else {
+        return;
+    };
+    let _ = js_sys::Reflect::set(&osc, &JsValue::from_str("type"), &JsValue::from_str("sine"));
+    if let Ok(freq) = js_sys::Reflect::get(&osc, &JsValue::from_str("frequency")) {
+        let _ = js_sys::Reflect::set(&freq, &JsValue::from_str("value"), &JsValue::from_f64(frequency));
+    }
+    if let Ok(param) = js_sys::Reflect::get(&gain, &JsValue::from_str("gain")) {
+        let _ = call_method(&param, "setValueAtTime", &[JsValue::from_f64(0.0001), JsValue::from_f64(start)]);
+        let _ = call_method(
+            &param,
+            "exponentialRampToValueAtTime",
+            &[JsValue::from_f64(0.18), JsValue::from_f64(start + 0.02)],
+        );
+        let _ = call_method(
+            &param,
+            "exponentialRampToValueAtTime",
+            &[JsValue::from_f64(0.0001), JsValue::from_f64(start + duration)],
+        );
+    }
+    let Some(destination) = js_sys::Reflect::get(ctx, &JsValue::from_str("destination")).ok() else {
+        return;
+    };
+    let _ = call_method(&osc, "connect", std::slice::from_ref(&gain));
+    let _ = call_method(&gain, "connect", &[destination]);
+    let _ = call_method(&osc, "start", &[JsValue::from_f64(start)]);
+    let _ = call_method(&osc, "stop", &[JsValue::from_f64(start + duration + 0.05)]);
+}
+
+/// Plays the notification chime for a notification that arrived live.
+/// Does nothing when audio is still locked or another tab already played it.
+pub fn play_notification_sound(id: &str) {
+    install_sound_unlock();
+    let Some(ctx) = audio_context() else {
+        return;
+    };
+    if !context_running(&ctx) {
+        // Audio is locked until the first click or key press. Remember the
+        // latest notification and play it once audio is unlocked.
+        PENDING_SOUND.with(|slot| *slot.borrow_mut() = Some(id.to_owned()));
+        return;
+    }
+    if !claim_sound(id) {
+        return;
+    }
+    let now = js_sys::Reflect::get(&ctx, &JsValue::from_str("currentTime"))
+        .ok()
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0);
+    tone(&ctx, 880.0, now, 0.18);
+    tone(&ctx, 1174.66, now + 0.16, 0.28);
 }

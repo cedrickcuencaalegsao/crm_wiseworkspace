@@ -181,12 +181,8 @@ pub struct Proposal {
 
 impl Proposal {
     pub fn sync_policy(&mut self) {
-        self.approvals_needed =
-            if self.discount_pct >= APPROVAL_DISCOUNT || self.price >= APPROVAL_PRICE {
-                2
-            } else {
-                1
-            };
+        // One approval is enough. A second approval is not required.
+        self.approvals_needed = 1;
     }
 }
 
@@ -815,7 +811,7 @@ impl Workspace {
                 "Approved.".to_owned()
             } else {
                 proposal.status = "pending".to_owned();
-                "First approval recorded. A second approval is required because of the price or discount.".to_owned()
+                "Approval recorded.".to_owned()
             }
         };
         self.audit("changed", &format!("approved proposal {id}"));

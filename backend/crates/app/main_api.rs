@@ -104,9 +104,18 @@ async fn main() {
         staff_mail,
     });
 
-    let app = api::middleware::guard(api::rest::router().layer(
-        axum::middleware::from_fn_with_state(state.clone(), api::rest::maintenance_gate),
-    ))
+    let app = api::middleware::guard(
+        api::rest::router()
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                api::rest::maintenance_gate,
+            ))
+            // Outermost of the two: reject a flood before the maintenance check.
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                api::middleware::rate_limit,
+            )),
+    )
     .with_state(state);
 
     let addr = format!("{}:{}", cfg.server.host, cfg.server.port);

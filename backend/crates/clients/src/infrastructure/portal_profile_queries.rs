@@ -661,26 +661,60 @@ where
         .await
 }
 
-pub async fn profile_22<'e, 'q, E, P0, P1, O>(
+#[derive(sqlx::FromRow)]
+pub struct PortalMessageInsert {
+    pub id: String,
+    pub direction: String,
+    pub sender_name: String,
+    pub body: String,
+    pub status: String,
+    pub created_at: String,
+    pub created: bool,
+}
+
+pub async fn profile_22<'e, 'q, E, P0, P1>(
     __exec: E, p0: P0, p1: P1,
-) -> Result<O, sqlx::Error>
+) -> Result<PortalMessageInsert, sqlx::Error>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
     P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
     P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
-    O: Send + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
 {
     sqlx::query_as(
         r#"
-        INSERT INTO messages (conversation_id, direction, body, status)
-        VALUES ($1::uuid, 'inbound', $2, 'received')
-        RETURNING
-            id::text AS id,
-            direction,
+        WITH locked AS (
+            SELECT pg_advisory_xact_lock(hashtext($1::text))
+        ),
+        recent AS (
+            SELECT m.id, m.direction, m.body, m.status, m.created_at
+            FROM messages m, locked
+            WHERE m.conversation_id = $1::uuid
+              AND m.direction = 'inbound'
+              AND COALESCE(m.body, '') = $2
+              AND m.created_at > now() - interval '2 seconds'
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT 1
+        ),
+        inserted AS (
+            INSERT INTO messages (conversation_id, direction, body, status)
+            SELECT $1::uuid, 'inbound', $2, 'received'
+            WHERE NOT EXISTS (SELECT 1 FROM recent)
+            RETURNING id, direction, body, status, created_at
+        )
+        SELECT
+            chosen.id::text AS id,
+            chosen.direction,
             'You'::text AS sender_name,
-            COALESCE(body, '') AS body,
-            status,
-            to_char(created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI') AS created_at
+            COALESCE(chosen.body, '') AS body,
+            chosen.status,
+            to_char(chosen.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI') AS created_at,
+            (chosen.source = 'inserted') AS created
+        FROM (
+            SELECT id, direction, body, status, created_at, 'inserted'::text AS source FROM inserted
+            UNION ALL
+            SELECT id, direction, body, status, created_at, 'recent'::text AS source FROM recent
+        ) chosen
+        LIMIT 1
         "#,
     )
     .bind(p0)

@@ -204,6 +204,31 @@ pub async fn update_user(
             return Err(invalid("You cannot suspend your own admin account."));
         }
     }
+    if let Some(first_name) = text(&body, "first_name") {
+        if first_name.is_empty() || first_name.chars().count() > 200 {
+            return Err(invalid("Enter the first name (at most 200 characters)."));
+        }
+    }
+    if let Some(last_name) = text(&body, "last_name") {
+        if last_name.is_empty() || last_name.chars().count() > 200 {
+            return Err(invalid("Enter the last name (at most 200 characters)."));
+        }
+    }
+    if let Some(middle_name) = text(&body, "middle_name") {
+        if middle_name.chars().count() > 100 {
+            return Err(invalid("The middle name must be at most 100 characters."));
+        }
+    }
+    if let Some(email) = text(&body, "email") {
+        if !email.is_empty() && (!email.contains('@') || email.len() < 5 || email.len() > 320) {
+            return Err(invalid("Enter a valid email."));
+        }
+    }
+    if let Some(phone) = text(&body, "phone") {
+        if phone.chars().count() > 40 {
+            return Err(invalid("The phone number must be at most 40 characters."));
+        }
+    }
     if id == admin.staff_id {
         if let Some(list) = &assignments {
             let keeps_admin: Option<bool> = crate::infrastructure::admin_queries::admin_5(&state.db, list.iter().map(|a| a.role_id.clone()).collect::<Vec<_>>()).await
@@ -223,6 +248,16 @@ pub async fn update_user(
     }
     if let Some(list) = &assignments {
         write_assignments(&mut tx, &id, list).await?;
+    }
+    if let Some(middle_name) = text(&body, "middle_name") {
+        crate::infrastructure::admin_queries::update_staff_middle_name(&mut *tx, &id, middle_name)
+            .await
+            .map_err(|e| db_error("update middle name", e))?;
+    }
+    if boolean(&body, "unlock") == Some(true) {
+        crate::infrastructure::admin_queries::unlock_staff_user(&mut *tx, &id)
+            .await
+            .map_err(|e| db_error("unlock user", e))?;
     }
     tx.commit().await.map_err(|e| db_error("commit", e))?;
     audit(&state.db, &admin, "changed", "staff_user", Some(&id), json!({ "fields": body.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default() })).await;

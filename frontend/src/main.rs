@@ -8,6 +8,7 @@ mod hooks;
 mod leads_api;
 mod live;
 mod lookups;
+mod messages_api;
 mod portal_api;
 mod proposals_api;
 mod routes;

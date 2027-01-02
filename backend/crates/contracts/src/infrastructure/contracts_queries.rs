@@ -220,14 +220,16 @@ where
         .await
 }
 
-pub async fn contracts_10<'e, 'q, E, P0>(
+pub async fn contracts_10<'e, 'q, E, P0, O>(
     __exec: E, p0: P0,
-) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+) -> Result<Vec<O>, sqlx::Error>
 where
+    O: Send + Unpin,
+    (O,): Send + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
     P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
 {
-    sqlx::query(
+    sqlx::query_scalar(
         r#"
         INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link)
         SELECT 'portal', pu.id, 'contract_sent',
@@ -237,10 +239,11 @@ where
         FROM contracts k
         JOIN portal_users pu ON pu.client_id = k.client_id
         WHERE k.id::text = $1
+        RETURNING id::text
         "#,
     )
     .bind(p0)
-    .execute(__exec)
+    .fetch_all(__exec)
     .await
 }
 

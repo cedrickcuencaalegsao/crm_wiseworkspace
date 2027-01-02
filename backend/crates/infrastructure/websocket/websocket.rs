@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::sse::{LiveHub, NotifyMessage};
+use crate::sse::{ChatEvent, LiveHub, NotifyMessage};
 
 #[derive(sqlx::FromRow)]
 struct NoteRow {
@@ -37,8 +37,19 @@ struct Snapshot {
 }
 
 /// Drives one staff notification socket: sends the unread snapshot, then forwards pushes.
-pub async fn drive(mut socket: WebSocket, db: sqlx::PgPool, live: LiveHub, staff_id: String) {
+pub async fn drive(
+    mut socket: WebSocket,
+    db: sqlx::PgPool,
+    redis: redis::aio::ConnectionManager,
+    live: LiveHub,
+    staff_id: String,
+) {
+    // An open notification socket means this staff member is online.
+    let _presence =
+        crate::sse::presence::connect(&redis, &db, crate::sse::presence::Party::Staff, &staff_id)
+            .await;
     let mut incoming = live.notify.subscribe();
+    let mut chats = live.chat.subscribe();
     let unread = unread_notes(&db, &staff_id).await;
     let snapshot = Snapshot {
         message_type: "snapshot",
@@ -59,6 +70,39 @@ pub async fn drive(mut socket: WebSocket, db: sqlx::PgPool, live: LiveHub, staff
                     _ => {}
                 }
             }
+            chat = chats.recv() => {
+                match chat {
+                    Ok(event)
+                        if event.presence
+                            && event.who == "client"
+                            && event.staff_ids.iter().any(|id| id == &staff_id) =>
+                    {
+                        if forward_presence(&mut socket, &event).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(event) if event.presence => {}
+                    Ok(event) if event.staff_ids.iter().any(|id| id == &staff_id) => {
+                        if forward_chat(&mut socket, event).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        // Some chat events were dropped for this socket. Ask the
+                        // page to reload its chats instead of losing them.
+                        let resync = serde_json::json!({
+                            "type": "chat",
+                            "conversation_id": "",
+                            "client_id": "",
+                        });
+                        if socket.send(Message::Text(resync.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
             pushed = incoming.recv() => {
                 match pushed {
                     Ok(message) if message.staff_id == staff_id => {
@@ -73,6 +117,27 @@ pub async fn drive(mut socket: WebSocket, db: sqlx::PgPool, live: LiveHub, staff
             }
         }
     }
+}
+
+/// Tells the staff member a portal conversation changed. Ids only.
+async fn forward_chat(socket: &mut WebSocket, event: ChatEvent) -> Result<(), axum::Error> {
+    let payload = serde_json::json!({
+        "type": "chat",
+        "conversation_id": event.conversation_id,
+        "client_id": event.client_id,
+    });
+    socket.send(Message::Text(payload.to_string().into())).await
+}
+
+/// Tells the staff member a client went online or offline.
+async fn forward_presence(socket: &mut WebSocket, event: &ChatEvent) -> Result<(), axum::Error> {
+    let payload = serde_json::json!({
+        "type": "presence",
+        "who": "client",
+        "client_id": event.client_id,
+        "online": event.online,
+    });
+    socket.send(Message::Text(payload.to_string().into())).await
 }
 
 async fn forward(socket: &mut WebSocket, message: NotifyMessage) -> Result<(), axum::Error> {

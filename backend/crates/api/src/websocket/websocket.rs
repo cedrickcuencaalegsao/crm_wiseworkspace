@@ -37,7 +37,13 @@ async fn connect(
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
     let staff_id = identity.staff_id.to_string();
     Ok(upgrade.on_upgrade(move |socket| {
-        infrastructure::websocket::drive(socket, state.db.clone(), state.live.clone(), staff_id)
+        infrastructure::websocket::drive(
+            socket,
+            state.db.clone(),
+            state.redis.clone(),
+            state.live.clone(),
+            staff_id,
+        )
     }))
 }
 

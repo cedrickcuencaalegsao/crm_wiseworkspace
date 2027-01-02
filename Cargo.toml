@@ -15,6 +15,7 @@ members = [
     "backend/crates/contracts",
     "backend/crates/proposals",
     "backend/crates/leads",
+    "backend/crates/messaging",
     "backend/crates/platform",
     "backend/crates/infrastructure",
     "backend/crates/runtime",

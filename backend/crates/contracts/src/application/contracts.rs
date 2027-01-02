@@ -309,9 +309,14 @@ pub async fn send(
 
 /// Tells the client's portal account that a contract is ready to sign.
 pub async fn notify_client(state: &ApiState, contract_id: &str) {
-    let result = crate::infrastructure::contracts_queries::contracts_10(&state.db, contract_id).await;
-    if let Err(error) = result {
-        tracing::warn!(%error, "contract notification failed");
+    let result: Result<Vec<String>, _> =
+        crate::infrastructure::contracts_queries::contracts_10(&state.db, contract_id).await;
+    match result {
+        // The insert is committed; push each stored portal notification on portal SSE.
+        Ok(ids) => {
+            platform::live::publish_stored_notifications(&state.db, &state.redis, &ids).await
+        }
+        Err(error) => tracing::warn!(%error, "contract notification failed"),
     }
 }
 

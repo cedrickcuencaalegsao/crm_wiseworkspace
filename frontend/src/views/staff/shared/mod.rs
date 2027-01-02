@@ -6,7 +6,7 @@ use crate::access::use_access;
 use crate::components::buttons::{PrimaryButton, SecondaryButton};
 use crate::components::calendar::{hour_later, CalEvent, CalNotice, CalendarView};
 use crate::components::page_toolbar::PageToolbar;
-use crate::components::portal_form::{AreaField, Notice, SelectField, TextField};
+use crate::components::portal_form::{Notice, SelectField, TextField};
 use crate::components::record_table::{Cell, FilterBar, RecordTable, TableRow};
 use crate::hooks::use_auth::use_auth;
 use crate::routes::Route;
@@ -161,6 +161,12 @@ pub fn Notifications() -> Element {
                                                     } else if let Some(lead) = link.strip_prefix("/marketing/leads/") {
                                                         nav.push(Route::MarketingLead {
                                                             id: lead.to_owned(),
+                                                        });
+                                                    } else if link == "/chats" || link.starts_with("/chats?") {
+                                                        nav.push(Route::Chats {
+                                                            conversation: link
+                                                                .strip_prefix("/chats?conversation=")
+                                                                .map(str::to_owned),
                                                         });
                                                     }
                                                 }
@@ -573,122 +579,277 @@ pub fn StaffCalendar() -> Element {
 }
 
 #[component]
-pub fn Chats() -> Element {
-    let lookups = crate::lookups::use_lookups();
-    let store = use_workspace();
-    let ws = store.snapshot();
-    let mut channel = use_signal(|| "all".to_owned());
-    let mut thread_id = use_signal(|| ws.threads.first().map(|t| t.id.clone()).unwrap_or_default());
-    let mut body = use_signal(String::new);
-    let mut new_client =
-        use_signal(|| ws.clients.first().map(|c| c.id.clone()).unwrap_or_default());
-    let mut new_channel = use_signal(|| "whatsapp".to_owned());
-    let mut notice = use_signal(String::new);
-    let mut tone = use_signal(|| "ok");
-    let channels: Vec<(String, String)> = std::iter::once(("all".into(), "All channels".into()))
-        .chain(lookups.read().choices("message_channel"))
-        .collect();
-    let rows: Vec<TableRow> = ws
-        .threads
-        .iter()
-        .filter(|t| channel() == "all" || t.channel == channel())
-        .map(|t| TableRow {
-            id: t.id.clone(),
-            cells: vec![
-                Cell::text(ws.client_name(&t.client_id)),
-                Cell::badge(t.channel.clone()),
-                Cell::text(
-                    t.messages
-                        .last()
-                        .map(|m| m.body.clone())
-                        .unwrap_or_default(),
-                ),
-            ],
+pub fn Chats(conversation: Option<String>) -> Element {
+    let _ = &conversation;
+    let auth = use_auth();
+    let chat = crate::live::use_chat_live();
+    let mut conversations = use_signal(Vec::<crate::messages_api::ConversationItem>::new);
+    let mut selected = use_signal(String::new);
+    let mut thread = use_signal(|| None::<crate::messages_api::StaffThread>);
+    let mut loading = use_signal(|| true);
+    let mut error = use_signal(|| None::<String>);
+    let mut draft = use_signal(String::new);
+    let mut sending = use_signal(|| false);
+    let mut reload = use_signal(|| 0u32);
+    // Counts thread loads. A load applies its result only if no newer load
+    // started meanwhile, so a slow older response cannot hide a new message.
+    let mut thread_loads = use_signal(|| 0u64);
+
+    // A message notification links to /chats?conversation=<id>; open that thread.
+    let route = use_route::<Route>();
+    use_effect(move || {
+        if let Route::Chats { conversation: Some(id) } = route.clone() {
+            if !id.is_empty() && *selected.peek() != id {
+                selected.set(id);
+            }
+        }
+    });
+
+    // Fallback refresh every 5 seconds. Live events normally update the chat
+    // at once; this catches a message whose live event was missed (socket
+    // dropped without closing, laptop waking up), so no page refresh is needed.
+    // It also lets a client whose connection dropped without closing stop
+    // showing as online.
+    use_future(move || async move {
+        loop {
+            gloo_timers::future::TimeoutFuture::new(5_000).await;
+            reload += 1;
+        }
+    });
+
+    // Conversation list. Reloads when the WebSocket reports a chat change
+    // or a client going online or offline.
+    use_effect(move || {
+        let _tick = (chat.tick)();
+        let _presence = (chat.presence)();
+        let _manual = reload();
+        if auth.status() != crate::hooks::use_auth::AuthStatus::SignedIn {
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        spawn(async move {
+            match crate::messages_api::fetch_conversations(&token).await {
+                Ok(list) => {
+                    let mut unread = chat.unread;
+                    unread.set(list.unread_count);
+                    conversations.set(list.items);
+                    error.set(None);
+                }
+                Err(message) => error.set(Some(message)),
+            }
+            loading.set(false);
+        });
+    });
+
+    // Keep the newest message in view when a thread opens or a new message arrives.
+    let mut seen_last = use_signal(String::new);
+    use_effect(move || {
+        let current = thread();
+        let Some(open) = current else {
+            return;
+        };
+        let Some(last) = open.messages.last().map(|message| message.id.clone()) else {
+            return;
+        };
+        if *seen_last.peek() == last {
+            return;
+        }
+        seen_last.set(last);
+        spawn(async move {
+            gloo_timers::future::TimeoutFuture::new(40).await;
+            if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                if let Some(end) = document.get_element_by_id("staff-chat-end") {
+                    end.scroll_into_view();
+                }
+            }
+        });
+    });
+
+    // Open thread. Opening marks the client's messages as read on the server.
+    // Also reloads on the fallback refresh.
+    use_effect(move || {
+        let _tick = (chat.tick)();
+        let _fallback = reload();
+        let id = selected();
+        if id.is_empty() {
+            thread.set(None);
+            return;
+        }
+        if auth.status() != crate::hooks::use_auth::AuthStatus::SignedIn {
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        let load = thread_loads.peek().saturating_add(1);
+        thread_loads.set(load);
+        spawn(async move {
+            match crate::messages_api::open_thread(&token, &id).await {
+                Ok(opened) => {
+                    if *thread_loads.peek() != load {
+                        return;
+                    }
+                    let mut unread = chat.unread;
+                    unread.set(opened.unread_count);
+                    if selected.peek().as_str() == id && thread.peek().as_ref() != Some(&opened) {
+                        thread.set(Some(opened));
+                    }
+                    error.set(None);
+                }
+                Err(message) => error.set(Some(message)),
+            }
+        });
+    });
+
+    let on_send = move |evt: Event<FormData>| {
+        evt.prevent_default();
+        let body = draft().trim().to_owned();
+        let id = selected();
+        if body.is_empty() || sending() || id.is_empty() {
+            return;
+        }
+        let Some(token) = auth.session().map(|session| session.access_token) else {
+            return;
+        };
+        sending.set(true);
+        spawn(async move {
+            match crate::messages_api::reply(&token, &id, &body).await {
+                Ok(message) => {
+                    draft.set(String::new());
+                    let snapshot = thread.peek().clone();
+                    if let Some(mut current) = snapshot {
+                        if current.id == id
+                            && !current.messages.iter().any(|existing| existing.id == message.id)
+                        {
+                            // The live reload may already have added this reply.
+                            current.messages.push(message);
+                            thread.set(Some(current));
+                        }
+                    }
+                    reload += 1;
+                }
+                Err(message) => error.set(Some(message)),
+            }
+            sending.set(false);
+        });
+    };
+
+    let rows = conversations();
+    let open = thread();
+    // The open thread's client status comes from the list, which reloads on presence changes.
+    let open_online = open
+        .as_ref()
+        .map(|open| {
+            rows.iter()
+                .find(|item| item.id == open.id)
+                .map(|item| item.client_online)
+                .unwrap_or(open.client_online)
         })
-        .collect();
-    let messages = ws
-        .threads
-        .iter()
-        .find(|t| t.id == thread_id())
-        .map(|t| t.messages.clone())
-        .unwrap_or_default();
+        .unwrap_or(false);
     rsx! {
         section { class: "portal-stack",
             div { class: "page-header",
-                h1 { class: "page-title", "Chats" }
-                p { class: "page-sub", "WhatsApp, Messenger, email, and SMS on the client record." }
+                h1 { class: "page-title", "Messages" }
+                p { class: "page-sub", "Portal conversations with your clients. New messages arrive live." }
             }
-            if !notice().is_empty() {
-                Notice { tone: tone(), text: notice() }
+            if let Some(message) = error() {
+                Notice { tone: "error", text: message }
             }
-            SelectField {
-                label: "Channel".to_owned(),
-                value: channel(),
-                options: channels.clone(),
-                on_input: move |v| channel.set(v),
-            }
-            div { class: "portal-form",
-                SelectField {
-                    label: "Client".to_owned(),
-                    value: new_client(),
-                    options: ws.clients.iter().map(|c| (c.id.clone(), c.name.clone())).collect::<Vec<_>>(),
-                    on_input: move |v| new_client.set(v),
-                }
-                SelectField {
-                    label: "New thread channel".to_owned(),
-                    value: new_channel(),
-                    options: channels.into_iter().filter(|c| c.0 != "all").collect::<Vec<_>>(),
-                    on_input: move |v| new_channel.set(v),
-                }
-            }
-            SecondaryButton {
-                onclick: move |_| {
-                    let id = store.update(|ws| ws.ensure_thread(&new_client(), &new_channel()));
-                    thread_id.set(id);
-                    tone.set("ok");
-                    notice.set("Conversation ready.".into());
-                },
-                "Open conversation"
-            }
-            RecordTable {
-                columns: vec!["Client".into(), "Channel".into(), "Latest".into()],
-                rows,
-                on_open: move |id: String| thread_id.set(id),
-            }
-            article { class: "card",
-                h3 { class: "card-title", "Thread" }
-                ul {
-                    for message in messages.iter() {
-                        li { key: "{message.id}",
-                            if message.from_client {
-                                "Client"
-                            } else {
-                                "You"
+            div { class: "staff-chat",
+                aside { class: "card staff-chat-list", "aria-label": "Conversations",
+                    if loading() {
+                        p { class: "page-sub", "Loading conversations…" }
+                    } else if rows.is_empty() {
+                        p { class: "page-sub", "No client conversations yet. When a client writes from the portal, the conversation appears here." }
+                    }
+                    for item in rows.iter() {
+                        button {
+                            key: "{item.id}",
+                            r#type: "button",
+                            class: if selected() == item.id { "staff-chat-item is-active" } else { "staff-chat-item" },
+                            onclick: {
+                                let id = item.id.clone();
+                                move |_| selected.set(id.clone())
+                            },
+                            span { class: "chat-person",
+                                ChatAvatar { name: item.client_name.clone(), online: item.client_online }
+                                span { class: "chat-person-text",
+                                    span { class: "staff-chat-item-top",
+                                        strong { "{item.client_name}" }
+                                        if item.unread_count > 0 {
+                                            span { class: "staff-chat-count", "{item.unread_count}" }
+                                        }
+                                    }
+                                    span { class: "staff-chat-preview",
+                                        if item.last_direction == "outbound" { "You: " }
+                                        "{item.last_message}"
+                                    }
+                                    span { class: "staff-chat-time",
+                                        "{item.last_message_at}"
+                                        span {
+                                            class: if item.client_online { "chat-presence is-online" } else { "chat-presence" },
+                                            if item.client_online { " · Online" } else { " · Offline" }
+                                        }
+                                    }
+                                }
                             }
-                            " · {message.channel}: {message.body}"
                         }
                     }
                 }
-                AreaField {
-                    label: "Reply".to_owned(),
-                    value: body(),
-                    on_input: move |v| body.set(v),
-                }
-                PrimaryButton {
-                    onclick: move |_| {
-                        match store.update(|ws| ws.send_message(&thread_id(), &body())) {
-                            Ok(()) => {
-                                body.set(String::new());
-                                tone.set("ok");
-                                notice.set("Sent.".into());
-                            }
-                            Err(err) => {
-                                tone.set("error");
-                                notice.set(err);
+                article { class: "card staff-chat-thread",
+                    if let Some(open) = open {
+                        div { class: "portal-chat-head",
+                            div { class: "chat-person",
+                                ChatAvatar { name: open.client_name.clone(), online: open_online }
+                                div {
+                                    strong { "{open.client_name}" }
+                                    p { class: "page-sub chat-presence-line",
+                                        span {
+                                            class: if open_online { "chat-presence is-online" } else { "chat-presence" },
+                                            if open_online { "Online" } else { "Offline" }
+                                        }
+                                        if open.consultant_name.is_empty() { " · Portal chat" } else { " · Consultant: {open.consultant_name}" }
+                                    }
+                                }
                             }
                         }
-                    },
-                    "Send"
+                        div { class: "portal-chat-list",
+                            if open.messages.is_empty() {
+                                p { class: "page-sub", "No messages in this conversation yet." }
+                            }
+                            for m in open.messages.iter() {
+                                div {
+                                    key: "{m.id}",
+                                    class: if m.direction == "outbound" { "portal-chat-bubble is-mine" } else { "portal-chat-bubble is-theirs" },
+                                    div { class: "portal-chat-meta",
+                                        strong { "{m.sender_name}" }
+                                        span { "{m.created_at}" }
+                                    }
+                                    p { "{m.body}" }
+                                }
+                            }
+                            div { id: "staff-chat-end", class: "chat-end" }
+                        }
+                        form { class: "portal-chat-form", onsubmit: on_send,
+                            input {
+                                class: "portal-chat-input",
+                                r#type: "text",
+                                placeholder: "Write a reply to the client…",
+                                "aria-label": "Reply to the client",
+                                value: "{draft}",
+                                oninput: move |evt: Event<FormData>| draft.set(evt.value()),
+                            }
+                            PrimaryButton {
+                                kind: "submit",
+                                disabled: sending() || draft().trim().is_empty(),
+                                if sending() { "Sending…" } else { "Send" }
+                            }
+                        }
+                    } else {
+                        p { class: "page-sub", "Choose a conversation to read and reply." }
+                    }
                 }
             }
         }
@@ -753,6 +914,31 @@ pub fn Security() -> Element {
                     notice.set("Enrollment removed for this session.".into());
                 },
                 "Remove"
+            }
+        }
+    }
+}
+
+/// Circular profile picture for messaging. The app stores no profile photos,
+/// so this shows the person's initials, with a status dot: green when online.
+#[component]
+fn ChatAvatar(name: String, online: bool) -> Element {
+    let mut initials = String::new();
+    for word in name.split_whitespace().take(2) {
+        if let Some(c) = word.chars().next() {
+            initials.extend(c.to_uppercase());
+        }
+    }
+    if initials.is_empty() {
+        initials.push('?');
+    }
+    let label = if online { "Online" } else { "Offline" };
+    rsx! {
+        span { class: "chat-avatar-wrap", title: "{label}",
+            span { class: "avatar chat-avatar", "aria-hidden": "true", "{initials}" }
+            span {
+                class: if online { "chat-presence-dot is-online" } else { "chat-presence-dot" },
+                "aria-label": "{label}",
             }
         }
     }

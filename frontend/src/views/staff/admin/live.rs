@@ -99,6 +99,7 @@ pub fn AdminUsersLive(tab: Option<String>) -> Element {
         Some(t) if t.eq_ignore_ascii_case("departments") => "Departments",
         _ => "Users",
     };
+    let nav = navigator();
     let mut tab = use_signal(|| initial_tab.to_owned());
     let mut users = use_signal(Vec::<Value>::new);
     let mut lookups = use_signal(|| Value::Null);
@@ -340,28 +341,12 @@ pub fn AdminUsersLive(tab: Option<String>) -> Element {
                     }
                     div { class: "admin-panel admin-split-main",
                         h2 { class: "admin-panel-title", "Staff accounts" }
-                p { class: "page-sub", "Open a user to change their roles, departments, branches, status or password." }
+                p { class: "page-sub", "Select a user to open their account page and update their details, roles, departments, branches, status, MFA or password." }
                 RecordTable {
                     columns: vec!["Name".into(), "Email".into(), "Roles".into(), "Departments".into(), "Branches".into(), "Status".into(), "MFA".into()],
                     rows,
                     on_open: move |id: String| {
-                        if let Some(user) = users().into_iter().find(|u| s(u, "id") == id) {
-                            let mut next: Vec<AssignmentDraft> = list(&user, "assignments")
-                                .iter()
-                                .map(|a| AssignmentDraft {
-                                    role_id: s(a, "role_id"),
-                                    department_id: s(a, "department_id"),
-                                    branch_id: s(a, "branch_id"),
-                                })
-                                .collect();
-                            if next.is_empty() {
-                                next.push(AssignmentDraft::default());
-                            }
-                            drafts.set(next);
-                            edit_status.set(s(&user, "status"));
-                            editing.set(id);
-                            notice.set(String::new());
-                        }
+                        nav.push(crate::routes::Route::AdminUser { id });
                     },
                 }
                     }

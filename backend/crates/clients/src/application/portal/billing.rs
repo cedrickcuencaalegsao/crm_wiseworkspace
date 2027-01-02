@@ -823,12 +823,15 @@ pub async fn add_proposal_comment(
             format!("New client comment on proposal {proposal_no}{section_suffix}"),
         )
     };
-    crate::infrastructure::portal_billing_queries::billing_27(&mut *tx, &owner_id, kind, &title, trimmed, format!("/sales/proposals/{id}")).await
+    let notice_id: String = crate::infrastructure::portal_billing_queries::billing_27(&mut *tx, &owner_id, kind, &title, trimmed, format!("/sales/proposals/{id}")).await
     .map_err(|_| api_err(500, "db_error", "Could not notify consultant."))?;
 
     tx.commit()
         .await
         .map_err(|_| api_err(500, "db_error", "Could not save comment."))?;
+
+    // Push the stored staff notification live on the notification WebSocket.
+    platform::live::publish_stored_notifications(&state.db, &state.redis, &[notice_id]).await;
 
     let comments = fetch_proposal_comments(&state.db, &id).await;
     let item = comments
@@ -866,6 +869,7 @@ pub async fn confirm_proposal(
     id: String,
     body: Option<ConfirmProposalRequest>,
 ) -> ApiResult<ConfirmProposalResponse> {
+    let mut signed_notice: Option<String> = None;
     let caller = require_portal_caller(state, &headers)?;
     if !is_uuid_like(&id) {
         return Err(api_err(400, "invalid_id", "Invalid proposal id."));
@@ -987,12 +991,16 @@ pub async fn confirm_proposal(
     if !client_already_confirmed {
         let _ = crate::infrastructure::portal_billing_queries::billing_35(&mut *tx, &id, caller.portal_user_id.to_string(), &signer_name).await;
 
-        let _ = crate::infrastructure::portal_billing_queries::billing_36(&mut *tx, &owner_id, format!("Proposal {proposal_no} signed by client"), format!("/sales/proposals/{id}")).await;
+        signed_notice = crate::infrastructure::portal_billing_queries::billing_36(&mut *tx, &owner_id, format!("Proposal {proposal_no} signed by client"), format!("/sales/proposals/{id}")).await.ok();
     }
 
     tx.commit()
         .await
         .map_err(|_| api_err(500, "db_error", "Could not commit signature."))?;
+
+    if let Some(notice_id) = signed_notice {
+        platform::live::publish_stored_notifications(&state.db, &state.redis, &[notice_id]).await;
+    }
 
     Ok(ConfirmProposalResponse {
         id,

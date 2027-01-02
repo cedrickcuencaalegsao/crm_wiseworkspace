@@ -1919,8 +1919,10 @@ pub(crate) const USER_JSON: &str = r#"jsonb_build_object(
     'first_name', u.first_name,
     'last_name', u.last_name,
     'name', trim(u.first_name || ' ' || u.last_name),
+    'middle_name', COALESCE(u.middle_name, ''),
     'phone', COALESCE(u.phone, ''),
     'status', u.status,
+    'locked_until', COALESCE(to_char(u.locked_until AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI'), ''),
     'mfa_enabled', u.mfa_enabled,
     'last_login_at', COALESCE(to_char(u.last_login_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD HH24:MI'), ''),
     'created_at', to_char(u.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD'),
@@ -2128,4 +2130,36 @@ pub fn master_select(list: &str) -> &'static str {
         "lead_sources" => "SELECT jsonb_build_object('id', t.id, 'code', t.code, 'name', t.name, 'is_active', t.is_active) AS row, t.name AS sort FROM lead_sources t",
         _ => "SELECT jsonb_build_object('id', t.id, 'code', t.iso2, 'name', t.name, 'dial_code', COALESCE(t.dial_code, ''), 'is_destination', t.is_destination, 'is_active', t.is_active) AS row, t.name AS sort FROM countries t",
     }
+}
+
+/// Sets or clears the middle name of one staff account.
+pub async fn update_staff_middle_name<'e, E>(
+    db: E,
+    id: &str,
+    middle_name: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query("UPDATE staff_users SET middle_name = NULLIF($2, '') WHERE id = $1::uuid")
+        .bind(id)
+        .bind(middle_name)
+        .execute(db)
+        .await
+}
+
+/// Clears a login lock and the failed login count of one staff account.
+pub async fn unlock_staff_user<'e, E>(
+    db: E,
+    id: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        "UPDATE staff_users SET failed_login_count = 0, locked_until = NULL WHERE id = $1::uuid",
+    )
+    .bind(id)
+    .execute(db)
+    .await
 }

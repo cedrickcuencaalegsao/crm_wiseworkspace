@@ -165,15 +165,17 @@ pub fn can_write(role: &str) -> bool {
 }
 
 pub fn can_approve(role: &str) -> bool {
-    matches!(role, "admin" | "sales_manager")
+    matches!(role, "admin" | "sales_manager" | "marketing_manager")
 }
 
-pub fn approvals_needed(discount_pct: i32, price: i64) -> u8 {
-    if discount_pct >= APPROVAL_DISCOUNT || price >= APPROVAL_PRICE {
-        2
-    } else {
-        1
-    }
+/// Sales and marketing managers review proposals sent for internal approval.
+pub fn reviews_proposals(role: &str) -> bool {
+    matches!(role, "sales_manager" | "marketing_manager")
+}
+
+pub fn approvals_needed(_discount_pct: i32, _price: i64) -> u8 {
+    // One approval is enough. A second approval is not required.
+    1
 }
 
 pub fn content_json(

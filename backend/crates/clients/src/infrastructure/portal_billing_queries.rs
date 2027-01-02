@@ -685,10 +685,12 @@ where
     .await
 }
 
-pub async fn billing_27<'e, 'q, E, P0, P1, P2, P3, P4>(
+pub async fn billing_27<'e, 'q, E, P0, P1, P2, P3, P4, O>(
     __exec: E, p0: P0, p1: P1, p2: P2, p3: P3, p4: P4,
-) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+) -> Result<O, sqlx::Error>
 where
+    O: Send + Unpin,
+    (O,): Send + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
     P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
     P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
@@ -696,10 +698,11 @@ where
     P3: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
     P4: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
 {
-    sqlx::query(
+    sqlx::query_scalar(
         r#"
         INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link)
         VALUES ('staff', $1::uuid, $2, $3, $4, $5)
+        RETURNING id::text
         "#,
     )
     .bind(p0)
@@ -707,7 +710,7 @@ where
     .bind(p2)
     .bind(p3)
     .bind(p4)
-    .execute(__exec)
+    .fetch_one(__exec)
     .await
 }
 
@@ -895,25 +898,28 @@ where
         .await
 }
 
-pub async fn billing_36<'e, 'q, E, P0, P1, P2>(
+pub async fn billing_36<'e, 'q, E, P0, P1, P2, O>(
     __exec: E, p0: P0, p1: P1, p2: P2,
-) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error>
+) -> Result<O, sqlx::Error>
 where
+    O: Send + Unpin,
+    (O,): Send + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
     P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
     P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
     P2: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
 {
-    sqlx::query(
+    sqlx::query_scalar(
             r#"
             INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link)
             VALUES ('staff', $1::uuid, 'proposal_accepted', $2, 'The client signed and confirmed this proposal in the client portal.', $3)
-            "#,
+        RETURNING id::text
+        "#,
         )
         .bind(p0)
         .bind(p1)
         .bind(p2)
-        .execute(__exec)
+        .fetch_one(__exec)
         .await
 }
 

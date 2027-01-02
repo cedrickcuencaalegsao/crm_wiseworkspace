@@ -440,6 +440,13 @@ pub fn ClientUpdates() -> Element {
     let mut loading = use_signal(|| true);
     let mut error = use_signal(|| None::<String>);
     let mut reload = use_signal(|| 0u32);
+    let notice_tick = super::chrome::use_portal_notice_tick();
+    use_effect(move || {
+        if let Some(tick) = notice_tick {
+            let _live = tick();
+            reload += 1;
+        }
+    });
 
     use_effect(move || {
         let _tick = reload();
@@ -510,7 +517,7 @@ pub fn ClientUpdates() -> Element {
                     div { class: "portal-section-head",
                         h2 { class: "card-title", "Notifications" }
                         if u.unread_count > 0 {
-                            span { class: "portal-profile-badge is-folio", "{u.unread_count} unread" }
+                            span { class: "portal-profile-badge portal-unread-count", "{u.unread_count} unread" }
                         }
                     }
                     if u.notifications.is_empty() {
@@ -537,6 +544,25 @@ pub fn ClientUpdates() -> Element {
                                         li {
                                             key: "{n.id}",
                                             class: if is_unread { "portal-profile-list-item portal-notif-unread" } else { "portal-profile-list-item" },
+                                            onclick: {
+                                                let link = n.link.clone().unwrap_or_default();
+                                                let id = n.id.clone();
+                                                let unread = is_unread;
+                                                move |_| {
+                                                    if link != "/portal/messages" {
+                                                        return;
+                                                    }
+                                                    if unread {
+                                                        if let Some(session) = auth.client() {
+                                                            let id = id.clone();
+                                                            spawn(async move {
+                                                                let _ = mark_update_read(&session.access_token, &id).await;
+                                                            });
+                                                        }
+                                                    }
+                                                    navigator().push(Route::ClientMessages {});
+                                                }
+                                            },
                                             div { class: "portal-profile-head",
                                                 div {
                                                     strong { "{n.title}" }

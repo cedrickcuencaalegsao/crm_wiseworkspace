@@ -1855,3 +1855,195 @@ WHERE p.branch_id = $1::uuid
 ORDER BY (p.lead_id = $2::uuid) DESC NULLS LAST, p.created_at DESC, p.id DESC
 LIMIT 1
 "#;
+
+pub async fn proposal_review_scope<'e, 'q, E, P0, P1>(
+    __exec: E, p0: P0, p1: P1,
+) -> Result<Option<(String, bool)>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    sqlx::query_as(
+        r#"
+        SELECT p.branch_id::text,
+               EXISTS (
+                 SELECT 1 FROM proposal_approvals pa
+                 WHERE pa.proposal_id = p.id AND pa.approver_id = $2::uuid
+               ) AS assigned
+        FROM proposals p
+        WHERE p.id = $1::uuid
+        "#,
+    )
+    .bind(p0)
+    .bind(p1)
+    .fetch_optional(__exec)
+    .await
+}
+
+pub async fn lead_review_scope<'e, 'q, E, P0, P1>(
+    __exec: E, p0: P0, p1: P1,
+) -> Result<Option<(String, bool)>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    sqlx::query_as(
+        r#"
+        SELECT l.branch_id::text,
+               EXISTS (
+                 SELECT 1
+                 FROM proposal_approvals pa
+                 JOIN proposals p ON p.id = pa.proposal_id
+                 WHERE pa.approver_id = $2::uuid
+                   AND (
+                     p.lead_id = l.id
+                     OR p.client_id IN (
+                       SELECT c.id FROM clients c WHERE c.lead_id = l.id
+                       UNION
+                       SELECT l2.converted_client_id FROM leads l2
+                       WHERE l2.id = l.id AND l2.converted_client_id IS NOT NULL
+                     )
+                   )
+               ) AS assigned
+        FROM leads l
+        WHERE l.id = $1::uuid
+        "#,
+    )
+    .bind(p0)
+    .bind(p1)
+    .fetch_optional(__exec)
+    .await
+}
+
+pub async fn manager_for_role<'e, 'q, E, P0, P1>(
+    __exec: E, p0: P0, p1: P1,
+) -> Result<Option<String>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    sqlx::query_scalar(
+        r#"
+        SELECT s.id::text
+        FROM staff_assignments a
+        JOIN staff_users s ON s.id = a.staff_id
+        JOIN roles r ON r.id = a.role_id
+        WHERE r.code = $2
+          AND s.status = 'active'
+        ORDER BY CASE WHEN a.branch_id = $1::uuid THEN 0 ELSE 1 END,
+                 a.is_primary DESC,
+                 s.email
+        LIMIT 1
+        "#,
+    )
+    .bind(p0)
+    .bind(p1)
+    .fetch_optional(__exec)
+    .await
+}
+
+pub async fn notify_proposal_reviewer<'e, 'q, E, P0, P1, O>(
+    __exec: E, p0: P0, p1: P1,
+) -> Result<Option<O>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    O: Send + Unpin,
+    (O,): Send + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
+{
+    sqlx::query_scalar(
+        r#"
+        INSERT INTO notifications (recipient_type, recipient_id, kind, title, body, link)
+        SELECT 'staff', $1::uuid, 'proposal_approval',
+               'Proposal waiting for internal approval',
+               'A proposal was submitted for internal approval. You can review, edit, update, or reject it.',
+               $2
+        WHERE NOT EXISTS (
+          SELECT 1 FROM notifications n
+          WHERE n.recipient_type = 'staff'
+            AND n.recipient_id = $1::uuid
+            AND n.kind = 'proposal_approval'
+            AND n.link = $2
+            AND n.read_at IS NULL
+        )
+        RETURNING id::text
+        "#,
+    )
+    .bind(p0)
+    .bind(p1)
+    .fetch_optional(__exec)
+    .await
+}
+
+pub async fn proposals_for_reviewer<'e, 'q, E, P0, P1, P2, P3, O>(
+    __exec: E, p0: P0, p1: P1, p2: P2, p3: P3,
+) -> Result<Vec<O>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    P0: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P1: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P2: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    P3: 'q + sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    O: Send + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
+{
+    sqlx::query_as(
+        r#"
+        SELECT p.id::text AS id,
+               p.proposal_no,
+               COALESCE(p.client_id::text, '') AS client_id,
+               COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''),
+                        trim(ld.first_name || ' ' || ld.last_name), '') AS client_name,
+               COALESCE(NULLIF(v.content->>'title', ''), p.proposal_no) AS title,
+               COALESCE(NULLIF(v.content->>'template', ''), t.name, '') AS template,
+               p.status,
+               trim(p.currency) AS currency,
+               p.total_minor AS price,
+               COALESCE(NULLIF(v.content->>'discount_pct', '')::int, 0) AS discount_pct,
+               COALESCE(v.content->>'signature', '') AS signature,
+               v.id::text AS version_id,
+               (
+                 SELECT COUNT(*)
+                 FROM proposal_approvals a
+                 WHERE a.proposal_id = p.id AND a.status = 'approved'
+               ) AS approvals_done
+        FROM proposals p
+        LEFT JOIN clients c ON c.id = p.client_id
+        LEFT JOIN leads ld ON ld.id = p.lead_id
+        LEFT JOIN proposal_versions v ON v.id = p.current_version_id
+        LEFT JOIN proposal_templates t ON t.id = p.template_id
+        WHERE (
+            p.branch_id = $1::uuid
+            OR EXISTS (
+              SELECT 1 FROM proposal_approvals pa
+              WHERE pa.proposal_id = p.id AND pa.approver_id = $4::uuid
+            )
+          )
+          AND ($2::text IS NULL OR p.id::text = $2)
+          AND (
+            $3::text IS NULL
+            OR p.proposal_no ILIKE $3 ESCAPE '\'
+            OR COALESCE(NULLIF(v.content->>'title', ''), p.proposal_no) ILIKE $3 ESCAPE '\'
+            OR COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''),
+                        trim(ld.first_name || ' ' || ld.last_name), '') ILIKE $3 ESCAPE '\'
+            OR COALESCE(NULLIF(v.content->>'template', ''), t.name, '') ILIKE $3 ESCAPE '\'
+            OR (CASE p.status
+                  WHEN 'pending_approval' THEN 'pending'
+                  WHEN 'accepted' THEN 'confirmed'
+                  WHEN 'negotiation' THEN 'revision'
+                  ELSE p.status
+                END) ILIKE $3 ESCAPE '\'
+          )
+        ORDER BY p.created_at DESC, p.id DESC
+        "#,
+    )
+    .bind(p0)
+    .bind(p1)
+    .bind(p2)
+    .bind(p3)
+    .fetch_all(__exec)
+    .await
+}

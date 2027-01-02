@@ -3,8 +3,9 @@
 
 use dioxus::prelude::*;
 
+use crate::access::use_access;
 use crate::components::icons::{self, Icon};
-use crate::hooks::use_auth::use_auth;
+use crate::hooks::use_auth::{use_auth, AuthStatus};
 use crate::leads_api::{self, TeamSchedule};
 use crate::routes::Route;
 
@@ -70,6 +71,26 @@ fn is_before_lunch(start: &str) -> bool {
     start < "12:00"
 }
 
+/// A booked lead's name. It links to the lead page the viewer is allowed to
+/// open: the sales lead page, otherwise the marketing lead page, otherwise
+/// plain text.
+#[component]
+fn SlotLead(id: String, name: String, sales: bool, marketing: bool) -> Element {
+    if sales {
+        rsx! {
+            Link { class: "mgr-slot-lead", to: Route::SalesLead { id }, "{name}" }
+        }
+    } else if marketing {
+        rsx! {
+            Link { class: "mgr-slot-lead", to: Route::MarketingLead { id }, "{name}" }
+        }
+    } else {
+        rsx! {
+            span { class: "mgr-slot-lead", "{name}" }
+        }
+    }
+}
+
 fn end_of(start: &str) -> String {
     let mut parts = start.split(':');
     let h: u32 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -78,9 +99,14 @@ fn end_of(start: &str) -> String {
     format!("{:02}:{:02}", total / 60, total % 60)
 }
 
+/// With calendar_only, only the case officer schedule calendar is drawn, so
+/// another manager dashboard (the marketing manager's) can show the same calendar.
 #[component]
-pub fn ManagerDashboard() -> Element {
+pub fn ManagerDashboard(#[props(default)] calendar_only: bool) -> Element {
     let auth = use_auth();
+    let access = use_access();
+    let can_open_sales_lead = access.sales;
+    let can_open_marketing_lead = access.marketing;
     let today = leads_api::manila_today();
     let (ty, tm, _) = parse_day(&today).unwrap_or((2026, 12, 1));
     let mut month = use_signal(move || (ty, tm));
@@ -93,6 +119,12 @@ pub fn ManagerDashboard() -> Element {
     use_effect(move || {
         let (y, m) = month();
         let (from, to) = month_bounds(y, m);
+        // An expired access token is still stored while the refresh is in
+        // flight (Restoring). Wait for the refreshed token instead of sending
+        // the expired one.
+        if auth.status() != AuthStatus::SignedIn {
+            return;
+        }
         let Some(token) = auth.session().map(|session| session.access_token) else {
             error.set("Sign in to continue.".to_owned());
             loaded.set(true);
@@ -190,11 +222,60 @@ pub fn ManagerDashboard() -> Element {
             0
         };
     let open_total: i64 = visible_officers.iter().map(|o| o.open_leads).sum();
+    // Engagements and follow-ups follow the case officer filter. With no
+    // filter they cover every lead in the manager's branches, including
+    // leads that are not assigned to a listed case officer.
+    let engagements_total: i64 = if filter.is_empty() {
+        book.engagements
+    } else {
+        visible_officers.iter().map(|o| o.engagements).sum()
+    };
+    let follow_ups_total: i64 = if filter.is_empty() {
+        book.follow_ups
+    } else {
+        visible_officers.iter().map(|o| o.follow_ups).sum()
+    };
 
     let scope = if book.all_branches { "all branches" } else { "your branch" };
 
     rsx! {
-        section { class: "page page--sales sales-page mgr-page",
+        section { class: if calendar_only { "mgr-page mgr-calendar-embed" } else { "page page--sales sales-page mgr-page" },
+            if calendar_only {
+                // Marketing manager dashboard: the same lead counts as the
+                // sales manager dashboard, above the shared calendar.
+                div { class: "mgr-stats mgr-stats-embed",
+                    div { class: "mgr-stat",
+                        span { class: "mgr-stat-label", "Engagements" }
+                        span { class: "mgr-stat-value", "{engagements_total}" }
+                        span { class: "mgr-stat-note", "Recorded on leads" }
+                    }
+                    div { class: if overdue_total > 0 { "mgr-stat is-alert" } else { "mgr-stat" },
+                        span { class: "mgr-stat-label", "Overdue leads" }
+                        span { class: "mgr-stat-value", "{overdue_total}" }
+                        span { class: "mgr-stat-note", "Past the 3-day deadline" }
+                    }
+                    div { class: "mgr-stat",
+                        span { class: "mgr-stat-label", "Follow-ups" }
+                        span { class: "mgr-stat-value", "{follow_ups_total}" }
+                        span { class: "mgr-stat-note", "Open leads to follow up" }
+                    }
+                }
+                div { class: "mgr-embed-filter",
+                    div { class: "mgr-filter",
+                        label { r#for: "mgr-officer-embed", "Case officer" }
+                        select {
+                            id: "mgr-officer-embed",
+                            value: "{filter}",
+                            onchange: move |evt| officer_filter.set(evt.value()),
+                            option { value: "", "All case officers" }
+                            for officer in book.officers.iter() {
+                                option { key: "{officer.id}", value: "{officer.id}", "{officer.name}" }
+                            }
+                        }
+                    }
+                }
+            }
+            if !calendar_only {
             div { class: "page-header mgr-head",
                 div {
                     h1 { class: "page-title", "Sales manager" }
@@ -216,10 +297,13 @@ pub fn ManagerDashboard() -> Element {
                 }
             }
 
+            }
+
             if !error().is_empty() {
                 p { class: "co-schedule-note is-error", "{error}" }
             }
 
+            if !calendar_only {
             div { class: "mgr-stats",
                 div { class: "mgr-stat",
                     span { class: "mgr-stat-label", "Case officers" }
@@ -254,6 +338,18 @@ pub fn ManagerDashboard() -> Element {
                     span { class: "mgr-stat-label", "Proposals awaiting approval" }
                     span { class: "mgr-stat-value", "{book.pending_approvals}" }
                 }
+                div { class: "mgr-stat",
+                    span { class: "mgr-stat-label", "Engagements" }
+                    span { class: "mgr-stat-value", "{engagements_total}" }
+                    span { class: "mgr-stat-note", "Recorded on leads" }
+                }
+                div { class: "mgr-stat",
+                    span { class: "mgr-stat-label", "Follow-ups" }
+                    span { class: "mgr-stat-value", "{follow_ups_total}" }
+                    span { class: "mgr-stat-note", "Open leads to follow up" }
+                }
+            }
+
             }
 
             section { class: "co-schedule mgr-schedule",
@@ -430,10 +526,11 @@ pub fn ManagerDashboard() -> Element {
                                                                 class: if slot.booked { "mgr-slot is-booked" } else { "mgr-slot" },
                                                                 span { class: "mgr-slot-time", "{slot.start} to {end_of(&slot.start)}" }
                                                                 if slot.booked {
-                                                                    Link {
-                                                                        class: "mgr-slot-lead",
-                                                                        to: Route::SalesLead { id: slot.lead_id.clone() },
-                                                                        "{slot.lead_name}"
+                                                                    SlotLead {
+                                                                        id: slot.lead_id.clone(),
+                                                                        name: slot.lead_name.clone(),
+                                                                        sales: can_open_sales_lead,
+                                                                        marketing: can_open_marketing_lead,
                                                                     }
                                                                     if slot.deadline_flagged {
                                                                         span { class: "lead-deadline-flag", "Overdue" }
@@ -457,10 +554,11 @@ pub fn ManagerDashboard() -> Element {
                                                                 class: if slot.booked { "mgr-slot is-booked" } else { "mgr-slot" },
                                                                 span { class: "mgr-slot-time", "{slot.start} to {end_of(&slot.start)}" }
                                                                 if slot.booked {
-                                                                    Link {
-                                                                        class: "mgr-slot-lead",
-                                                                        to: Route::SalesLead { id: slot.lead_id.clone() },
-                                                                        "{slot.lead_name}"
+                                                                    SlotLead {
+                                                                        id: slot.lead_id.clone(),
+                                                                        name: slot.lead_name.clone(),
+                                                                        sales: can_open_sales_lead,
+                                                                        marketing: can_open_marketing_lead,
                                                                     }
                                                                     if slot.deadline_flagged {
                                                                         span { class: "lead-deadline-flag", "Overdue" }
@@ -482,6 +580,7 @@ pub fn ManagerDashboard() -> Element {
                 }
             }
 
+            if !calendar_only {
             div { class: "mgr-lower",
                 section { class: "mgr-block",
                     div { class: "co-schedule-panel-head",
@@ -596,6 +695,7 @@ pub fn ManagerDashboard() -> Element {
                         span { class: "mgr-tool-sub", "All leads and their deadlines" }
                     }
                 }
+            }
             }
         }
     }

@@ -11,6 +11,9 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 mod live;
+mod user_edit;
+
+pub use user_edit::AdminUserLive;
 pub use live::{AdminBranches, AdminClients, AdminInstitutions, AdminReports, AdminSettings};
 
 #[component]
@@ -996,6 +999,11 @@ pub fn AdminMasterlists() -> Element {
 #[component]
 pub fn AdminUsers(tab: Option<String>) -> Element {
     rsx! { live::AdminUsersLive { tab } }
+}
+
+#[component]
+pub fn AdminUser(id: String) -> Element {
+    rsx! { AdminUserLive { id } }
 }
 
 #[component]

@@ -570,6 +570,8 @@ pub struct MessagesThreadBody {
     conversation_id: Option<String>,
     consultant_name: String,
     consultant_role: String,
+    /// True while the consultant has the staff live connection open.
+    consultant_online: bool,
     messages: Vec<PortalMessageItem>,
 }
 
@@ -619,6 +621,12 @@ pub async fn list_messages(state: &ApiState, headers: HeaderMap) -> ApiResult<Me
             .consultant_name
             .unwrap_or_else(|| "Wise Immigration Support".to_owned()),
         consultant_role: "Assigned Consultant".to_owned(),
+        consultant_online: infrastructure::sse::presence::consultant_online(
+            &state.redis,
+            &state.db,
+            &caller.client_id.to_string(),
+        )
+        .await,
         messages,
     })
 }
@@ -627,7 +635,7 @@ pub async fn send_message(
     state: &ApiState,
     headers: HeaderMap,
     req: SendMessageRequest,
-) -> ApiResult<PortalMessageItem> {
+) -> ApiResult<(PortalMessageItem, bool)> {
     let caller = require_portal_caller(state, &headers)?;
     let trimmed = req.body.trim();
     if trimmed.is_empty() {
@@ -653,10 +661,20 @@ pub async fn send_message(
         .map_err(|_| api_err(500, "db_error", "Could not start conversation."))?,
     };
 
-    let inserted: PortalMessageItem = crate::infrastructure::portal_profile_queries::profile_22(&state.db, &conv_id, trimmed).await
+    let inserted = crate::infrastructure::portal_profile_queries::profile_22(&state.db, &conv_id, trimmed).await
     .map_err(|_| api_err(500, "db_error", "Could not send message."))?;
 
     let _ = crate::infrastructure::portal_profile_queries::profile_23(&state.db, &conv_id).await;
 
-    Ok(inserted)
+    Ok((
+        PortalMessageItem {
+            id: inserted.id,
+            direction: inserted.direction,
+            sender_name: inserted.sender_name,
+            body: inserted.body,
+            status: inserted.status,
+            created_at: inserted.created_at,
+        },
+        inserted.created,
+    ))
 }

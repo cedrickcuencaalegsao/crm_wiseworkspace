@@ -160,7 +160,7 @@ pub fn CaseOfficerScheduleCalendar() -> Element {
                         "My schedule slots"
                     }
                     p { class: "co-schedule-sub",
-                        "Open 10 schedules each day: 5 before lunch (12:00 to 1:00) and 5 after. New leads are placed only in slots you open."
+                        "Open 10 schedules: 5 before lunch (12:00 to 1:00) and 5 after. What you save becomes your schedule for that day and every day after it. New leads are placed only in slots you open."
                     }
                 }
                 div { class: "co-schedule-nav",
@@ -343,9 +343,9 @@ pub fn CaseOfficerScheduleCalendar() -> Element {
                                                 notice_error.set(false);
                                                 let n = starts.len();
                                                 notice.set(if n >= 10 {
-                                                    format!("Saved {n} open schedules for this day.")
+                                                    format!("Saved {n} open schedules for this day and every day after it.")
                                                 } else {
-                                                    format!("Saved {n} open schedules. This day is short of 10, and only these slots can receive leads.")
+                                                    format!("Saved {n} open schedules for this day and every day after it. This is short of 10, and only these slots can receive leads.")
                                                 });
                                                 reload.with_mut(|tick| *tick += 1);
                                             }

@@ -2,6 +2,7 @@ mod admin;
 mod audit;
 mod auth;
 mod calendar;
+mod client_management;
 mod contracts;
 mod countries;
 mod events;
@@ -9,6 +10,7 @@ mod invoices;
 pub(crate) mod leads;
 mod lookups;
 mod maintenance;
+mod messaging;
 mod partners;
 mod payments;
 mod portal;
@@ -32,6 +34,8 @@ pub fn router() -> Router<Arc<ApiState>> {
             .merge(system::routes())
             .merge(maintenance::routes())
             .merge(admin::routes())
+            .merge(client_management::routes())
+            .merge(messaging::routes())
             .merge(crate::graphql::routes())
             .merge(crate::sse::routes())
             .merge(crate::websocket::routes())

@@ -1662,8 +1662,8 @@ body {
 	height: 17px;
 	padding: 0 4px;
 	border-radius: var(--radius-pill);
-	background: var(--orange);
-	color: var(--navy);
+	background: #dc2626;
+	color: #ffffff;
 	font-size: var(--fs-2xs);
 	font-weight: var(--fw-bold);
 	line-height: 1;
@@ -1722,8 +1722,8 @@ body {
 	align-items: center;
 	padding: 2px var(--space-2);
 	border-radius: var(--radius-pill);
-	background: var(--blue-50);
-	color: var(--blue);
+	background: #dc2626;
+	color: #ffffff;
 	font-size: var(--fs-xs);
 	font-weight: var(--fw-semibold);
 	white-space: nowrap;
@@ -1992,15 +1992,15 @@ body {
 	min-width: 20px;
 	padding: 0 var(--space-1h);
 	border-radius: var(--radius-pill);
-	background: var(--control-border-soft);
-	color: var(--text-secondary);
+	background: #dc2626;
+	color: #ffffff;
 	font-size: var(--fs-xs);
 	font-weight: var(--fw-semibold);
 	text-align: center;
 }
 .note-page-tab.is-active .note-page-tab-count {
-	background: var(--blue-50);
-	color: var(--blue);
+	background: #dc2626;
+	color: #ffffff;
 }
 .note-page-list {
 	margin: 0;
@@ -19626,4 +19626,176 @@ button.cal-pill:disabled {
 	margin-top: 12px;
 	padding-top: 12px;
 	border-top: 1px solid var(--separator, rgba(11, 36, 71, 0.14));
+}
+
+
+/* Case officer schedule calendar embedded in the marketing manager dashboard. */
+.mgr-calendar-embed {
+	margin-top: 24px;
+}
+
+.mgr-embed-filter {
+	display: flex;
+	justify-content: flex-end;
+	margin-bottom: 12px;
+}
+
+/* Notification counts share one look: red background, white text. */
+.nav-count,
+.rail-count,
+.shell-bell-dot,
+.note-pop-count,
+.note-page-tab-count,
+.note-page-tab.is-active .note-page-tab-count,
+.portal-unread-count,
+.staff-chat-count {
+	background: #dc2626;
+	color: #ffffff;
+}
+
+.shell-messages {
+	position: relative;
+}
+
+/* Staff Messages page: conversation list beside the open thread. */
+.staff-chat {
+	display: grid;
+	grid-template-columns: minmax(240px, 320px) 1fr;
+	gap: 16px;
+	align-items: start;
+}
+
+.staff-chat-list {
+	display: grid;
+	gap: 6px;
+	max-height: 640px;
+	overflow-y: auto;
+}
+
+.staff-chat-item {
+	display: grid;
+	gap: 4px;
+	width: 100%;
+	padding: 10px 12px;
+	border: 1px solid var(--border, #e4e7ec);
+	border-radius: 10px;
+	background: #ffffff;
+	color: var(--ink, #101828);
+	text-align: left;
+	cursor: pointer;
+}
+
+.staff-chat-item:hover {
+	background: #f5f7ff;
+}
+
+.staff-chat-item.is-active {
+	border-color: #264dcd;
+	background: #eef2ff;
+}
+
+.staff-chat-item-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.staff-chat-preview {
+	overflow: hidden;
+	color: var(--text-secondary, #475467);
+	font-size: 13px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.staff-chat-time {
+	color: var(--text-secondary, #475467);
+	font-size: 11px;
+}
+
+.staff-chat-count {
+	min-width: 18px;
+	padding: 0 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 18px;
+	text-align: center;
+}
+
+.staff-chat-thread {
+	display: grid;
+	gap: 14px;
+}
+
+@media (max-width: 900px) {
+	.staff-chat {
+		grid-template-columns: 1fr;
+	}
+}
+
+
+/* ---------- Messaging: circular profile picture and online status ---------- */
+.chat-person {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.chat-person-text {
+	display: grid;
+	gap: 4px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.chat-avatar-wrap {
+	position: relative;
+	display: inline-flex;
+	flex: 0 0 auto;
+}
+.chat-avatar-wrap .chat-avatar,
+.chat-avatar-wrap img.chat-avatar {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: #eef2ff;
+	border: 1px solid #d6defa;
+	color: #264dcd;
+	font-size: 13px;
+	font-weight: 600;
+}
+.chat-presence-dot {
+	position: absolute;
+	right: -1px;
+	bottom: -1px;
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	background: #98a2b3;
+	border: 2px solid #ffffff;
+	box-sizing: content-box;
+}
+.chat-presence-dot.is-online {
+	background: #16a34a;
+}
+.chat-presence {
+	color: #667085;
+	font-weight: 600;
+}
+.chat-presence.is-online {
+	color: #15803d;
+}
+.chat-presence-line {
+	margin: 2px 0 0;
+}
+
+/* Remove the light panel behind the leads board so the page background shows through. */
+.lead-page.lead-page.lead-page.lead-page.lead-page.lead-page:has(> .lead-kanban) {
+	background: transparent;
+}
+
+.chat-end {
+	height: 1px;
 }

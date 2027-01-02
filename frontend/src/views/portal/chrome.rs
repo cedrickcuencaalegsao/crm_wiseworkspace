@@ -174,6 +174,45 @@ pub fn PortalChrome() -> Element {
         }
     };
 
+    // Live portal notifications over SSE (/api/portal/events). A staff reply
+    // stores a portal notification and the stream delivers it, with a sound.
+    let notice_tick = use_signal(|| 0u32);
+    use_context_provider(|| PortalNoticeTick(notice_tick));
+    // One live stream per portal tab. The effect reruns whenever the client
+    // session changes (for example a token refresh), so stop the previous
+    // watcher before starting the next one. Otherwise old streams pile up,
+    // each holding one of the browser's 6 HTTP/1.1 connections.
+    let watcher = use_hook(|| CopyValue::new(None::<(String, dioxus::core::Task)>));
+    use_effect(move || {
+        let token = auth.client().map(|session| session.access_token);
+        let mut watcher = watcher;
+        if let Some((running_token, _)) = watcher.peek().as_ref() {
+            if token.as_ref() == Some(running_token) {
+                return;
+            }
+        }
+        if let Some((_, task)) = watcher.write().take() {
+            task.cancel();
+        }
+        let Some(token) = token else {
+            return;
+        };
+        let task = spawn({
+            let token = token.clone();
+            async move {
+                crate::live::watch_portal_notifications(token, notice_tick).await;
+            }
+        });
+        watcher.set(Some((token, task)));
+    });
+    use_drop(move || {
+        let mut watcher = watcher;
+        let previous = watcher.write().take();
+        if let Some((_, task)) = previous {
+            task.cancel();
+        }
+    });
+
     let sign_out = move |_: MouseEvent| {
         auth.sign_out();
         nav.replace(Route::Landing {});
@@ -340,4 +379,13 @@ pub fn PortalChrome() -> Element {
             }
         }
     }
+}
+
+/// Grows whenever a live portal notification arrives, so open portal pages
+/// can reload their notification lists.
+#[derive(Clone, Copy)]
+pub struct PortalNoticeTick(pub Signal<u32>);
+
+pub fn use_portal_notice_tick() -> Option<Signal<u32>> {
+    try_use_context::<PortalNoticeTick>().map(|tick| tick.0)
 }

@@ -513,6 +513,7 @@ pub fn SalesProposal(id: String) -> Element {
     let mut notice = use_signal(String::new);
     let mut tone = use_signal(|| "ok");
     let saving = use_signal(|| false);
+    let mut confirm_approve = use_signal(|| false);
     let mut phase = use_signal(|| "loading".to_owned());
     let mut proposal = use_signal(|| None::<ProposalRecord>);
     let is_admin = access.admin;
@@ -948,7 +949,7 @@ pub fn SalesProposal(id: String) -> Element {
                     }
                         }
                     }
-                    if access.sales_manager {
+                    if access.sales_manager || access.marketing_manager {
                     section { class: "card sp-card sp-actions", "aria-labelledby": "sp-actions-title",
                         header { class: "sp-card-head",
                             div {
@@ -959,22 +960,9 @@ pub fn SalesProposal(id: String) -> Element {
                 div { class: "portal-inline sp-actions-row",
                         PrimaryButton {
                             disabled: saving(),
-                            onclick: {
-                                let token = auth.session().map(|session| session.access_token);
-                                move |_| {
-                                let Some(current) = proposal() else { return };
-                                save_proposal(
-                                    token.clone(),
-                                    current.id,
-                                    serde_json::json!({ "decision": "approve" }),
-                                    proposal,
-                                    title,
-                                    discount,
-                                    notice,
-                                    tone,
-                                    saving,
-                                    SaveNotice::Approved,
-                                );
+                            onclick: move |_| {
+                                if proposal().is_some() {
+                                    confirm_approve.set(true);
                                 }
                             },
                             "Approve"
@@ -1061,6 +1049,54 @@ pub fn SalesProposal(id: String) -> Element {
                 }
             }
         }
+        if confirm_approve() {
+            div {
+                class: "lead-modal-scrim",
+                onclick: move |_| confirm_approve.set(false),
+                div {
+                    class: "lead-modal",
+                    role: "dialog",
+                    aria_modal: "true",
+                    aria_labelledby: "proposal-detail-approve-title",
+                    onclick: move |event: MouseEvent| event.stop_propagation(),
+                    div { class: "lead-modal-head",
+                        h2 { id: "proposal-detail-approve-title", "Approve this proposal?" }
+                    }
+                    p { class: "page-sub", "One approval is enough. Confirm to approve this proposal." }
+                    div { class: "portal-inline lead-modal-actions",
+                        SecondaryButton {
+                            disabled: saving(),
+                            onclick: move |_| confirm_approve.set(false),
+                            "Cancel"
+                        }
+                        PrimaryButton {
+                            disabled: saving(),
+                            onclick: move |_| {
+                                let Some(current) = proposal() else {
+                                    confirm_approve.set(false);
+                                    return;
+                                };
+                                confirm_approve.set(false);
+                                let token = auth.session().map(|session| session.access_token);
+                                save_proposal(
+                                    token,
+                                    current.id,
+                                    serde_json::json!({ "decision": "approve" }),
+                                    proposal,
+                                    title,
+                                    discount,
+                                    notice,
+                                    tone,
+                                    saving,
+                                    SaveNotice::Approved,
+                                );
+                            },
+                            "Confirm approval"
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1108,7 +1144,7 @@ fn save_proposal(
                                 _ => "Approved.".to_owned(),
                             }
                         } else {
-                            "First approval recorded. A second approval is required because of the price or discount.".to_owned()
+                            "Approval recorded.".to_owned()
                         }
                     }
                 };
